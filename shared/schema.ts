@@ -92,7 +92,7 @@ export const joinRequests = pgTable("join_requests", {
 // Job comments table
 export const jobComments = pgTable("job_comments", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
-  jobId: uuid("job_id").references(() => jobs.id).notNull(),
+  jobId: uuid("job_id").references(() => jobs.id, { onDelete: 'cascade' }).notNull(),
   authorId: uuid("author_id").references(() => users.id).notNull(),
   content: text("content").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -102,14 +102,14 @@ export const jobComments = pgTable("job_comments", {
 export const commentReads = pgTable("comment_reads", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
   userId: uuid("user_id").references(() => users.id).notNull(),
-  jobId: uuid("job_id").references(() => jobs.id).notNull(),
+  jobId: uuid("job_id").references(() => jobs.id, { onDelete: 'cascade' }).notNull(),
   lastReadAt: timestamp("last_read_at").defaultNow().notNull(),
 });
 
 // Job status history table
 export const jobStatusHistory = pgTable("job_status_history", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
-  jobId: uuid("job_id").notNull(),
+  jobId: uuid("job_id").references(() => jobs.id, { onDelete: 'cascade' }).notNull(),
   oldStatus: jobStatusEnum("old_status"),
   newStatus: jobStatusEnum("new_status").notNull(),
   changedBy: uuid("changed_by").references(() => users.id).notNull(),
@@ -135,7 +135,7 @@ export const notifications = pgTable("notifications", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
   userId: uuid("user_id").references(() => users.id).notNull(),
   officeId: uuid("office_id").references(() => offices.id).notNull(),
-  jobId: uuid("job_id"),
+  jobId: uuid("job_id").references(() => jobs.id, { onDelete: 'set null' }),
   title: varchar("title", { length: 255 }).notNull(),
   message: text("message").notNull(),
   severity: varchar("severity", { length: 20 }).default("medium").notNull(),
@@ -157,7 +157,7 @@ export const smsOptIns = pgTable("sms_opt_ins", {
 // SMS logs table
 export const smsLogs = pgTable("sms_logs", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
-  jobId: uuid("job_id").references(() => jobs.id),
+  jobId: uuid("job_id").references(() => jobs.id, { onDelete: 'set null' }),
   phone: varchar("phone", { length: 20 }).notNull(),
   message: text("message").notNull(),
   status: varchar("status", { length: 20 }).notNull(),
