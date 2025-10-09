@@ -66,18 +66,23 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
 
   const createJobMutation = useMutation({
     mutationFn: async (data: JobFormData) => {
+      const { createdAt, ...rest } = data;
       const formattedData = {
-        ...data,
+        ...rest,
         phone: data.phone.replace(/\D/g, ''), // Remove formatting
         patientFirstInitial: data.patientFirstInitial.toUpperCase(),
-        createdAt: new Date(data.createdAt),
       };
 
       if (job) {
+        // For updates, don't include createdAt
         const res = await apiRequest("PUT", `/api/jobs/${job.id}`, formattedData);
         return res.json();
       } else {
-        const res = await apiRequest("POST", "/api/jobs", formattedData);
+        // For creates, include createdAt as a Date
+        const res = await apiRequest("POST", "/api/jobs", {
+          ...formattedData,
+          createdAt: new Date(createdAt),
+        });
         return res.json();
       }
     },
@@ -87,6 +92,7 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
         description: job ? "Job has been updated successfully." : "Job has been created successfully.",
       });
       queryClient.invalidateQueries({ queryKey: ["/api/jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/archived"] });
       onOpenChange(false);
       form.reset();
     },

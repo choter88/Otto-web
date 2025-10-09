@@ -28,9 +28,10 @@ export default function Dashboard() {
     enabled: !!user?.officeId,
   });
 
-  const { data: archivedJobs = [] } = useQuery({
+  const { data: archivedJobs = [], refetch: refetchArchived } = useQuery({
     queryKey: ["/api/jobs/archived"],
     enabled: !!user?.officeId,
+    refetchOnMount: true,
   });
 
   const { data: overdueJobs = [] } = useQuery({
