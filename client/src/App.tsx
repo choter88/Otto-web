@@ -15,6 +15,7 @@ function Router() {
   return (
     <Switch>
       <ProtectedRoute path="/" component={Dashboard} />
+      <ProtectedRoute path="/dashboard" component={Dashboard} />
       <ProtectedRoute path="/office-setup" component={OfficeSetup} />
       <Route path="/auth" component={AuthPage} />
       <Route path="/sms-opt-in" component={SMSOptIn} />

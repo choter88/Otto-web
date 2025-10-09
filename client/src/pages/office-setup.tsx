@@ -9,8 +9,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useMutation, queryClient } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/queryClient";
+import { useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Building, UserPlus, ArrowLeft } from "lucide-react";
 
@@ -51,11 +51,12 @@ export default function OfficeSetup() {
       return res.json();
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/user"] });
       toast({
         title: "Office Created",
         description: "Your office has been created successfully!",
       });
-      navigate("/");
+      navigate("/dashboard");
     },
     onError: (error: Error) => {
       toast({
