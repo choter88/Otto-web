@@ -59,7 +59,6 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
         status: "job_created",
         orderDestination: archivedJob.orderDestination,
         isRedoJob: true,
-        originalJobId: archivedJob.id,
         notes: `Redo of order ${archivedJob.orderId}`,
       });
       return res.json();

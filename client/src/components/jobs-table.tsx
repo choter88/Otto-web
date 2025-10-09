@@ -51,6 +51,7 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/archived"] });
       toast({
         title: "Success",
         description: "Job status updated successfully.",

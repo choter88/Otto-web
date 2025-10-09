@@ -56,7 +56,7 @@ export const jobs = pgTable("jobs", {
   originalJobFk: foreignKey({
     columns: [table.originalJobId],
     foreignColumns: [table.id]
-  })
+  }).onDelete('set null')
 }));
 
 // Archived jobs table
