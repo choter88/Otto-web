@@ -1,0 +1,510 @@
+import {
+  users,
+  offices,
+  jobs,
+  archivedJobs,
+  joinRequests,
+  jobComments,
+  notificationRules,
+  notifications,
+  smsOptIns,
+  smsLogs,
+  jobStatusHistory,
+  type User,
+  type InsertUser,
+  type Office,
+  type InsertOffice,
+  type Job,
+  type InsertJob,
+  type ArchivedJob,
+  type JobComment,
+  type InsertJobComment,
+  type NotificationRule,
+  type InsertNotificationRule,
+  type SmsOptIn,
+  type InsertSmsOptIn,
+} from "@shared/schema";
+import { db } from "./db";
+import { eq, and, desc, asc, sql, gte, lte } from "drizzle-orm";
+import session from "express-session";
+import connectPg from "connect-pg-simple";
+import { pool } from "./db";
+
+const PostgresSessionStore = connectPg(session);
+
+export interface IStorage {
+  // User operations
+  getUser(id: string): Promise<User | undefined>;
+  getUserByEmail(email: string): Promise<User | undefined>;
+  createUser(user: InsertUser): Promise<User>;
+  updateUser(id: string, updates: Partial<User>): Promise<User>;
+
+  // Office operations
+  getOffice(id: string): Promise<Office | undefined>;
+  createOffice(office: InsertOffice): Promise<Office>;
+  updateOffice(id: string, updates: Partial<Office>): Promise<Office>;
+  getUsersInOffice(officeId: string): Promise<User[]>;
+
+  // Job operations
+  getJobsByOffice(officeId: string): Promise<Job[]>;
+  getJob(id: string): Promise<Job | undefined>;
+  createJob(job: InsertJob): Promise<Job>;
+  updateJob(id: string, updates: Partial<Job>): Promise<Job>;
+  deleteJob(id: string): Promise<void>;
+  archiveJob(job: Job): Promise<ArchivedJob>;
+  getArchivedJobsByOffice(officeId: string): Promise<ArchivedJob[]>;
+  restoreArchivedJob(id: string, newStatus: string): Promise<Job>;
+
+  // Job comments
+  getJobComments(jobId: string): Promise<JobComment[]>;
+  createJobComment(comment: InsertJobComment): Promise<JobComment>;
+  deleteJobComment(id: string): Promise<void>;
+
+  // Join requests
+  getJoinRequestsByOffice(officeId: string): Promise<any[]>;
+  createJoinRequest(requesterId: string, officeId: string, message?: string): Promise<any>;
+  approveJoinRequest(requestId: string, role: string): Promise<void>;
+  rejectJoinRequest(requestId: string): Promise<void>;
+
+  // Notification rules
+  getNotificationRulesByOffice(officeId: string): Promise<NotificationRule[]>;
+  createNotificationRule(rule: InsertNotificationRule): Promise<NotificationRule>;
+  updateNotificationRule(id: string, updates: Partial<NotificationRule>): Promise<NotificationRule>;
+  deleteNotificationRule(id: string): Promise<void>;
+
+  // SMS operations
+  createSmsOptIn(optIn: InsertSmsOptIn): Promise<SmsOptIn>;
+  getSmsOptIn(phone: string, officeId: string): Promise<SmsOptIn | undefined>;
+  logSms(log: any): Promise<void>;
+
+  // Overdue jobs
+  getOverdueJobs(officeId: string): Promise<any[]>;
+
+  sessionStore: any;
+}
+
+export class DatabaseStorage implements IStorage {
+  sessionStore: any;
+
+  constructor() {
+    this.sessionStore = new PostgresSessionStore({ 
+      pool, 
+      createTableIfMissing: true 
+    });
+  }
+
+  async getUser(id: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.id, id));
+    return user || undefined;
+  }
+
+  async getUserByEmail(email: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.email, email));
+    return user || undefined;
+  }
+
+  async createUser(insertUser: InsertUser): Promise<User> {
+    const [user] = await db
+      .insert(users)
+      .values(insertUser)
+      .returning();
+    return user;
+  }
+
+  async updateUser(id: string, updates: Partial<User>): Promise<User> {
+    const [user] = await db
+      .update(users)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(users.id, id))
+      .returning();
+    return user;
+  }
+
+  async getOffice(id: string): Promise<Office | undefined> {
+    const [office] = await db.select().from(offices).where(eq(offices.id, id));
+    return office || undefined;
+  }
+
+  async createOffice(insertOffice: InsertOffice): Promise<Office> {
+    const defaultSettings = {
+      customStatuses: [
+        { id: "job_created", label: "Job Created", color: "#E0E7FF", order: 1 },
+        { id: "ordered", label: "Ordered", color: "#FEF3C7", order: 2 },
+        { id: "in_progress", label: "In Progress", color: "#DBEAFE", order: 3 },
+        { id: "quality_check", label: "Quality Check", color: "#E0F2FE", order: 4 },
+        { id: "ready_for_pickup", label: "Ready for Pickup", color: "#D1FAE5", order: 5 },
+        { id: "completed", label: "Completed", color: "#BBF7D0", order: 6 },
+        { id: "cancelled", label: "Cancelled", color: "#FEE2E2", order: 7 }
+      ],
+      customJobTypes: [
+        { id: "contacts", label: "Contacts", color: "#E0E7FF", order: 1 },
+        { id: "glasses", label: "Glasses", color: "#D1FAE5", order: 2 },
+        { id: "sunglasses", label: "Sunglasses", color: "#F3E8FF", order: 3 },
+        { id: "prescription", label: "Prescription", color: "#FEF3C7", order: 4 }
+      ],
+      customOrderDestinations: [
+        { id: "vision_lab", label: "Vision Lab", color: "#E0E7FF", order: 1 },
+        { id: "eyetech_labs", label: "EyeTech Labs", color: "#D1FAE5", order: 2 },
+        { id: "premium_optics", label: "Premium Optics", color: "#FEF3C7", order: 3 }
+      ],
+      customColumns: [],
+      smsEnabled: false,
+      smsTemplates: {
+        ordered: "Your {job_type} order has been placed and is being processed.",
+        in_progress: "Your {job_type} order is now in progress.",
+        ready_for_pickup: "Great news! Your {job_type} order is ready for pickup.",
+        completed: "Your {job_type} order has been completed."
+      }
+    };
+
+    const [office] = await db
+      .insert(offices)
+      .values({ ...insertOffice, settings: defaultSettings })
+      .returning();
+    return office;
+  }
+
+  async updateOffice(id: string, updates: Partial<Office>): Promise<Office> {
+    const [office] = await db
+      .update(offices)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(offices.id, id))
+      .returning();
+    return office;
+  }
+
+  async getUsersInOffice(officeId: string): Promise<User[]> {
+    return db.select().from(users).where(eq(users.officeId, officeId));
+  }
+
+  async getJobsByOffice(officeId: string): Promise<Job[]> {
+    return db
+      .select()
+      .from(jobs)
+      .where(eq(jobs.officeId, officeId))
+      .orderBy(desc(jobs.createdAt));
+  }
+
+  async getJob(id: string): Promise<Job | undefined> {
+    const [job] = await db.select().from(jobs).where(eq(jobs.id, id));
+    return job || undefined;
+  }
+
+  async createJob(insertJob: InsertJob): Promise<Job> {
+    // Generate order ID
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const count = await db
+      .select({ count: sql`count(*)` })
+      .from(jobs)
+      .where(sql`date(created_at) = current_date`);
+    
+    const orderNumber = String(Number(count[0]?.count || 0) + 1).padStart(4, '0');
+    const orderId = `ORD-${today}-${orderNumber}`;
+
+    const [job] = await db
+      .insert(jobs)
+      .values({ 
+        ...insertJob, 
+        orderId,
+        statusChangedAt: new Date()
+      })
+      .returning();
+    
+    // Log initial status
+    await db.insert(jobStatusHistory).values({
+      jobId: job.id,
+      oldStatus: null,
+      newStatus: job.status,
+      changedBy: job.createdBy
+    });
+
+    return job;
+  }
+
+  async updateJob(id: string, updates: Partial<Job>): Promise<Job> {
+    const oldJob = await this.getJob(id);
+    if (!oldJob) throw new Error('Job not found');
+
+    const [job] = await db
+      .update(jobs)
+      .set({ 
+        ...updates, 
+        updatedAt: new Date(),
+        statusChangedAt: updates.status ? new Date() : oldJob.statusChangedAt
+      })
+      .where(eq(jobs.id, id))
+      .returning();
+
+    // Log status change if status was updated
+    if (updates.status && updates.status !== oldJob.status) {
+      await db.insert(jobStatusHistory).values({
+        jobId: job.id,
+        oldStatus: oldJob.status,
+        newStatus: job.status,
+        changedBy: job.createdBy // Should be passed from the API
+      });
+
+      // Archive if completed or cancelled
+      if (updates.status === 'completed' || updates.status === 'cancelled') {
+        await this.archiveJob(job);
+        await this.deleteJob(id);
+      }
+    }
+
+    return job;
+  }
+
+  async deleteJob(id: string): Promise<void> {
+    await db.delete(jobs).where(eq(jobs.id, id));
+  }
+
+  async archiveJob(job: Job): Promise<ArchivedJob> {
+    const [archived] = await db
+      .insert(archivedJobs)
+      .values({
+        orderId: job.orderId,
+        patientFirstInitial: job.patientFirstInitial,
+        patientLastName: job.patientLastName,
+        phone: job.phone,
+        jobType: job.jobType,
+        finalStatus: job.status,
+        orderDestination: job.orderDestination,
+        officeId: job.officeId,
+        createdBy: job.createdBy,
+        originalCreatedAt: job.createdAt,
+        customColumnValues: job.customColumnValues,
+        isRedoJob: job.isRedoJob,
+        originalJobId: job.originalJobId,
+        notes: job.notes,
+      })
+      .returning();
+    return archived;
+  }
+
+  async getArchivedJobsByOffice(officeId: string): Promise<ArchivedJob[]> {
+    return db
+      .select()
+      .from(archivedJobs)
+      .where(eq(archivedJobs.officeId, officeId))
+      .orderBy(desc(archivedJobs.archivedAt));
+  }
+
+  async restoreArchivedJob(id: string, newStatus: string): Promise<Job> {
+    const [archived] = await db
+      .select()
+      .from(archivedJobs)
+      .where(eq(archivedJobs.id, id));
+    
+    if (!archived) throw new Error('Archived job not found');
+
+    // Create new job from archived data
+    const [restoredJob] = await db
+      .insert(jobs)
+      .values({
+        orderId: archived.orderId,
+        patientFirstInitial: archived.patientFirstInitial,
+        patientLastName: archived.patientLastName,
+        phone: archived.phone,
+        jobType: archived.jobType,
+        status: newStatus as any,
+        orderDestination: archived.orderDestination,
+        officeId: archived.officeId,
+        createdBy: archived.createdBy,
+        customColumnValues: archived.customColumnValues,
+        isRedoJob: archived.isRedoJob,
+        originalJobId: archived.originalJobId,
+        notes: archived.notes ? `${archived.notes}\n[Restored from archive]` : '[Restored from archive]',
+        statusChangedAt: new Date()
+      })
+      .returning();
+
+    // Remove from archive
+    await db.delete(archivedJobs).where(eq(archivedJobs.id, id));
+
+    return restoredJob;
+  }
+
+  async getJobComments(jobId: string): Promise<JobComment[]> {
+    return db
+      .select()
+      .from(jobComments)
+      .where(eq(jobComments.jobId, jobId))
+      .orderBy(asc(jobComments.createdAt));
+  }
+
+  async createJobComment(comment: InsertJobComment): Promise<JobComment> {
+    const [newComment] = await db
+      .insert(jobComments)
+      .values(comment)
+      .returning();
+    return newComment;
+  }
+
+  async deleteJobComment(id: string): Promise<void> {
+    await db.delete(jobComments).where(eq(jobComments.id, id));
+  }
+
+  async getJoinRequestsByOffice(officeId: string): Promise<any[]> {
+    return db
+      .select({
+        id: joinRequests.id,
+        message: joinRequests.message,
+        status: joinRequests.status,
+        createdAt: joinRequests.createdAt,
+        requester: {
+          id: users.id,
+          firstName: users.firstName,
+          lastName: users.lastName,
+          email: users.email
+        }
+      })
+      .from(joinRequests)
+      .innerJoin(users, eq(joinRequests.requesterId, users.id))
+      .where(and(
+        eq(joinRequests.officeId, officeId),
+        eq(joinRequests.status, 'pending')
+      ))
+      .orderBy(desc(joinRequests.createdAt));
+  }
+
+  async createJoinRequest(requesterId: string, officeId: string, message?: string): Promise<any> {
+    const [request] = await db
+      .insert(joinRequests)
+      .values({
+        requesterId,
+        officeId,
+        message,
+        status: 'pending'
+      })
+      .returning();
+    return request;
+  }
+
+  async approveJoinRequest(requestId: string, role: string): Promise<void> {
+    // Get the request
+    const [request] = await db
+      .select()
+      .from(joinRequests)
+      .where(eq(joinRequests.id, requestId));
+    
+    if (!request) throw new Error('Join request not found');
+
+    // Update user with office and role
+    await db
+      .update(users)
+      .set({
+        officeId: request.officeId,
+        role: role as any,
+        updatedAt: new Date()
+      })
+      .where(eq(users.id, request.requesterId));
+
+    // Mark request as approved
+    await db
+      .update(joinRequests)
+      .set({ status: 'approved' })
+      .where(eq(joinRequests.id, requestId));
+  }
+
+  async rejectJoinRequest(requestId: string): Promise<void> {
+    await db.delete(joinRequests).where(eq(joinRequests.id, requestId));
+  }
+
+  async getNotificationRulesByOffice(officeId: string): Promise<NotificationRule[]> {
+    return db
+      .select()
+      .from(notificationRules)
+      .where(eq(notificationRules.officeId, officeId))
+      .orderBy(asc(notificationRules.status));
+  }
+
+  async createNotificationRule(rule: InsertNotificationRule): Promise<NotificationRule> {
+    const [newRule] = await db
+      .insert(notificationRules)
+      .values(rule)
+      .returning();
+    return newRule;
+  }
+
+  async updateNotificationRule(id: string, updates: Partial<NotificationRule>): Promise<NotificationRule> {
+    const [rule] = await db
+      .update(notificationRules)
+      .set(updates)
+      .where(eq(notificationRules.id, id))
+      .returning();
+    return rule;
+  }
+
+  async deleteNotificationRule(id: string): Promise<void> {
+    await db.delete(notificationRules).where(eq(notificationRules.id, id));
+  }
+
+  async createSmsOptIn(optIn: InsertSmsOptIn): Promise<SmsOptIn> {
+    const [newOptIn] = await db
+      .insert(smsOptIns)
+      .values(optIn)
+      .returning();
+    return newOptIn;
+  }
+
+  async getSmsOptIn(phone: string, officeId: string): Promise<SmsOptIn | undefined> {
+    const [optIn] = await db
+      .select()
+      .from(smsOptIns)
+      .where(and(
+        eq(smsOptIns.phone, phone),
+        eq(smsOptIns.officeId, officeId)
+      ));
+    return optIn || undefined;
+  }
+
+  async logSms(log: any): Promise<void> {
+    await db.insert(smsLogs).values(log);
+  }
+
+  async getOverdueJobs(officeId: string): Promise<any[]> {
+    const rules = await this.getNotificationRulesByOffice(officeId);
+    const overdueJobs = [];
+
+    for (const rule of rules) {
+      if (!rule.enabled) continue;
+
+      const cutoffDate = new Date();
+      cutoffDate.setDate(cutoffDate.getDate() - rule.maxDays);
+
+      const jobsForStatus = await db
+        .select()
+        .from(jobs)
+        .where(and(
+          eq(jobs.officeId, officeId),
+          eq(jobs.status, rule.status),
+          lte(jobs.statusChangedAt, cutoffDate)
+        ));
+
+      for (const job of jobsForStatus) {
+        const daysOverdue = Math.floor(
+          (Date.now() - job.statusChangedAt.getTime()) / (1000 * 60 * 60 * 24)
+        ) - rule.maxDays;
+
+        let severity = 'low';
+        if (daysOverdue > 7) severity = 'critical';
+        else if (daysOverdue > 3) severity = 'high';
+        else if (daysOverdue > 1) severity = 'medium';
+
+        overdueJobs.push({
+          ...job,
+          daysOverdue,
+          severity,
+          rule
+        });
+      }
+    }
+
+    return overdueJobs.sort((a, b) => {
+      const severityOrder = { critical: 0, high: 1, medium: 2, low: 3 };
+      return (severityOrder as any)[a.severity] - (severityOrder as any)[b.severity];
+    });
+  }
+}
+
+export const storage = new DatabaseStorage();

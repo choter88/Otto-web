@@ -1,0 +1,428 @@
+import { useState } from "react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { useAuth } from "@/hooks/use-auth";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { 
+  Settings, 
+  ListTodo, 
+  Tag, 
+  Bell, 
+  MessageSquare, 
+  Building, 
+  Save,
+  Plus,
+  Trash2,
+  GripVertical
+} from "lucide-react";
+import NotificationRules from "./notification-rules";
+
+interface SettingsModalProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+export default function SettingsModal({ open, onOpenChange }: SettingsModalProps) {
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState("statuses");
+
+  const { data: office, isLoading } = useQuery({
+    queryKey: ["/api/offices", user?.officeId],
+    enabled: !!user?.officeId && open,
+  });
+
+  const updateOfficeMutation = useMutation({
+    mutationFn: async (settings: any) => {
+      const res = await apiRequest("PUT", `/api/offices/${user?.officeId}`, {
+        settings,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/offices", user?.officeId] });
+      toast({
+        title: "Success",
+        description: "Settings saved successfully.",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const [customStatuses, setCustomStatuses] = useState<any[]>([]);
+  const [customJobTypes, setCustomJobTypes] = useState<any[]>([]);
+  const [customOrderDestinations, setCustomOrderDestinations] = useState<any[]>([]);
+  const [smsSettings, setSmsSettings] = useState<any>({});
+
+  // Initialize state when office data loads
+  React.useEffect(() => {
+    if (office?.settings) {
+      setCustomStatuses(office.settings.customStatuses || []);
+      setCustomJobTypes(office.settings.customJobTypes || []);
+      setCustomOrderDestinations(office.settings.customOrderDestinations || []);
+      setSmsSettings({
+        smsEnabled: office.settings.smsEnabled || false,
+        smsTemplates: office.settings.smsTemplates || {},
+      });
+    }
+  }, [office]);
+
+  const handleSaveSettings = () => {
+    const updatedSettings = {
+      ...office?.settings,
+      customStatuses,
+      customJobTypes,
+      customOrderDestinations,
+      ...smsSettings,
+    };
+
+    updateOfficeMutation.mutate(updatedSettings);
+  };
+
+  const addCustomItem = (type: 'statuses' | 'jobTypes' | 'destinations') => {
+    const newItem = {
+      id: `custom_${Date.now()}`,
+      label: `New ${type === 'statuses' ? 'Status' : type === 'jobTypes' ? 'Type' : 'Destination'}`,
+      color: "#E0E7FF",
+      order: 999,
+    };
+
+    if (type === 'statuses') {
+      setCustomStatuses([...customStatuses, newItem]);
+    } else if (type === 'jobTypes') {
+      setCustomJobTypes([...customJobTypes, newItem]);
+    } else {
+      setCustomOrderDestinations([...customOrderDestinations, newItem]);
+    }
+  };
+
+  const updateCustomItem = (type: 'statuses' | 'jobTypes' | 'destinations', id: string, updates: any) => {
+    if (type === 'statuses') {
+      setCustomStatuses(customStatuses.map(item => 
+        item.id === id ? { ...item, ...updates } : item
+      ));
+    } else if (type === 'jobTypes') {
+      setCustomJobTypes(customJobTypes.map(item => 
+        item.id === id ? { ...item, ...updates } : item
+      ));
+    } else {
+      setCustomOrderDestinations(customOrderDestinations.map(item => 
+        item.id === id ? { ...item, ...updates } : item
+      ));
+    }
+  };
+
+  const deleteCustomItem = (type: 'statuses' | 'jobTypes' | 'destinations', id: string) => {
+    if (type === 'statuses') {
+      // Don't allow deleting required statuses
+      if (id === 'job_created' || id === 'completed') return;
+      setCustomStatuses(customStatuses.filter(item => item.id !== id));
+    } else if (type === 'jobTypes') {
+      setCustomJobTypes(customJobTypes.filter(item => item.id !== id));
+    } else {
+      setCustomOrderDestinations(customOrderDestinations.filter(item => item.id !== id));
+    }
+  };
+
+  const renderCustomItemList = (
+    items: any[], 
+    type: 'statuses' | 'jobTypes' | 'destinations',
+    title: string,
+    description: string
+  ) => (
+    <div className="space-y-4">
+      <div className="mb-6">
+        <h3 className="text-lg font-semibold mb-2">{title}</h3>
+        <p className="text-sm text-muted-foreground mb-4">{description}</p>
+        <Button
+          onClick={() => addCustomItem(type)}
+          data-testid={`button-add-${type}`}
+        >
+          <Plus className="mr-2 h-4 w-4" />
+          Add {type === 'statuses' ? 'Status' : type === 'jobTypes' ? 'Type' : 'Destination'}
+        </Button>
+      </div>
+
+      <div className="space-y-3">
+        {items.map((item) => (
+          <div
+            key={item.id}
+            className="flex items-center gap-3 p-4 bg-card border border-border rounded-lg hover:shadow-soft transition-shadow"
+            data-testid={`custom-item-${item.id}`}
+          >
+            <GripVertical className="h-4 w-4 text-muted-foreground cursor-move" />
+            
+            <div className="flex-1">
+              <Input
+                value={item.label}
+                onChange={(e) => updateCustomItem(type, item.id, { label: e.target.value })}
+                className="font-medium"
+                data-testid={`input-label-${item.id}`}
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-muted-foreground">Color:</span>
+              <Input
+                type="color"
+                value={item.color}
+                onChange={(e) => updateCustomItem(type, item.id, { color: e.target.value })}
+                className="w-10 h-10 rounded cursor-pointer border border-border"
+                data-testid={`input-color-${item.id}`}
+              />
+            </div>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => deleteCustomItem(type, item.id)}
+              disabled={item.id === 'job_created' || item.id === 'completed'}
+              data-testid={`button-delete-${item.id}`}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </div>
+        ))}
+      </div>
+
+      {type === 'statuses' && (
+        <div className="p-4 bg-muted rounded-lg">
+          <p className="text-sm text-muted-foreground">
+            <span className="inline-block w-2 h-2 bg-info rounded-full mr-2"></span>
+            "Job Created" and "Completed" statuses cannot be deleted as they are required for workflow.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+
+  if (!open || isLoading) return null;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col animate-fade-in">
+        <DialogHeader className="border-b border-border pb-4">
+          <DialogTitle className="flex items-center gap-2 text-2xl">
+            <Settings className="h-6 w-6" />
+            Office Settings
+          </DialogTitle>
+        </DialogHeader>
+
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col overflow-hidden">
+          <TabsList className="border-b border-border justify-start bg-transparent p-0 h-auto">
+            <TabsTrigger 
+              value="statuses" 
+              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
+              data-testid="tab-statuses"
+            >
+              <ListTodo className="mr-2 h-4 w-4" />
+              Job Statuses
+            </TabsTrigger>
+            <TabsTrigger 
+              value="types"
+              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
+              data-testid="tab-types"
+            >
+              <Tag className="mr-2 h-4 w-4" />
+              Job Types
+            </TabsTrigger>
+            <TabsTrigger 
+              value="destinations"
+              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
+              data-testid="tab-destinations"
+            >
+              <Building className="mr-2 h-4 w-4" />
+              Destinations
+            </TabsTrigger>
+            <TabsTrigger 
+              value="notifications"
+              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
+              data-testid="tab-notifications"
+            >
+              <Bell className="mr-2 h-4 w-4" />
+              Notifications
+            </TabsTrigger>
+            <TabsTrigger 
+              value="sms"
+              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
+              data-testid="tab-sms"
+            >
+              <MessageSquare className="mr-2 h-4 w-4" />
+              SMS Settings
+            </TabsTrigger>
+          </TabsList>
+
+          <div className="flex-1 overflow-y-auto">
+            <TabsContent value="statuses" className="p-6 mt-0">
+              {renderCustomItemList(
+                customStatuses,
+                'statuses',
+                'Custom Job Statuses',
+                'Customize the workflow stages for your jobs. Drag to reorder.'
+              )}
+            </TabsContent>
+
+            <TabsContent value="types" className="p-6 mt-0">
+              {renderCustomItemList(
+                customJobTypes,
+                'jobTypes',
+                'Custom Job Types',
+                'Define the types of jobs your practice handles.'
+              )}
+            </TabsContent>
+
+            <TabsContent value="destinations" className="p-6 mt-0">
+              {renderCustomItemList(
+                customOrderDestinations,
+                'destinations',
+                'Order Destinations',
+                'Manage the labs and vendors you work with.'
+              )}
+            </TabsContent>
+
+            <TabsContent value="notifications" className="p-6 mt-0">
+              <NotificationRules />
+            </TabsContent>
+
+            <TabsContent value="sms" className="p-6 mt-0">
+              <div className="space-y-6">
+                <div>
+                  <h3 className="text-lg font-semibold mb-4">SMS Configuration</h3>
+                  
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <Label htmlFor="sms-enabled" className="text-base font-medium">
+                          Enable SMS Notifications
+                        </Label>
+                        <p className="text-sm text-muted-foreground">
+                          Allow the system to send SMS updates to patients
+                        </p>
+                      </div>
+                      <Switch
+                        id="sms-enabled"
+                        checked={smsSettings.smsEnabled}
+                        onCheckedChange={(checked) => setSmsSettings({
+                          ...smsSettings,
+                          smsEnabled: checked
+                        })}
+                        data-testid="switch-sms-enabled"
+                      />
+                    </div>
+
+                    {smsSettings.smsEnabled && (
+                      <div className="space-y-4 pt-4 border-t border-border">
+                        <div>
+                          <Label htmlFor="ordered-template">Order Placed Template</Label>
+                          <Textarea
+                            id="ordered-template"
+                            value={smsSettings.smsTemplates?.ordered || ''}
+                            onChange={(e) => setSmsSettings({
+                              ...smsSettings,
+                              smsTemplates: {
+                                ...smsSettings.smsTemplates,
+                                ordered: e.target.value
+                              }
+                            })}
+                            placeholder="Your {job_type} order has been placed..."
+                            rows={3}
+                            data-testid="textarea-ordered-template"
+                          />
+                        </div>
+
+                        <div>
+                          <Label htmlFor="progress-template">In Progress Template</Label>
+                          <Textarea
+                            id="progress-template"
+                            value={smsSettings.smsTemplates?.in_progress || ''}
+                            onChange={(e) => setSmsSettings({
+                              ...smsSettings,
+                              smsTemplates: {
+                                ...smsSettings.smsTemplates,
+                                in_progress: e.target.value
+                              }
+                            })}
+                            placeholder="Your {job_type} order is now in progress..."
+                            rows={3}
+                            data-testid="textarea-progress-template"
+                          />
+                        </div>
+
+                        <div>
+                          <Label htmlFor="ready-template">Ready for Pickup Template</Label>
+                          <Textarea
+                            id="ready-template"
+                            value={smsSettings.smsTemplates?.ready_for_pickup || ''}
+                            onChange={(e) => setSmsSettings({
+                              ...smsSettings,
+                              smsTemplates: {
+                                ...smsSettings.smsTemplates,
+                                ready_for_pickup: e.target.value
+                              }
+                            })}
+                            placeholder="Great news! Your {job_type} order is ready..."
+                            rows={3}
+                            data-testid="textarea-ready-template"
+                          />
+                        </div>
+
+                        <div className="p-4 bg-muted rounded-lg">
+                          <h4 className="font-medium mb-2">Available Variables:</h4>
+                          <div className="text-sm text-muted-foreground space-y-1">
+                            <p><code>{"{job_type}"}</code> - Type of job (contacts, glasses, etc.)</p>
+                            <p><code>{"{status}"}</code> - Current job status</p>
+                            <p><code>{"{office_name}"}</code> - Your practice name</p>
+                            <p><code>{"{office_phone}"}</code> - Your practice phone number</p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </TabsContent>
+          </div>
+        </Tabs>
+
+        {/* Footer */}
+        <div className="flex gap-3 pt-4 border-t border-border">
+          <Button
+            onClick={handleSaveSettings}
+            className="flex-1"
+            disabled={updateOfficeMutation.isPending}
+            data-testid="button-save-settings"
+          >
+            {updateOfficeMutation.isPending ? (
+              <>
+                <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-background border-t-primary" />
+                Saving...
+              </>
+            ) : (
+              <>
+                <Save className="mr-2 h-4 w-4" />
+                Save Changes
+              </>
+            )}
+          </Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)} data-testid="button-cancel-settings">
+            Cancel
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
