@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useQuery } from "@tanstack/react-query";
 import { Search, Bell, ChevronDown, Briefcase, CheckCircle, AlertTriangle, Clock } from "lucide-react";
+import type { Job, ArchivedJob, Office } from "@shared/schema";
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -25,23 +26,23 @@ export default function Dashboard() {
   }
 
   // Fetch jobs data
-  const { data: jobs = [], isLoading: jobsLoading } = useQuery({
+  const { data: jobs = [], isLoading: jobsLoading } = useQuery<Job[]>({
     queryKey: ["/api/jobs"],
     enabled: !!user?.officeId,
   });
 
-  const { data: archivedJobs = [], refetch: refetchArchived } = useQuery({
+  const { data: archivedJobs = [], refetch: refetchArchived } = useQuery<ArchivedJob[]>({
     queryKey: ["/api/jobs/archived"],
     enabled: !!user?.officeId,
     refetchOnMount: true,
   });
 
-  const { data: overdueJobs = [] } = useQuery({
+  const { data: overdueJobs = [] } = useQuery<any[]>({
     queryKey: ["/api/jobs/overdue"],
     enabled: !!user?.officeId,
   });
 
-  const { data: office } = useQuery({
+  const { data: office } = useQuery<Office>({
     queryKey: ["/api/offices", user?.officeId],
     enabled: !!user?.officeId,
   });
