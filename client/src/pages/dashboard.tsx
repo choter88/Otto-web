@@ -5,6 +5,7 @@ import Sidebar from "@/components/sidebar";
 import JobsTable from "@/components/jobs-table";
 import PastJobs from "@/components/past-jobs";
 import OverdueJobs from "@/components/overdue-jobs";
+import TeamPage from "@/components/team-page";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -61,6 +62,8 @@ export default function Dashboard() {
         return <PastJobs jobs={archivedJobs} searchQuery={searchQuery} />;
       case "overdue":
         return <OverdueJobs jobs={overdueJobs} searchQuery={searchQuery} />;
+      case "team":
+        return <TeamPage />;
       default:
         return <JobsTable jobs={jobs} loading={jobsLoading} searchQuery={searchQuery} />;
     }
@@ -78,11 +81,13 @@ export default function Dashboard() {
               {activeTab === "all" && "Dashboard"}
               {activeTab === "past" && "Past Jobs"}
               {activeTab === "overdue" && "Overdue Jobs"}
+              {activeTab === "team" && "Team"}
             </h1>
             <p className="text-sm text-muted-foreground">
               {activeTab === "all" && "Manage your jobs and orders"}
               {activeTab === "past" && "View archived completed and cancelled jobs"}
               {activeTab === "overdue" && "Jobs that need immediate attention"}
+              {activeTab === "team" && "Manage office members and join requests"}
             </p>
           </div>
 
