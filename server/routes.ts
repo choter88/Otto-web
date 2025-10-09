@@ -44,9 +44,11 @@ export function registerRoutes(app: Express): Server {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
     
     try {
+      console.log("PUT /api/jobs/:id - Request body:", JSON.stringify(req.body, null, 2));
       const job = await storage.updateJob(req.params.id, req.body);
       res.json(job);
     } catch (error: any) {
+      console.error("PUT /api/jobs/:id - Error:", error.message, error.stack);
       res.status(400).json({ error: error.message });
     }
   });
@@ -79,10 +81,12 @@ export function registerRoutes(app: Express): Server {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
     
     try {
+      console.log("POST /api/jobs/archived/:id/restore - ID:", req.params.id, "Body:", req.body);
       const { newStatus } = req.body;
       const job = await storage.restoreArchivedJob(req.params.id, newStatus);
       res.json(job);
     } catch (error: any) {
+      console.error("POST /api/jobs/archived/:id/restore - Error:", error.message, error.stack);
       res.status(400).json({ error: error.message });
     }
   });
