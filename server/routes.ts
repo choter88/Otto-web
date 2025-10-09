@@ -272,6 +272,42 @@ export function registerRoutes(app: Express): Server {
     }
   });
 
+  app.put("/api/notification-rules/:id", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user.officeId) return res.status(400).json({ error: "No office associated" });
+    
+    try {
+      // Verify rule belongs to user's office
+      const existingRule = await storage.getNotificationRule(req.params.id);
+      if (!existingRule || existingRule.officeId !== req.user.officeId) {
+        return res.status(404).json({ error: "Notification rule not found" });
+      }
+      
+      const rule = await storage.updateNotificationRule(req.params.id, req.body);
+      res.json(rule);
+    } catch (error: any) {
+      res.status(400).json({ error: error.message });
+    }
+  });
+
+  app.delete("/api/notification-rules/:id", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user.officeId) return res.status(400).json({ error: "No office associated" });
+    
+    try {
+      // Verify rule belongs to user's office
+      const existingRule = await storage.getNotificationRule(req.params.id);
+      if (!existingRule || existingRule.officeId !== req.user.officeId) {
+        return res.status(404).json({ error: "Notification rule not found" });
+      }
+      
+      await storage.deleteNotificationRule(req.params.id);
+      res.status(204).send();
+    } catch (error: any) {
+      res.status(400).json({ error: error.message });
+    }
+  });
+
   // SMS routes
   app.post("/api/sms/opt-in", async (req, res) => {
     try {

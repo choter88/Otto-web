@@ -65,6 +65,7 @@ export default function NotificationRules() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/notification-rules"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/overdue"] });
       toast({
         title: "Success",
         description: "Notification rule created successfully.",
@@ -88,6 +89,7 @@ export default function NotificationRules() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/notification-rules"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/overdue"] });
       toast({
         title: "Success",
         description: "Notification rule updated successfully.",
@@ -109,6 +111,7 @@ export default function NotificationRules() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/notification-rules"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/overdue"] });
       toast({
         title: "Success",
         description: "Notification rule deleted successfully.",

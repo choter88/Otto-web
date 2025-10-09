@@ -68,6 +68,7 @@ export interface IStorage {
 
   // Notification rules
   getNotificationRulesByOffice(officeId: string): Promise<NotificationRule[]>;
+  getNotificationRule(id: string): Promise<NotificationRule | undefined>;
   createNotificationRule(rule: InsertNotificationRule): Promise<NotificationRule>;
   updateNotificationRule(id: string, updates: Partial<NotificationRule>): Promise<NotificationRule>;
   deleteNotificationRule(id: string): Promise<void>;
@@ -206,7 +207,7 @@ export class DatabaseStorage implements IStorage {
       .values({ 
         ...insertJob, 
         orderId,
-        statusChangedAt: new Date()
+        statusChangedAt: (insertJob as any).statusChangedAt || new Date()
       })
       .returning();
     
@@ -419,6 +420,15 @@ export class DatabaseStorage implements IStorage {
       .from(notificationRules)
       .where(eq(notificationRules.officeId, officeId))
       .orderBy(asc(notificationRules.status));
+  }
+
+  async getNotificationRule(id: string): Promise<NotificationRule | undefined> {
+    const [rule] = await db
+      .select()
+      .from(notificationRules)
+      .where(eq(notificationRules.id, id))
+      .limit(1);
+    return rule;
   }
 
   async createNotificationRule(rule: InsertNotificationRule): Promise<NotificationRule> {

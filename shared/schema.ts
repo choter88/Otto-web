@@ -231,7 +231,8 @@ export const insertJobSchema = createInsertSchema(jobs).omit({
   createdAt: true,
   updatedAt: true,
   orderId: true,
-  statusChangedAt: true,
+}).extend({
+  statusChangedAt: z.date().or(z.string().transform(str => new Date(str))).optional(),
 });
 
 export const insertJobCommentSchema = createInsertSchema(jobComments).omit({
