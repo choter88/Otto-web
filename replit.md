@@ -209,27 +209,103 @@ Jobs progress through: `job_created` → `ordered` → `in_progress` → `qualit
 - GET /api/analytics/job-type-breakdown - Jobs by type
 - GET /api/analytics/completion-trends - Daily completion counts
 
+### Custom Columns System
+
+**Overview**
+- User-defined fields can be added to jobs per office
+- Supports 4 field types: text, number, date, checkbox
+- Configurable via Settings modal (gear icon in dashboard header)
+- Values displayed, filterable, and sortable in JobsTable
+
+**Architecture**
+- Custom columns stored in `offices.settings.customColumns` as JSONB array
+- Column values stored in `jobs.customColumnValues` as JSONB object
+- Type-aware sorting (number, date, boolean conversion)
+- Dynamic form inputs in JobDialog based on column type
+
+**Features**
+- Add/edit/delete custom columns in Settings modal
+- Default values for new columns
+- Filter jobs by custom column values in JobsTable
+- Proper type-aware sorting (numbers, dates, checkboxes, text)
+- State synchronization in JobDialog when switching between jobs
+
+### Scheduled Background Jobs
+
+**Overdue Detection Job** (runs daily at midnight)
+- Scans all enabled notification rules
+- Identifies jobs exceeding maxDays threshold in current status
+- Creates in-app notifications for specified users/roles
+- Sends SMS notifications when enabled with template variable substitution:
+  * {job_type} - Type of job (glasses, contacts, etc.)
+  * {status} - Current job status
+  * {days} - Number of days overdue
+  * {office_phone} - Office contact number
+- Logs SMS delivery to sms_logs table
+- Uses JavaScript role filtering for JSONB compatibility
+
+**Analytics Aggregation Job** (runs daily at 1 AM)
+- Aggregates job metrics per office:
+  * Total jobs created today
+  * Jobs by status distribution
+  * Jobs by type distribution  
+  * Average completion time (created to completed)
+- Inserts daily records into job_analytics table
+- Calculates platform-wide metrics for super admin:
+  * Total offices count
+  * Active offices count
+  * Total users across all offices
+  * Total jobs across all offices
+- Inserts daily records into platform_analytics table
+- Uses proper date range bounds (gte + lt) to prevent duplicate counting
+- Uses originalCreatedAt for archived jobs to maintain accuracy
+
+**Background Jobs Schema**
+- `job_analytics` - Per-office daily metrics (officeId, date, totals, distributions, avgCompletionTime)
+- `platform_analytics` - Platform-wide daily metrics (date, totalOffices, activeOffices, totalUsers, totalJobs)
+
+**Implementation**
+- Uses node-cron for scheduling
+- Background jobs start automatically on server boot
+- Comprehensive error logging for debugging
+- Located in server/background-jobs.ts
+
 ### Recent Changes (October 10, 2025)
 
-1. **Notification System Complete**
+1. **Custom Columns System** (NEW)
+   - Full custom fields implementation with UI in Settings modal
+   - Dynamic JobDialog form inputs based on column type
+   - JobsTable display with filtering and type-aware sorting
+   - Fixed state sync bug (customColumnValues reset on job change)
+   - Fixed sorting bug (proper number/date/checkbox normalization)
+   - E2E tested and verified working
+
+2. **Scheduled Background Jobs** (NEW)
+   - Overdue detection job (midnight) - scans notification rules and triggers alerts
+   - Analytics aggregation job (1 AM) - daily rollups to analytics tables
+   - Fixed JSONB role query bug (switched to JavaScript filtering)
+   - Fixed analytics date range bug (added upper bound constraint)
+   - Uses originalCreatedAt for archived jobs accuracy
+
+3. **Notification System Complete**
    - Fixed query key hierarchical structure for proper cache invalidation
    - WebSocket real-time delivery with session authentication
    - Notification bell UI with mark as read, mark all as read
    - 4 notification types fully integrated with job/comment events
 
-2. **Admin Portal Enhancements**
+4. **Admin Portal Enhancements**
    - Added office enable/disable functionality
    - Created admin audit logs for compliance
    - Implemented role-based route protection
    - Added platform-wide statistics and user management
 
-3. **Analytics Dashboard**
+5. **Analytics Dashboard**
    - Server-side metric aggregation with date range filtering
    - Interactive charts with Recharts library
    - KPI cards with period comparison and trend indicators
    - Job type filtering across all visualizations
 
-4. **Bug Fixes**
+6. **Bug Fixes**
    - Fixed archive endpoint (POST /api/jobs/:id/archive)
    - Aligned avgCompletionTime field name in analytics
    - Fixed Active Jobs metric to exclude archived jobs
@@ -237,3 +313,15 @@ Jobs progress through: `job_created` → `ordered` → `in_progress` → `qualit
    - Fixed WebSocket path conflicts by using `/notifications-ws` path
    - Separated notification WebSocket from Vite HMR to prevent frame errors
    - Fixed session persistence issue by adding cookie configuration (httpOnly, sameSite: lax, 7-day maxAge)
+
+### Future Enhancements
+
+**Admin Security Features** (PRD specified, tables designed but not yet implemented)
+- Two-factor authentication (2FA/TOTP) for admin accounts with QR codes and backup codes
+- IP Whitelisting for super admin access with audit trail
+- Enhanced access control and security logging
+
+**Email Notifications**
+- Email integration not yet configured (user previously dismissed Resend setup)
+- Options: Resend/SendGrid with API keys, Replit email connectors, or SMTP
+- Would complement existing SMS notification system
