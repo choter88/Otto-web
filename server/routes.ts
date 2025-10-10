@@ -64,6 +64,38 @@ export function registerRoutes(app: Express): Server {
     }
   });
 
+  app.post("/api/jobs/:id/archive", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+    
+    try {
+      const job = await storage.getJob(req.params.id);
+      if (!job) {
+        return res.status(404).json({ error: "Job not found" });
+      }
+      if (job.officeId !== req.user.officeId) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+
+      const { finalStatus } = req.body;
+      if (!finalStatus) {
+        return res.status(400).json({ error: "finalStatus is required" });
+      }
+
+      // Update job status first
+      const updatedJob = { ...job, status: finalStatus };
+      
+      // Archive the job
+      const archivedJob = await storage.archiveJob(updatedJob);
+      
+      // Delete from active jobs
+      await storage.deleteJob(req.params.id);
+      
+      res.json(archivedJob);
+    } catch (error: any) {
+      res.status(400).json({ error: error.message });
+    }
+  });
+
   // Archived jobs routes
   app.get("/api/jobs/archived", async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
@@ -305,6 +337,70 @@ export function registerRoutes(app: Express): Server {
       res.status(204).send();
     } catch (error: any) {
       res.status(400).json({ error: error.message });
+    }
+  });
+
+  // Analytics routes
+  app.get("/api/analytics/metrics", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user.officeId) return res.status(400).json({ error: "No office associated" });
+
+    try {
+      const { startDate, endDate, jobType } = req.query;
+      
+      // Get active jobs
+      const activeJobs = await storage.getJobsByOffice(req.user.officeId);
+      
+      // Get archived jobs
+      const archivedJobs = await storage.getArchivedJobsByOffice(req.user.officeId);
+      
+      // Filter by date range and job type if provided
+      const start = startDate ? new Date(startDate as string) : new Date(0);
+      const end = endDate ? new Date(endDate as string) : new Date();
+      
+      const filteredArchived = archivedJobs.filter(job => {
+        const jobDate = new Date(job.archivedAt);
+        const inDateRange = jobDate >= start && jobDate <= end;
+        const matchesType = !jobType || jobType === 'all' || job.jobType === jobType;
+        return inDateRange && matchesType;
+      });
+      
+      const filteredActive = activeJobs.filter(job => {
+        const jobDate = new Date(job.statusChangedAt || job.createdAt);
+        const inDateRange = jobDate >= start && jobDate <= end;
+        const matchesType = !jobType || jobType === 'all' || job.jobType === jobType;
+        return inDateRange && matchesType;
+      });
+      
+      // Calculate metrics
+      const completed = filteredArchived.filter(j => j.finalStatus === 'completed').length +
+                       filteredActive.filter(j => j.status === 'completed').length;
+      const cancelled = filteredArchived.filter(j => j.finalStatus === 'cancelled').length +
+                       filteredActive.filter(j => j.status === 'cancelled').length;
+      const active = filteredActive.filter(j => j.status !== 'completed' && j.status !== 'cancelled').length;
+      
+      // Calculate average completion time
+      const completedWithTime = filteredArchived
+        .filter(j => j.finalStatus === 'completed' && j.originalCreatedAt && j.archivedAt)
+        .map(j => {
+          const created = new Date(j.originalCreatedAt);
+          const archived = new Date(j.archivedAt);
+          return (archived.getTime() - created.getTime()) / (1000 * 60 * 60 * 24);
+        });
+      
+      const avgCompletionTime = completedWithTime.length > 0
+        ? (completedWithTime.reduce((a, b) => a + b, 0) / completedWithTime.length).toFixed(1)
+        : null;
+      
+      res.json({
+        active,
+        completed,
+        cancelled,
+        avgCompletionTime,
+        totalJobs: active + completed + cancelled,
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
     }
   });
 

@@ -7,6 +7,7 @@ import PastJobs from "@/components/past-jobs";
 import OverdueJobs from "@/components/overdue-jobs";
 import TeamPage from "@/components/team-page";
 import NotificationRules from "@/components/notification-rules";
+import AnalyticsDashboard from "@/components/analytics-dashboard";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -64,6 +65,8 @@ export default function Dashboard() {
         return <PastJobs jobs={archivedJobs} searchQuery={searchQuery} />;
       case "overdue":
         return <OverdueJobs jobs={overdueJobs} searchQuery={searchQuery} />;
+      case "analytics":
+        return <AnalyticsDashboard />;
       case "team":
         return <TeamPage />;
       case "settings":
@@ -85,6 +88,7 @@ export default function Dashboard() {
               {activeTab === "all" && "Dashboard"}
               {activeTab === "past" && "Past Jobs"}
               {activeTab === "overdue" && "Overdue Jobs"}
+              {activeTab === "analytics" && "Analytics"}
               {activeTab === "team" && "Team"}
               {activeTab === "settings" && "Settings"}
             </h1>
@@ -92,6 +96,7 @@ export default function Dashboard() {
               {activeTab === "all" && "Manage your jobs and orders"}
               {activeTab === "past" && "View archived completed and cancelled jobs"}
               {activeTab === "overdue" && "Jobs that need immediate attention"}
+              {activeTab === "analytics" && "Track performance and insights"}
               {activeTab === "team" && "Manage office members and join requests"}
               {activeTab === "settings" && "Configure notification rules and preferences"}
             </p>

@@ -15,6 +15,7 @@ import {
   LogOut
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import type { Job, Office } from "@shared/schema";
 
 interface SidebarProps {
   activeTab: string;
@@ -24,17 +25,17 @@ interface SidebarProps {
 export default function Sidebar({ activeTab, onTabChange }: SidebarProps) {
   const { user, logoutMutation } = useAuth();
 
-  const { data: jobs = [] } = useQuery({
+  const { data: jobs = [] } = useQuery<Job[]>({
     queryKey: ["/api/jobs"],
     enabled: !!user?.officeId,
   });
 
-  const { data: overdueJobs = [] } = useQuery({
+  const { data: overdueJobs = [] } = useQuery<any[]>({
     queryKey: ["/api/jobs/overdue"],
     enabled: !!user?.officeId,
   });
 
-  const { data: office } = useQuery({
+  const { data: office } = useQuery<Office>({
     queryKey: ["/api/offices", user?.officeId],
     enabled: !!user?.officeId,
   });

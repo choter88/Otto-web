@@ -66,6 +66,8 @@ export function setupAuth(app: Express) {
 
     const user = await storage.createUser({
       ...req.body,
+      firstName: req.body.firstName || req.body.username || "User",
+      lastName: req.body.lastName || "",
       password: await hashPassword(req.body.password),
     });
 
