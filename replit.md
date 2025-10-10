@@ -236,3 +236,4 @@ Jobs progress through: `job_created` → `ordered` → `in_progress` → `qualit
    - Resolved notification query invalidation issues
    - Fixed WebSocket path conflicts by using `/notifications-ws` path
    - Separated notification WebSocket from Vite HMR to prevent frame errors
+   - Fixed session persistence issue by adding cookie configuration (httpOnly, sameSite: lax, 7-day maxAge)
