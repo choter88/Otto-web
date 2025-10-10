@@ -5,10 +5,11 @@ import { storage } from "./storage";
 import { insertJobSchema, insertJobCommentSchema, insertNotificationRuleSchema, insertSmsOptInSchema, insertAdminAuditLogSchema } from "@shared/schema";
 import { sendSMS } from "./twilioClient";
 import { requireAdmin } from "./middleware";
+import { notifyJobStatusChange, notifyNewComment, notifyOverdueJob } from "./notification-service";
 
-export function registerRoutes(app: Express): Server {
+export function registerRoutes(app: Express): { server: Server; sessionMiddleware: any } {
   // Setup authentication
-  setupAuth(app);
+  const sessionMiddleware = setupAuth(app);
 
   // Job routes
   app.get("/api/jobs", async (req, res) => {
@@ -46,7 +47,14 @@ export function registerRoutes(app: Express): Server {
     
     try {
       console.log("PUT /api/jobs/:id - Request body:", JSON.stringify(req.body, null, 2));
+      
+      const oldJob = await storage.getJob(req.params.id);
       const job = await storage.updateJob(req.params.id, req.body);
+      
+      if (oldJob && req.body.status && oldJob.status !== req.body.status) {
+        await notifyJobStatusChange(job, oldJob.status, req.user, storage);
+      }
+      
       res.json(job);
     } catch (error: any) {
       console.error("PUT /api/jobs/:id - Error:", error.message, error.stack);
@@ -160,6 +168,12 @@ export function registerRoutes(app: Express): Server {
       });
       
       const comment = await storage.createJobComment(commentData);
+      
+      const job = await storage.getJob(req.params.jobId);
+      if (job) {
+        await notifyNewComment(job, comment, req.user, storage);
+      }
+      
       res.status(201).json(comment);
     } catch (error: any) {
       res.status(400).json({ error: error.message });
@@ -484,6 +498,84 @@ export function registerRoutes(app: Express): Server {
     }
   });
 
+  // Notification routes
+  app.get("/api/notifications", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+
+    try {
+      const unreadOnly = req.query.unreadOnly === 'true';
+      const limit = req.query.limit ? parseInt(req.query.limit as string) : 50;
+      const offset = req.query.offset ? parseInt(req.query.offset as string) : 0;
+
+      const notifications = await storage.getNotificationsByUser(req.user.id, {
+        unreadOnly,
+        limit,
+        offset
+      });
+
+      res.json(notifications);
+    } catch (error: any) {
+      console.error("GET /api/notifications - Error:", error.message);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/notifications/unread-count", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+
+    try {
+      const count = await storage.getUnreadNotificationCount(req.user.id);
+      res.json({ count });
+    } catch (error: any) {
+      console.error("GET /api/notifications/unread-count - Error:", error.message);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.patch("/api/notifications/:id/read", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+
+    try {
+      const notification = await storage.markNotificationRead(req.params.id, req.user.id);
+      res.json(notification);
+    } catch (error: any) {
+      console.error("PATCH /api/notifications/:id/read - Error:", error.message);
+      if (error.message.includes("not found") || error.message.includes("Not authorized")) {
+        res.status(404).json({ error: error.message });
+      } else {
+        res.status(500).json({ error: error.message });
+      }
+    }
+  });
+
+  app.patch("/api/notifications/read-all", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+
+    try {
+      await storage.markAllNotificationsRead(req.user.id);
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error("PATCH /api/notifications/read-all - Error:", error.message);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.delete("/api/notifications/:id", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+
+    try {
+      await storage.deleteNotification(req.params.id, req.user.id);
+      res.status(204).send();
+    } catch (error: any) {
+      console.error("DELETE /api/notifications/:id - Error:", error.message);
+      if (error.message.includes("not found") || error.message.includes("Not authorized")) {
+        res.status(404).json({ error: error.message });
+      } else {
+        res.status(500).json({ error: error.message });
+      }
+    }
+  });
+
   // SMS routes
   app.post("/api/sms/opt-in", async (req, res) => {
     try {
@@ -541,5 +633,5 @@ export function registerRoutes(app: Express): Server {
   });
 
   const httpServer = createServer(app);
-  return httpServer;
+  return { server: httpServer, sessionMiddleware };
 }

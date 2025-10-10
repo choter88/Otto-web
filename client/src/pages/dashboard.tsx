@@ -8,12 +8,13 @@ import OverdueJobs from "@/components/overdue-jobs";
 import TeamPage from "@/components/team-page";
 import NotificationRules from "@/components/notification-rules";
 import AnalyticsDashboard from "@/components/analytics-dashboard";
+import NotificationBell from "@/components/notification-bell";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useQuery } from "@tanstack/react-query";
-import { Search, Bell, ChevronDown, Briefcase, CheckCircle, AlertTriangle, Clock } from "lucide-react";
+import { Search, ChevronDown, Briefcase, CheckCircle, AlertTriangle, Clock } from "lucide-react";
 import type { Job, ArchivedJob, Office } from "@shared/schema";
 
 export default function Dashboard() {
@@ -116,14 +117,7 @@ export default function Dashboard() {
             </div>
 
             {/* Notifications */}
-            <Button variant="ghost" size="icon" className="relative" data-testid="button-notifications">
-              <Bell className="h-5 w-5" />
-              {overdueCount > 0 && (
-                <Badge className="absolute -top-1 -right-1 h-5 w-5 rounded-full p-0 text-xs">
-                  {overdueCount}
-                </Badge>
-              )}
-            </Button>
+            <NotificationBell />
 
             {/* User Menu */}
             <Button variant="ghost" className="flex items-center gap-2" data-testid="button-user-menu">

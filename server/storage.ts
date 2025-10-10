@@ -26,9 +26,11 @@ import {
   type InsertSmsOptIn,
   type AdminAuditLog,
   type InsertAdminAuditLog,
+  type Notification,
+  type InsertNotification,
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc, asc, sql, gte, lte } from "drizzle-orm";
+import { eq, and, desc, asc, sql, gte, lte, isNull } from "drizzle-orm";
 import session from "express-session";
 import connectPg from "connect-pg-simple";
 import { pool } from "./db";
@@ -80,6 +82,14 @@ export interface IStorage {
   createSmsOptIn(optIn: InsertSmsOptIn): Promise<SmsOptIn>;
   getSmsOptIn(phone: string, officeId: string): Promise<SmsOptIn | undefined>;
   logSms(log: any): Promise<void>;
+
+  // Notification operations
+  getNotificationsByUser(userId: string, options?: { unreadOnly?: boolean; limit?: number; offset?: number }): Promise<Notification[]>;
+  getUnreadNotificationCount(userId: string): Promise<number>;
+  createNotification(notification: InsertNotification): Promise<Notification>;
+  markNotificationRead(notificationId: string, userId: string): Promise<Notification>;
+  markAllNotificationsRead(userId: string): Promise<void>;
+  deleteNotification(notificationId: string, userId: string): Promise<void>;
 
   // Overdue jobs
   getOverdueJobs(officeId: string): Promise<any[]>;
@@ -497,6 +507,125 @@ export class DatabaseStorage implements IStorage {
 
   async logSms(log: any): Promise<void> {
     await db.insert(smsLogs).values(log);
+  }
+
+  async getNotificationsByUser(userId: string, options?: { unreadOnly?: boolean; limit?: number; offset?: number }): Promise<Notification[]> {
+    const limit = options?.limit || 50;
+    const offset = options?.offset || 0;
+
+    let query = db
+      .select({
+        id: notifications.id,
+        userId: notifications.userId,
+        actorId: notifications.actorId,
+        type: notifications.type,
+        jobId: notifications.jobId,
+        title: notifications.title,
+        message: notifications.message,
+        metadata: notifications.metadata,
+        linkTo: notifications.linkTo,
+        readAt: notifications.readAt,
+        createdAt: notifications.createdAt,
+        actor: {
+          id: users.id,
+          firstName: users.firstName,
+          lastName: users.lastName,
+        },
+        job: {
+          id: jobs.id,
+          orderId: jobs.orderId,
+          patientLastName: jobs.patientLastName,
+        }
+      })
+      .from(notifications)
+      .leftJoin(users, eq(notifications.actorId, users.id))
+      .leftJoin(jobs, eq(notifications.jobId, jobs.id))
+      .where(eq(notifications.userId, userId))
+      .$dynamic();
+
+    if (options?.unreadOnly) {
+      query = query.where(and(
+        eq(notifications.userId, userId),
+        sql`${notifications.readAt} IS NULL`
+      ));
+    }
+
+    const results = await query
+      .orderBy(desc(notifications.createdAt))
+      .limit(limit)
+      .offset(offset);
+
+    return results.map(row => ({
+      id: row.id,
+      userId: row.userId,
+      actorId: row.actorId,
+      type: row.type,
+      jobId: row.jobId,
+      title: row.title,
+      message: row.message,
+      metadata: row.metadata,
+      linkTo: row.linkTo,
+      readAt: row.readAt,
+      createdAt: row.createdAt,
+    })) as Notification[];
+  }
+
+  async getUnreadNotificationCount(userId: string): Promise<number> {
+    const [result] = await db
+      .select({ count: sql`count(*)` })
+      .from(notifications)
+      .where(and(
+        eq(notifications.userId, userId),
+        sql`${notifications.readAt} IS NULL`
+      ));
+    
+    return Number(result.count) || 0;
+  }
+
+  async createNotification(notification: InsertNotification): Promise<Notification> {
+    const [newNotification] = await db
+      .insert(notifications)
+      .values(notification)
+      .returning();
+    return newNotification;
+  }
+
+  async markNotificationRead(notificationId: string, userId: string): Promise<Notification> {
+    const [notification] = await db
+      .update(notifications)
+      .set({ readAt: new Date() })
+      .where(and(
+        eq(notifications.id, notificationId),
+        eq(notifications.userId, userId)
+      ))
+      .returning();
+
+    if (!notification) throw new Error('Notification not found or does not belong to user');
+    return notification;
+  }
+
+  async markAllNotificationsRead(userId: string): Promise<void> {
+    await db
+      .update(notifications)
+      .set({ readAt: new Date() })
+      .where(and(
+        eq(notifications.userId, userId),
+        sql`${notifications.readAt} IS NULL`
+      ));
+  }
+
+  async deleteNotification(notificationId: string, userId: string): Promise<void> {
+    const result = await db
+      .delete(notifications)
+      .where(and(
+        eq(notifications.id, notificationId),
+        eq(notifications.userId, userId)
+      ))
+      .returning();
+
+    if (result.length === 0) {
+      throw new Error('Notification not found or does not belong to user');
+    }
   }
 
   async getOverdueJobs(officeId: string): Promise<any[]> {

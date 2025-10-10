@@ -7,6 +7,7 @@ import { z } from "zod";
 export const userRoleEnum = pgEnum("user_role", ["owner", "manager", "staff", "view_only", "super_admin"]);
 export const jobStatusEnum = pgEnum("job_status", ["job_created", "ordered", "in_progress", "quality_check", "ready_for_pickup", "completed", "cancelled"]);
 export const jobTypeEnum = pgEnum("job_type", ["contacts", "glasses", "sunglasses", "prescription"]);
+export const notificationTypeEnum = pgEnum("notification_type", ["status_change", "comment", "overdue_alert", "team_update"]);
 
 // Users table
 export const users = pgTable("users", {
@@ -135,14 +136,18 @@ export const notificationRules = pgTable("notification_rules", {
 export const notifications = pgTable("notifications", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
   userId: uuid("user_id").references(() => users.id).notNull(),
-  officeId: uuid("office_id").references(() => offices.id).notNull(),
-  jobId: uuid("job_id").references(() => jobs.id, { onDelete: 'set null' }),
-  title: varchar("title", { length: 255 }).notNull(),
+  actorId: uuid("actor_id").references(() => users.id),
+  type: notificationTypeEnum("type").notNull(),
+  jobId: uuid("job_id").references(() => jobs.id, { onDelete: 'cascade' }),
+  title: text("title").notNull(),
   message: text("message").notNull(),
-  severity: varchar("severity", { length: 20 }).default("medium").notNull(),
-  read: boolean("read").default(false).notNull(),
+  metadata: jsonb("metadata"),
+  linkTo: text("link_to"),
+  readAt: timestamp("read_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (table) => ({
+  userIdReadAtIdx: sql`CREATE INDEX IF NOT EXISTS notifications_user_id_read_at_idx ON notifications (user_id, read_at)`,
+}));
 
 // SMS opt-ins table
 export const smsOptIns = pgTable("sms_opt_ins", {
@@ -267,6 +272,11 @@ export const insertAdminAuditLogSchema = createInsertSchema(adminAuditLogs).omit
   createdAt: true,
 });
 
+export const insertNotificationSchema = createInsertSchema(notifications).omit({
+  id: true,
+  createdAt: true,
+});
+
 // Type exports
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;
@@ -279,6 +289,8 @@ export type JobComment = typeof jobComments.$inferSelect;
 export type InsertJobComment = z.infer<typeof insertJobCommentSchema>;
 export type NotificationRule = typeof notificationRules.$inferSelect;
 export type InsertNotificationRule = z.infer<typeof insertNotificationRuleSchema>;
+export type Notification = typeof notifications.$inferSelect;
+export type InsertNotification = z.infer<typeof insertNotificationSchema>;
 export type SmsOptIn = typeof smsOptIns.$inferSelect;
 export type InsertSmsOptIn = z.infer<typeof insertSmsOptInSchema>;
 export type AdminAuditLog = typeof adminAuditLogs.$inferSelect;
