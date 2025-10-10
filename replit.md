@@ -143,6 +143,7 @@ Jobs progress through: `job_created` → `ordered` → `in_progress` → `qualit
 
 **WebSocket Integration**
 - WebSocket server integrated with Express for real-time updates
+- Dedicated path `/notifications-ws` to avoid Vite HMR conflicts
 - Session-based authentication for WebSocket connections
 - Multi-tab support with auto-reconnect functionality
 - Real-time notification delivery to connected users
@@ -233,3 +234,5 @@ Jobs progress through: `job_created` → `ordered` → `in_progress` → `qualit
    - Aligned avgCompletionTime field name in analytics
    - Fixed Active Jobs metric to exclude archived jobs
    - Resolved notification query invalidation issues
+   - Fixed WebSocket path conflicts by using `/notifications-ws` path
+   - Separated notification WebSocket from Vite HMR to prevent frame errors
