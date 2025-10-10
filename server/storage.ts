@@ -10,6 +10,7 @@ import {
   smsOptIns,
   smsLogs,
   jobStatusHistory,
+  adminAuditLogs,
   type User,
   type InsertUser,
   type Office,
@@ -23,6 +24,8 @@ import {
   type InsertNotificationRule,
   type SmsOptIn,
   type InsertSmsOptIn,
+  type AdminAuditLog,
+  type InsertAdminAuditLog,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, asc, sql, gte, lte } from "drizzle-orm";
@@ -80,6 +83,27 @@ export interface IStorage {
 
   // Overdue jobs
   getOverdueJobs(officeId: string): Promise<any[]>;
+
+  // Admin operations
+  getPlatformStats(): Promise<{
+    totalOffices: number;
+    activeOffices: number;
+    totalUsers: number;
+    totalJobs: number;
+    activeJobs: number;
+    archivedJobs: number;
+    avgCompletionTime: number | null;
+  }>;
+  getAllOffices(): Promise<Office[]>;
+  getOfficeWithMetrics(officeId: string): Promise<{
+    office: Office;
+    userCount: number;
+    activeJobCount: number;
+    archivedJobCount: number;
+  }>;
+  toggleOfficeStatus(officeId: string, enabled: boolean): Promise<Office>;
+  createAuditLog(log: InsertAdminAuditLog): Promise<AdminAuditLog>;
+  getAdminActivity(limit?: number): Promise<AdminAuditLog[]>;
 
   sessionStore: any;
 }
@@ -517,6 +541,122 @@ export class DatabaseStorage implements IStorage {
       const severityOrder = { critical: 0, high: 1, medium: 2, low: 3 };
       return (severityOrder as any)[a.severity] - (severityOrder as any)[b.severity];
     });
+  }
+
+  async getPlatformStats(): Promise<{
+    totalOffices: number;
+    activeOffices: number;
+    totalUsers: number;
+    totalJobs: number;
+    activeJobs: number;
+    archivedJobs: number;
+    avgCompletionTime: number | null;
+  }> {
+    const [officeStats] = await db
+      .select({
+        totalOffices: sql`count(*)`,
+        activeOffices: sql`count(*) filter (where enabled = true)`
+      })
+      .from(offices);
+
+    const [userStats] = await db
+      .select({ totalUsers: sql`count(*)` })
+      .from(users);
+
+    const [jobStats] = await db
+      .select({ activeJobs: sql`count(*)` })
+      .from(jobs);
+
+    const [archivedStats] = await db
+      .select({ archivedJobs: sql`count(*)` })
+      .from(archivedJobs);
+
+    const [completionTimeStats] = await db
+      .select({
+        avgCompletionTime: sql`avg(extract(epoch from (archived_at - original_created_at)) / 86400)::numeric`
+      })
+      .from(archivedJobs)
+      .where(eq(archivedJobs.finalStatus, 'completed'));
+
+    return {
+      totalOffices: Number(officeStats.totalOffices) || 0,
+      activeOffices: Number(officeStats.activeOffices) || 0,
+      totalUsers: Number(userStats.totalUsers) || 0,
+      totalJobs: (Number(jobStats.activeJobs) || 0) + (Number(archivedStats.archivedJobs) || 0),
+      activeJobs: Number(jobStats.activeJobs) || 0,
+      archivedJobs: Number(archivedStats.archivedJobs) || 0,
+      avgCompletionTime: completionTimeStats.avgCompletionTime ? Number(completionTimeStats.avgCompletionTime) : null,
+    };
+  }
+
+  async getAllOffices(): Promise<Office[]> {
+    return db
+      .select()
+      .from(offices)
+      .orderBy(desc(offices.createdAt));
+  }
+
+  async getOfficeWithMetrics(officeId: string): Promise<{
+    office: Office;
+    userCount: number;
+    activeJobCount: number;
+    archivedJobCount: number;
+  }> {
+    const [office] = await db
+      .select()
+      .from(offices)
+      .where(eq(offices.id, officeId));
+
+    if (!office) throw new Error('Office not found');
+
+    const [userCount] = await db
+      .select({ count: sql`count(*)` })
+      .from(users)
+      .where(eq(users.officeId, officeId));
+
+    const [activeJobCount] = await db
+      .select({ count: sql`count(*)` })
+      .from(jobs)
+      .where(eq(jobs.officeId, officeId));
+
+    const [archivedJobCount] = await db
+      .select({ count: sql`count(*)` })
+      .from(archivedJobs)
+      .where(eq(archivedJobs.officeId, officeId));
+
+    return {
+      office,
+      userCount: Number(userCount.count) || 0,
+      activeJobCount: Number(activeJobCount.count) || 0,
+      archivedJobCount: Number(archivedJobCount.count) || 0,
+    };
+  }
+
+  async toggleOfficeStatus(officeId: string, enabled: boolean): Promise<Office> {
+    const [office] = await db
+      .update(offices)
+      .set({ enabled, updatedAt: new Date() })
+      .where(eq(offices.id, officeId))
+      .returning();
+
+    if (!office) throw new Error('Office not found');
+    return office;
+  }
+
+  async createAuditLog(log: InsertAdminAuditLog): Promise<AdminAuditLog> {
+    const [auditLog] = await db
+      .insert(adminAuditLogs)
+      .values(log)
+      .returning();
+    return auditLog;
+  }
+
+  async getAdminActivity(limit: number = 50): Promise<AdminAuditLog[]> {
+    return db
+      .select()
+      .from(adminAuditLogs)
+      .orderBy(desc(adminAuditLogs.createdAt))
+      .limit(limit);
   }
 }
 

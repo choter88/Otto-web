@@ -28,6 +28,7 @@ export const offices = pgTable("offices", {
   address: text("address"),
   phone: varchar("phone", { length: 20 }),
   email: varchar("email", { length: 255 }),
+  enabled: boolean("enabled").default(true).notNull(),
   settings: jsonb("settings").default({}).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -167,6 +168,17 @@ export const smsLogs = pgTable("sms_logs", {
   sentAt: timestamp("sent_at").defaultNow().notNull(),
 });
 
+// Admin audit logs table
+export const adminAuditLogs = pgTable("admin_audit_logs", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  adminId: uuid("admin_id").references(() => users.id).notNull(),
+  action: text("action").notNull(),
+  targetType: varchar("target_type", { length: 50 }).notNull(),
+  targetId: uuid("target_id").notNull(),
+  metadata: jsonb("metadata"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 // Relations
 export const userRelations = relations(users, ({ one, many }) => ({
   office: one(offices, {
@@ -250,6 +262,11 @@ export const insertSmsOptInSchema = createInsertSchema(smsOptIns).omit({
   consentedAt: true,
 });
 
+export const insertAdminAuditLogSchema = createInsertSchema(adminAuditLogs).omit({
+  id: true,
+  createdAt: true,
+});
+
 // Type exports
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;
@@ -264,3 +281,5 @@ export type NotificationRule = typeof notificationRules.$inferSelect;
 export type InsertNotificationRule = z.infer<typeof insertNotificationRuleSchema>;
 export type SmsOptIn = typeof smsOptIns.$inferSelect;
 export type InsertSmsOptIn = z.infer<typeof insertSmsOptInSchema>;
+export type AdminAuditLog = typeof adminAuditLogs.$inferSelect;
+export type InsertAdminAuditLog = z.infer<typeof insertAdminAuditLogSchema>;

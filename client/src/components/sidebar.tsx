@@ -1,5 +1,6 @@
 import { useAuth } from "@/hooks/use-auth";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { 
@@ -11,6 +12,7 @@ import {
   BarChart3, 
   Users, 
   Settings, 
+  Shield,
   MoreVertical,
   LogOut
 } from "lucide-react";
@@ -163,6 +165,20 @@ export default function Sidebar({ activeTab, onTabChange }: SidebarProps) {
               </Button>
             );
           })}
+          
+          {/* Admin Portal - Only visible to super_admin */}
+          {user?.role === "super_admin" && (
+            <Link href="/admin">
+              <Button
+                variant="ghost"
+                className="w-full justify-start gap-3 h-10"
+                data-testid="nav-admin"
+              >
+                <Shield className="h-4 w-4" />
+                <span>Admin Portal</span>
+              </Button>
+            </Link>
+          )}
         </div>
       </nav>
 

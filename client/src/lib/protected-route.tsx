@@ -7,7 +7,7 @@ export function ProtectedRoute({
   component: Component,
 }: {
   path: string;
-  component: () => React.JSX.Element;
+  component: () => JSX.Element | null;
 }) {
   const { user, isLoading } = useAuth();
 

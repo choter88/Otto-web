@@ -2,8 +2,9 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { setupAuth } from "./auth";
 import { storage } from "./storage";
-import { insertJobSchema, insertJobCommentSchema, insertNotificationRuleSchema, insertSmsOptInSchema } from "@shared/schema";
+import { insertJobSchema, insertJobCommentSchema, insertNotificationRuleSchema, insertSmsOptInSchema, insertAdminAuditLogSchema } from "@shared/schema";
 import { sendSMS } from "./twilioClient";
+import { requireAdmin } from "./middleware";
 
 export function registerRoutes(app: Express): Server {
   // Setup authentication
@@ -401,6 +402,85 @@ export function registerRoutes(app: Express): Server {
       });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
+    }
+  });
+
+  // Admin routes
+  app.get("/api/admin/stats", requireAdmin, async (req, res) => {
+    try {
+      const stats = await storage.getPlatformStats();
+      res.json(stats);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/admin/offices", requireAdmin, async (req, res) => {
+    try {
+      const offices = await storage.getAllOffices();
+      res.json(offices);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/admin/offices/:id", requireAdmin, async (req, res) => {
+    try {
+      const officeWithMetrics = await storage.getOfficeWithMetrics(req.params.id);
+      if (!officeWithMetrics) {
+        return res.status(404).json({ error: "Office not found" });
+      }
+      res.json(officeWithMetrics);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.patch("/api/admin/offices/:id/status", requireAdmin, async (req, res) => {
+    try {
+      const { enabled } = req.body;
+      
+      if (typeof enabled !== 'boolean') {
+        return res.status(400).json({ error: "enabled must be a boolean" });
+      }
+
+      const office = await storage.toggleOfficeStatus(req.params.id, enabled);
+      
+      await storage.createAuditLog({
+        adminId: req.user!.id,
+        action: enabled ? 'enable_office' : 'disable_office',
+        targetType: 'office',
+        targetId: req.params.id,
+        metadata: { officeName: office.name, enabled }
+      });
+
+      res.json(office);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/admin/activity", requireAdmin, async (req, res) => {
+    try {
+      const limit = req.query.limit ? parseInt(req.query.limit as string) : 50;
+      const activity = await storage.getAdminActivity(limit);
+      res.json(activity);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/admin/audit", requireAdmin, async (req, res) => {
+    try {
+      const auditData = insertAdminAuditLogSchema.parse({
+        ...req.body,
+        adminId: req.user!.id
+      });
+      
+      const log = await storage.createAuditLog(auditData);
+      res.status(201).json(log);
+    } catch (error: any) {
+      res.status(400).json({ error: error.message });
     }
   });
 

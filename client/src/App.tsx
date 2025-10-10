@@ -5,7 +5,9 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/hooks/use-auth";
 import { ProtectedRoute } from "@/lib/protected-route";
+import { RoleProtectedRoute } from "@/lib/role-protected-route";
 import Dashboard from "@/pages/dashboard";
+import Admin from "@/pages/admin";
 import AuthPage from "@/pages/auth-page";
 import OfficeSetup from "@/pages/office-setup";
 import SMSOptIn from "@/pages/sms-opt-in";
@@ -16,6 +18,7 @@ function Router() {
     <Switch>
       <ProtectedRoute path="/" component={Dashboard} />
       <ProtectedRoute path="/dashboard" component={Dashboard} />
+      <RoleProtectedRoute path="/admin" component={Admin} requiredRole="super_admin" />
       <ProtectedRoute path="/office-setup" component={OfficeSetup} />
       <Route path="/auth" component={AuthPage} />
       <Route path="/sms-opt-in" component={SMSOptIn} />
