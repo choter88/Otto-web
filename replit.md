@@ -94,9 +94,13 @@ Jobs progress through: `job_created` → `ordered` → `in_progress` → `qualit
 - Opt-in/opt-out consent tracking with sms_opt_ins table
 - Delivery logs stored in sms_logs table
 
-**Email Integration: MailerSend**
-- Used for email notifications (mentioned in requirements)
-- Likely follows similar pattern to Twilio integration
+**Email Integration: Not Yet Configured**
+- User dismissed Resend integration setup
+- Options for future implementation:
+  1. Use Resend/SendGrid with API keys stored as secrets
+  2. Use Replit's built-in email connectors (user must authorize)
+  3. Implement email via SMTP with credentials
+- Note: Email notifications are planned but not yet implemented
 
 **Database: Neon PostgreSQL**
 - Serverless PostgreSQL with connection pooling
