@@ -9,18 +9,20 @@ import TeamPage from "@/components/team-page";
 import NotificationRules from "@/components/notification-rules";
 import AnalyticsDashboard from "@/components/analytics-dashboard";
 import NotificationBell from "@/components/notification-bell";
+import SettingsModal from "@/components/settings-modal";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useQuery } from "@tanstack/react-query";
-import { Search, ChevronDown, Briefcase, CheckCircle, AlertTriangle, Clock } from "lucide-react";
+import { Search, ChevronDown, Briefcase, CheckCircle, AlertTriangle, Clock, Settings } from "lucide-react";
 import type { Job, ArchivedJob, Office } from "@shared/schema";
 
 export default function Dashboard() {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   // Redirect to office setup if no office
   if (user && !user.officeId) {
@@ -119,6 +121,16 @@ export default function Dashboard() {
             {/* Notifications */}
             <NotificationBell />
 
+            {/* Settings */}
+            <Button 
+              variant="ghost" 
+              size="icon"
+              onClick={() => setSettingsOpen(true)}
+              data-testid="button-open-settings"
+            >
+              <Settings className="h-5 w-5" />
+            </Button>
+
             {/* User Menu */}
             <Button variant="ghost" className="flex items-center gap-2" data-testid="button-user-menu">
               <div className="w-8 h-8 bg-primary/20 rounded-full flex items-center justify-center text-primary font-semibold text-sm">
@@ -200,6 +212,9 @@ export default function Dashboard() {
           {renderTabContent()}
         </div>
       </main>
+
+      {/* Settings Modal */}
+      <SettingsModal open={settingsOpen} onOpenChange={setSettingsOpen} />
     </div>
   );
 }
