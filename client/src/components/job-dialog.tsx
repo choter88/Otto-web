@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -49,6 +49,12 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
     enabled: !!user?.officeId,
   });
 
+  const [customColumnValues, setCustomColumnValues] = useState<Record<string, any>>(job?.customColumnValues || {});
+
+  useEffect(() => {
+    setCustomColumnValues(job?.customColumnValues || {});
+  }, [job, open]);
+
   const form = useForm<JobFormData>({
     resolver: zodResolver(jobSchema),
     defaultValues: {
@@ -71,6 +77,7 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
         ...rest,
         phone: data.phone.replace(/\D/g, ''), // Remove formatting
         patientFirstInitial: data.patientFirstInitial.toUpperCase(),
+        customColumnValues,
       };
 
       if (job) {
@@ -123,6 +130,7 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
   const customJobTypes = office?.settings?.customJobTypes || [];
   const customStatuses = office?.settings?.customStatuses || [];
   const customOrderDestinations = office?.settings?.customOrderDestinations || [];
+  const customColumns = (office?.settings?.customColumns || []).filter((col: any) => col.active);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -359,6 +367,62 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
               </div>
             </div>
           </div>
+
+          {/* Custom Columns */}
+          {customColumns.length > 0 && (
+            <div className="space-y-4">
+              <div className="flex items-center gap-2 mb-3">
+                <h3 className="text-lg font-semibold">Custom Fields</h3>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                {customColumns.map((column: any) => (
+                  <div key={column.id} className="space-y-2">
+                    {column.type === 'checkbox' ? (
+                      <div className="flex items-center space-x-2">
+                        <Checkbox
+                          id={`custom-${column.id}`}
+                          checked={customColumnValues[column.id] || false}
+                          onCheckedChange={(checked) => setCustomColumnValues({...customColumnValues, [column.id]: checked})}
+                          data-testid={`checkbox-custom-${column.id}`}
+                        />
+                        <Label htmlFor={`custom-${column.id}`}>{column.name}</Label>
+                      </div>
+                    ) : (
+                      <>
+                        <Label htmlFor={`custom-${column.id}`}>{column.name}</Label>
+                        {column.type === 'text' && (
+                          <Input
+                            id={`custom-${column.id}`}
+                            value={customColumnValues[column.id] || ''}
+                            onChange={(e) => setCustomColumnValues({...customColumnValues, [column.id]: e.target.value})}
+                            data-testid={`input-custom-${column.id}`}
+                          />
+                        )}
+                        {column.type === 'date' && (
+                          <Input
+                            id={`custom-${column.id}`}
+                            type="date"
+                            value={customColumnValues[column.id] || ''}
+                            onChange={(e) => setCustomColumnValues({...customColumnValues, [column.id]: e.target.value})}
+                            data-testid={`input-custom-date-${column.id}`}
+                          />
+                        )}
+                        {column.type === 'number' && (
+                          <Input
+                            id={`custom-${column.id}`}
+                            type="number"
+                            value={customColumnValues[column.id] || ''}
+                            onChange={(e) => setCustomColumnValues({...customColumnValues, [column.id]: e.target.value})}
+                            data-testid={`input-custom-number-${column.id}`}
+                          />
+                        )}
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Order ID Display */}
           {job && (

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -20,7 +21,8 @@ import {
   Save,
   Plus,
   Trash2,
-  GripVertical
+  GripVertical,
+  Columns
 } from "lucide-react";
 import NotificationRules from "./notification-rules";
 
@@ -66,14 +68,16 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
   const [customStatuses, setCustomStatuses] = useState<any[]>([]);
   const [customJobTypes, setCustomJobTypes] = useState<any[]>([]);
   const [customOrderDestinations, setCustomOrderDestinations] = useState<any[]>([]);
+  const [customColumns, setCustomColumns] = useState<any[]>([]);
   const [smsSettings, setSmsSettings] = useState<any>({});
 
   // Initialize state when office data loads
-  React.useEffect(() => {
+  useEffect(() => {
     if (office?.settings) {
       setCustomStatuses(office.settings.customStatuses || []);
       setCustomJobTypes(office.settings.customJobTypes || []);
       setCustomOrderDestinations(office.settings.customOrderDestinations || []);
+      setCustomColumns(office.settings.customColumns || []);
       setSmsSettings({
         smsEnabled: office.settings.smsEnabled || false,
         smsTemplates: office.settings.smsTemplates || {},
@@ -87,6 +91,7 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
       customStatuses,
       customJobTypes,
       customOrderDestinations,
+      customColumns,
       ...smsSettings,
     };
 
@@ -136,6 +141,27 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
     } else {
       setCustomOrderDestinations(customOrderDestinations.filter(item => item.id !== id));
     }
+  };
+
+  const addCustomColumn = () => {
+    const newColumn = {
+      id: `col_${Date.now()}`,
+      name: 'New Column',
+      type: 'text',
+      order: customColumns.length,
+      active: true,
+    };
+    setCustomColumns([...customColumns, newColumn]);
+  };
+
+  const updateCustomColumn = (id: string, updates: any) => {
+    setCustomColumns(customColumns.map(col => 
+      col.id === id ? { ...col, ...updates } : col
+    ));
+  };
+
+  const deleteCustomColumn = (id: string) => {
+    setCustomColumns(customColumns.filter(col => col.id !== id));
   };
 
   const renderCustomItemList = (
@@ -249,6 +275,14 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
               Destinations
             </TabsTrigger>
             <TabsTrigger 
+              value="customColumns"
+              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
+              data-testid="tab-custom-columns"
+            >
+              <Columns className="mr-2 h-4 w-4" />
+              Custom Columns
+            </TabsTrigger>
+            <TabsTrigger 
               value="notifications"
               className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
               data-testid="tab-notifications"
@@ -292,6 +326,105 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
                 'Order Destinations',
                 'Manage the labs and vendors you work with.'
               )}
+            </TabsContent>
+
+            <TabsContent value="customColumns" className="p-6 mt-0">
+              <div className="space-y-4">
+                <div className="mb-6">
+                  <h3 className="text-lg font-semibold mb-2">Custom Columns</h3>
+                  <p className="text-sm text-muted-foreground mb-4">
+                    Create custom columns to track additional information for your jobs.
+                  </p>
+                  <Button
+                    onClick={addCustomColumn}
+                    data-testid="button-add-custom-column"
+                  >
+                    <Plus className="mr-2 h-4 w-4" />
+                    Add Column
+                  </Button>
+                </div>
+
+                <div className="space-y-3">
+                  {customColumns.map((column) => (
+                    <div
+                      key={column.id}
+                      className="flex items-center gap-3 p-4 bg-card border border-border rounded-lg hover:shadow-soft transition-shadow"
+                      data-testid={`custom-column-${column.id}`}
+                    >
+                      <GripVertical className="h-4 w-4 text-muted-foreground cursor-move" />
+                      
+                      <div className="flex-1 grid grid-cols-2 gap-3">
+                        <div>
+                          <Label htmlFor={`column-name-${column.id}`} className="text-xs text-muted-foreground mb-1">
+                            Column Name
+                          </Label>
+                          <Input
+                            id={`column-name-${column.id}`}
+                            value={column.name}
+                            onChange={(e) => updateCustomColumn(column.id, { name: e.target.value })}
+                            className="font-medium"
+                            data-testid={`input-column-name-${column.id}`}
+                          />
+                        </div>
+
+                        <div>
+                          <Label htmlFor={`column-type-${column.id}`} className="text-xs text-muted-foreground mb-1">
+                            Column Type
+                          </Label>
+                          <Select
+                            value={column.type}
+                            onValueChange={(value) => updateCustomColumn(column.id, { type: value })}
+                          >
+                            <SelectTrigger 
+                              id={`column-type-${column.id}`}
+                              data-testid={`select-column-type-${column.id}`}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="text">Text</SelectItem>
+                              <SelectItem value="checkbox">Checkbox</SelectItem>
+                              <SelectItem value="date">Date</SelectItem>
+                              <SelectItem value="number">Number</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2">
+                          <Label htmlFor={`column-active-${column.id}`} className="text-sm text-muted-foreground">
+                            Active
+                          </Label>
+                          <Switch
+                            id={`column-active-${column.id}`}
+                            checked={column.active}
+                            onCheckedChange={(checked) => updateCustomColumn(column.id, { active: checked })}
+                            data-testid={`switch-column-active-${column.id}`}
+                          />
+                        </div>
+                      </div>
+
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => deleteCustomColumn(column.id)}
+                        data-testid={`button-delete-column-${column.id}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+
+                {customColumns.length === 0 && (
+                  <div className="p-8 text-center bg-muted rounded-lg">
+                    <p className="text-sm text-muted-foreground">
+                      No custom columns yet. Click "Add Column" to create your first custom column.
+                    </p>
+                  </div>
+                )}
+              </div>
             </TabsContent>
 
             <TabsContent value="notifications" className="p-6 mt-0">

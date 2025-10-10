@@ -32,6 +32,7 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
   const [typeFilter, setTypeFilter] = useState("all");
   const [destinationFilter, setDestinationFilter] = useState("all");
   const [overdueOnly, setOverdueOnly] = useState(false);
+  const [customColumnFilters, setCustomColumnFilters] = useState<Record<string, any>>({});
   const [sortBy, setSortBy] = useState("createdAt");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [jobDialogOpen, setJobDialogOpen] = useState(false);
@@ -39,7 +40,7 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
   const [commentsSidebarOpen, setCommentsSidebarOpen] = useState(false);
   const [selectedJobForComments, setSelectedJobForComments] = useState<Job | undefined>();
 
-  const { data: office } = useQuery({
+  const { data: office } = useQuery<any>({
     queryKey: ["/api/offices", user?.officeId],
     enabled: !!user?.officeId,
   });
@@ -97,8 +98,51 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
     const matchesType = typeFilter === "all" || job.jobType === typeFilter;
     const matchesDestination = destinationFilter === "all" || job.orderDestination === destinationFilter;
     
-    return matchesSearch && matchesStatus && matchesType && matchesDestination;
+    // Custom column filters
+    const matchesCustomColumns = Object.entries(customColumnFilters).every(([columnId, filterValue]) => {
+      if (filterValue === null || filterValue === undefined) return true;
+      const jobValue = (job.customColumnValues as Record<string, any>)?.[columnId];
+      
+      // For checkbox filters with "show unchecked only" option
+      if (filterValue === "unchecked") {
+        return !jobValue;
+      }
+      
+      return true;
+    });
+    
+    return matchesSearch && matchesStatus && matchesType && matchesDestination && matchesCustomColumns;
   }).sort((a, b) => {
+    // Check if sorting by custom column
+    if (sortBy.startsWith('custom-')) {
+      const columnId = sortBy.replace('custom-', '');
+      const column = customColumns.find((col: any) => col.id === columnId);
+      let aValue = (a.customColumnValues as Record<string, any>)?.[columnId];
+      let bValue = (b.customColumnValues as Record<string, any>)?.[columnId];
+      
+      // Normalize values based on column type
+      if (column?.type === 'number') {
+        aValue = aValue != null ? Number(aValue) : -Infinity;
+        bValue = bValue != null ? Number(bValue) : -Infinity;
+      } else if (column?.type === 'date') {
+        aValue = aValue ? new Date(aValue).getTime() : -Infinity;
+        bValue = bValue ? new Date(bValue).getTime() : -Infinity;
+      } else if (column?.type === 'checkbox') {
+        aValue = aValue ? 1 : 0;
+        bValue = bValue ? 1 : 0;
+      } else {
+        // Text type - keep as string, handle null/undefined
+        aValue = aValue || '';
+        bValue = bValue || '';
+      }
+      
+      if (sortOrder === "asc") {
+        return aValue > bValue ? 1 : -1;
+      } else {
+        return aValue < bValue ? 1 : -1;
+      }
+    }
+    
     const aValue = a[sortBy as keyof Job] as any;
     const bValue = b[sortBy as keyof Job] as any;
     
@@ -158,6 +202,7 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
   const customStatuses = office?.settings?.customStatuses || [];
   const customJobTypes = office?.settings?.customJobTypes || [];
   const customOrderDestinations = office?.settings?.customOrderDestinations || [];
+  const customColumns = (office?.settings?.customColumns || []).filter((col: any) => col.active);
 
   if (loading) {
     return (
@@ -268,11 +313,32 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
           <label className="flex items-center gap-2 px-3 py-2 bg-muted rounded-md cursor-pointer">
             <Checkbox
               checked={overdueOnly}
-              onCheckedChange={setOverdueOnly}
+              onCheckedChange={(checked) => setOverdueOnly(!!checked)}
               data-testid="checkbox-overdue-only"
             />
             <span className="text-sm">Overdue Only</span>
           </label>
+
+          {customColumns
+            .filter((col: any) => col.type === 'checkbox')
+            .map((column: any) => (
+              <label 
+                key={column.id} 
+                className="flex items-center gap-2 px-3 py-2 bg-muted rounded-md cursor-pointer"
+              >
+                <Checkbox
+                  checked={customColumnFilters[column.id] === 'unchecked'}
+                  onCheckedChange={(checked) => {
+                    setCustomColumnFilters({
+                      ...customColumnFilters,
+                      [column.id]: checked ? 'unchecked' : null
+                    });
+                  }}
+                  data-testid={`checkbox-filter-custom-${column.id}`}
+                />
+                <span className="text-sm">{column.name} (unchecked only)</span>
+              </label>
+            ))}
         </div>
 
         {/* Jobs Table */}
@@ -303,6 +369,16 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
                 <TableHead>Status</TableHead>
                 <TableHead>Destination</TableHead>
                 <TableHead>Phone</TableHead>
+                {customColumns.map((column: any) => (
+                  <TableHead 
+                    key={column.id}
+                    className="cursor-pointer hover:text-primary"
+                    onClick={() => setSortBy(`custom-${column.id}`)}
+                    data-testid={`table-header-custom-${column.id}`}
+                  >
+                    {column.name}
+                  </TableHead>
+                ))}
                 <TableHead className="cursor-pointer hover:text-primary" onClick={() => setSortBy("createdAt")}>
                   Created
                 </TableHead>
@@ -390,6 +466,24 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
                       {job.phone.replace(/(\d{3})(\d{3})(\d{4})/, '($1) $2-$3')}
                     </a>
                   </TableCell>
+                  {customColumns.map((column: any) => (
+                    <TableCell 
+                      key={column.id}
+                      data-testid={`table-cell-custom-${column.id}-${job.id}`}
+                    >
+                      {column.type === 'checkbox' ? (
+                        <Checkbox
+                          checked={!!(job.customColumnValues as Record<string, any>)?.[column.id]}
+                          disabled
+                          className="pointer-events-none"
+                        />
+                      ) : (
+                        <span className="text-sm">
+                          {(job.customColumnValues as Record<string, any>)?.[column.id] || '-'}
+                        </span>
+                      )}
+                    </TableCell>
+                  ))}
                   <TableCell className="text-sm text-muted-foreground">
                     <div>{format(new Date(job.createdAt), 'MMM d, yyyy')}</div>
                     <div className="text-xs">{format(new Date(job.createdAt), 'h:mm a')}</div>
