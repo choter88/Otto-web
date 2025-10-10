@@ -184,6 +184,32 @@ export const adminAuditLogs = pgTable("admin_audit_logs", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+// Job analytics table
+export const jobAnalytics = pgTable("job_analytics", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  officeId: uuid("office_id").references(() => offices.id).notNull(),
+  date: timestamp("date").notNull(),
+  totalJobsCreated: integer("total_jobs_created").default(0).notNull(),
+  jobsByStatus: jsonb("jobs_by_status").default({}).notNull(),
+  jobsByType: jsonb("jobs_by_type").default({}).notNull(),
+  avgCompletionTime: integer("avg_completion_time"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+// Platform analytics table
+export const platformAnalytics = pgTable("platform_analytics", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  date: timestamp("date").notNull(),
+  totalOffices: integer("total_offices").default(0).notNull(),
+  activeOffices: integer("active_offices").default(0).notNull(),
+  totalUsers: integer("total_users").default(0).notNull(),
+  totalJobsCreated: integer("total_jobs_created").default(0).notNull(),
+  jobsByStatus: jsonb("jobs_by_status").default({}).notNull(),
+  jobsByType: jsonb("jobs_by_type").default({}).notNull(),
+  avgCompletionTime: integer("avg_completion_time"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 // Relations
 export const userRelations = relations(users, ({ one, many }) => ({
   office: one(offices, {
@@ -277,6 +303,16 @@ export const insertNotificationSchema = createInsertSchema(notifications).omit({
   createdAt: true,
 });
 
+export const insertJobAnalyticsSchema = createInsertSchema(jobAnalytics).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertPlatformAnalyticsSchema = createInsertSchema(platformAnalytics).omit({
+  id: true,
+  createdAt: true,
+});
+
 // Type exports
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;
@@ -295,3 +331,7 @@ export type SmsOptIn = typeof smsOptIns.$inferSelect;
 export type InsertSmsOptIn = z.infer<typeof insertSmsOptInSchema>;
 export type AdminAuditLog = typeof adminAuditLogs.$inferSelect;
 export type InsertAdminAuditLog = z.infer<typeof insertAdminAuditLogSchema>;
+export type JobAnalytics = typeof jobAnalytics.$inferSelect;
+export type InsertJobAnalytics = z.infer<typeof insertJobAnalyticsSchema>;
+export type PlatformAnalytics = typeof platformAnalytics.$inferSelect;
+export type InsertPlatformAnalytics = z.infer<typeof insertPlatformAnalyticsSchema>;
