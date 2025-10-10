@@ -54,7 +54,7 @@ export default function NotificationBell() {
   useEffect(() => {
     const connectWebSocket = () => {
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${location.host}`;
+      const wsUrl = `${protocol}//${location.host}/notifications-ws`;
       
       try {
         const ws = new WebSocket(wsUrl);

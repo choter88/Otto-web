@@ -9,6 +9,12 @@ export function setupWebSocket(httpServer: HTTPServer, sessionMiddleware: Reques
   const wss = new WebSocketServer({ noServer: true });
 
   httpServer.on('upgrade', (request, socket, head) => {
+    // Only handle WebSocket upgrades for our notifications path
+    // Let Vite handle its HMR WebSocket separately
+    if (!request.url?.startsWith('/notifications-ws')) {
+      return; // Let other handlers (Vite HMR) process this
+    }
+
     sessionMiddleware(request as any, {} as any, () => {
       const session = (request as any).session as SessionData & { passport?: { user?: string } };
       const userId = session?.passport?.user;

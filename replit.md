@@ -66,12 +66,14 @@ Preferred communication style: Simple, everyday language.
 
 **Core Data Models**
 - `users` - User accounts with role-based permissions linked to offices
-- `offices` - Practice locations with customizable settings (JSON)
+- `offices` - Practice locations with customizable settings (JSON), enabled flag for admin control
 - `jobs` - Active job/order records with status tracking
 - `archived_jobs` - Historical job records (completed/cancelled)
 - `job_comments` - Threaded comments on jobs
 - `job_status_history` - Audit trail for status changes
 - `notification_rules` - Configurable overdue alerts per office
+- `notifications` - In-app notifications with type, read status, and metadata
+- `admin_audit_logs` - Platform-wide admin action audit trail
 - `sms_opt_ins` - Patient SMS consent management
 - `sms_logs` - SMS delivery tracking
 
@@ -136,3 +138,98 @@ Jobs progress through: `job_created` → `ordered` → `in_progress` → `qualit
 - Drizzle-zod integration for type-safe schema validation
 - Form validation on client before API submission
 - Server-side validation on all mutations
+
+### Real-Time Features
+
+**WebSocket Integration**
+- WebSocket server integrated with Express for real-time updates
+- Session-based authentication for WebSocket connections
+- Multi-tab support with auto-reconnect functionality
+- Real-time notification delivery to connected users
+
+**Notification System**
+- 4 notification types: status_change, comment, overdue, mention
+- In-app notification bell with unread badge
+- WebSocket push notifications for instant delivery
+- Mark as read, mark all as read functionality
+- Notifications link to related jobs for quick navigation
+- Query invalidation for real-time UI updates using hierarchical React Query keys
+
+**Notification Flow**
+1. Event occurs (job status change, new comment, overdue job)
+2. Notification service creates notification record
+3. WebSocket broadcasts to affected user(s)
+4. Client invalidates queries to fetch updated data
+5. UI updates with new notification badge and list
+
+### Admin Portal
+
+**Super Admin Features**
+- Platform-wide statistics dashboard (total offices, users, jobs)
+- Office management: view all offices, enable/disable offices
+- User drill-down: view users per office with role information
+- Admin audit logging for compliance tracking
+- Role-based route protection via RoleProtectedRoute component
+
+**Admin Security**
+- Super admin role required for all /api/admin/* endpoints
+- requireAdmin middleware checks user role
+- Audit logs track all admin actions (view, update, disable)
+- Office ownership verification for admin operations
+
+**Admin API Endpoints**
+- GET /api/admin/stats - Platform-wide statistics
+- GET /api/admin/offices - All offices with user counts
+- GET /api/admin/offices/:id/users - Office user details
+- PATCH /api/admin/offices/:id/status - Enable/disable office
+- POST /api/admin/audit - Create audit log entries
+
+### Analytics Dashboard
+
+**Metrics & KPIs**
+- Active Jobs count with period comparison
+- Completion Rate percentage
+- Average Completion Time in days
+- Jobs Completed count with trend indicator
+
+**Visualizations**
+- Status Distribution pie chart (job counts by status)
+- Job Type Breakdown bar chart (jobs by type)
+- Completion Trends line chart (jobs completed over time)
+
+**Filtering**
+- Date range selection (Today, Week, Month, Quarter, Year, All Time, Custom)
+- Job type filtering (All Types, Glasses, Contacts, etc.)
+- Server-side aggregation for performance
+
+**Analytics API**
+- GET /api/analytics/metrics - KPI calculations with period comparison
+- GET /api/analytics/status-distribution - Job counts by status
+- GET /api/analytics/job-type-breakdown - Jobs by type
+- GET /api/analytics/completion-trends - Daily completion counts
+
+### Recent Changes (October 10, 2025)
+
+1. **Notification System Complete**
+   - Fixed query key hierarchical structure for proper cache invalidation
+   - WebSocket real-time delivery with session authentication
+   - Notification bell UI with mark as read, mark all as read
+   - 4 notification types fully integrated with job/comment events
+
+2. **Admin Portal Enhancements**
+   - Added office enable/disable functionality
+   - Created admin audit logs for compliance
+   - Implemented role-based route protection
+   - Added platform-wide statistics and user management
+
+3. **Analytics Dashboard**
+   - Server-side metric aggregation with date range filtering
+   - Interactive charts with Recharts library
+   - KPI cards with period comparison and trend indicators
+   - Job type filtering across all visualizations
+
+4. **Bug Fixes**
+   - Fixed archive endpoint (POST /api/jobs/:id/archive)
+   - Aligned avgCompletionTime field name in analytics
+   - Fixed Active Jobs metric to exclude archived jobs
+   - Resolved notification query invalidation issues
