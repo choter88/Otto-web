@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, memo } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/use-auth";
@@ -40,21 +40,58 @@ export default function CommentsSidebar({ open, onOpenChange, job }: CommentsSid
       });
       return res.json();
     },
+    onMutate: async (content) => {
+      const queryKey = ["/api/jobs", job.id, "comments"];
+      
+      // Only cancel if query exists in cache
+      const queriesInCache = queryClient.getQueryCache().find({ queryKey });
+      
+      if (queriesInCache) {
+        await queryClient.cancelQueries({ queryKey });
+      }
+      
+      const previousComments = queryClient.getQueryData(queryKey);
+      
+      // Only update cache if data exists
+      if (previousComments) {
+        const optimisticComment = {
+          id: `temp-${Date.now()}`,
+          jobId: job.id,
+          authorId: user?.id || '',
+          content: content.trim(),
+          createdAt: new Date(),
+          author: {
+            id: user?.id || '',
+            firstName: user?.firstName || '',
+            lastName: user?.lastName || '',
+          },
+        };
+        
+        queryClient.setQueryData(queryKey, (old: any[] | undefined) => 
+          old ? [...old, optimisticComment] : [optimisticComment]
+        );
+      }
+      
+      return { previousComments };
+    },
+    onError: (error: Error, variables, context) => {
+      queryClient.setQueryData(["/api/jobs", job.id, "comments"], context?.previousComments);
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/jobs", job.id, "comments"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/jobs/unread-comments"] });
       setNewComment("");
       toast({
         title: "Success",
         description: "Comment added successfully.",
       });
     },
-    onError: (error: Error) => {
-      toast({
-        title: "Error",
-        description: error.message,
-        variant: "destructive",
-      });
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs", job.id, "comments"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/unread-comments"] });
     },
   });
 
@@ -62,19 +99,43 @@ export default function CommentsSidebar({ open, onOpenChange, job }: CommentsSid
     mutationFn: async (commentId: string) => {
       await apiRequest("DELETE", `/api/jobs/comments/${commentId}`);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/jobs", job.id, "comments"] });
-      toast({
-        title: "Success",
-        description: "Comment deleted successfully.",
-      });
+    onMutate: async (commentId) => {
+      const queryKey = ["/api/jobs", job.id, "comments"];
+      
+      // Only cancel if query exists in cache
+      const queriesInCache = queryClient.getQueryCache().find({ queryKey });
+      
+      if (queriesInCache) {
+        await queryClient.cancelQueries({ queryKey });
+      }
+      
+      const previousComments = queryClient.getQueryData(queryKey);
+      
+      // Only update cache if data exists
+      if (previousComments) {
+        queryClient.setQueryData(queryKey, (old: any[] | undefined) => 
+          old ? old.filter(comment => comment.id !== commentId) : []
+        );
+      }
+      
+      return { previousComments };
     },
-    onError: (error: Error) => {
+    onError: (error: Error, variables, context) => {
+      queryClient.setQueryData(["/api/jobs", job.id, "comments"], context?.previousComments);
       toast({
         title: "Error",
         description: error.message,
         variant: "destructive",
       });
+    },
+    onSuccess: () => {
+      toast({
+        title: "Success",
+        description: "Comment deleted successfully.",
+      });
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs", job.id, "comments"] });
     },
   });
 
@@ -86,8 +147,38 @@ export default function CommentsSidebar({ open, onOpenChange, job }: CommentsSid
       });
       return res.json();
     },
+    onMutate: async ({ commentId, content }) => {
+      const queryKey = ["/api/jobs", job.id, "comments"];
+      
+      // Only cancel if query exists in cache
+      const queriesInCache = queryClient.getQueryCache().find({ queryKey });
+      
+      if (queriesInCache) {
+        await queryClient.cancelQueries({ queryKey });
+      }
+      
+      const previousComments = queryClient.getQueryData(queryKey);
+      
+      // Only update cache if data exists
+      if (previousComments) {
+        queryClient.setQueryData(queryKey, (old: any[] | undefined) => 
+          old ? old.map(comment => 
+            comment.id === commentId ? { ...comment, content: content.trim() } : comment
+          ) : []
+        );
+      }
+      
+      return { previousComments };
+    },
+    onError: (error: Error, variables, context) => {
+      queryClient.setQueryData(["/api/jobs", job.id, "comments"], context?.previousComments);
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/jobs", job.id, "comments"] });
       setEditingCommentId(null);
       setEditContent("");
       toast({
@@ -95,12 +186,8 @@ export default function CommentsSidebar({ open, onOpenChange, job }: CommentsSid
         description: "Comment updated successfully.",
       });
     },
-    onError: (error: Error) => {
-      toast({
-        title: "Error",
-        description: error.message,
-        variant: "destructive",
-      });
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs", job.id, "comments"] });
     },
   });
 
@@ -120,46 +207,46 @@ export default function CommentsSidebar({ open, onOpenChange, job }: CommentsSid
     }
   }, [open, job?.id]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = useCallback((e: React.FormEvent) => {
     e.preventDefault();
     if (newComment.trim()) {
       addCommentMutation.mutate(newComment);
     }
-  };
+  }, [newComment, addCommentMutation]);
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+  const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       if (newComment.trim()) {
         addCommentMutation.mutate(newComment);
       }
     }
-  };
+  }, [newComment, addCommentMutation]);
 
-  const handleDeleteComment = (commentId: string) => {
+  const handleDeleteComment = useCallback((commentId: string) => {
     if (confirm("Are you sure you want to delete this comment?")) {
       deleteCommentMutation.mutate(commentId);
     }
-  };
+  }, [deleteCommentMutation]);
 
-  const handleEditComment = (comment: JobComment) => {
+  const handleEditComment = useCallback((comment: JobComment) => {
     setEditingCommentId(comment.id);
     setEditContent(comment.content);
-  };
+  }, []);
 
-  const handleSaveEdit = () => {
+  const handleSaveEdit = useCallback(() => {
     if (editingCommentId && editContent.trim()) {
       updateCommentMutation.mutate({ 
         commentId: editingCommentId, 
         content: editContent 
       });
     }
-  };
+  }, [editingCommentId, editContent, updateCommentMutation]);
 
-  const handleCancelEdit = () => {
+  const handleCancelEdit = useCallback(() => {
     setEditingCommentId(null);
     setEditContent("");
-  };
+  }, []);
 
   const getInitials = (firstName?: string, lastName?: string) => {
     if (!firstName && !lastName) return "?";

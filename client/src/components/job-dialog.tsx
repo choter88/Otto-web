@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -73,20 +73,23 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
     setCustomColumnValues(job?.customColumnValues || {});
   }, [job, open]);
 
+  // Memoize form default values to prevent unnecessary re-creation
+  const defaultValues = useMemo(() => ({
+    patientFirstInitial: job?.patientFirstInitial || "",
+    patientLastName: job?.patientLastName || "",
+    phone: job?.phone || "",
+    jobType: job?.jobType || undefined,
+    status: job?.status || "job_created",
+    orderDestination: job?.orderDestination || "",
+    createdAt: job?.createdAt ? new Date(job.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+    isRedoJob: job?.isRedoJob || false,
+    originalJobId: job?.originalJobId || undefined,
+    notes: job?.notes || "",
+  }), [job]);
+
   const form = useForm<JobFormData>({
     resolver: zodResolver(jobSchema),
-    defaultValues: {
-      patientFirstInitial: job?.patientFirstInitial || "",
-      patientLastName: job?.patientLastName || "",
-      phone: job?.phone || "",
-      jobType: job?.jobType || undefined,
-      status: job?.status || "job_created",
-      orderDestination: job?.orderDestination || "",
-      createdAt: job?.createdAt ? new Date(job.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-      isRedoJob: job?.isRedoJob || false,
-      originalJobId: job?.originalJobId || undefined,
-      notes: job?.notes || "",
-    },
+    defaultValues,
   });
 
   const isRedoJob = form.watch("isRedoJob");
@@ -116,22 +119,69 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
         return res.json();
       }
     },
-    onSuccess: () => {
-      toast({
-        title: job ? "Job Updated" : "Job Created",
-        description: job ? "Job has been updated successfully." : "Job has been created successfully.",
-      });
-      queryClient.invalidateQueries({ queryKey: ["/api/jobs"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/jobs/archived"] });
-      onOpenChange(false);
-      form.reset();
+    onMutate: async (data) => {
+      await queryClient.cancelQueries({ queryKey: ["/api/jobs"] });
+      
+      const previousJobs = queryClient.getQueryData(["/api/jobs"]);
+      
+      if (job) {
+        // Optimistically update existing job
+        queryClient.setQueryData(["/api/jobs"], (old: Job[] | undefined) => 
+          old ? old.map(j => j.id === job.id ? { 
+            ...j, 
+            ...data,
+            phone: data.phone ? data.phone.replace(/\D/g, '') : '',
+            patientFirstInitial: data.patientFirstInitial.toUpperCase(),
+            customColumnValues: {
+              ...(j.customColumnValues || {}),
+              ...customColumnValues
+            },
+            originalJobId: data.originalJobId || null,
+            createdAt: j.createdAt,
+            updatedAt: new Date()
+          } : j) : []
+        );
+      } else {
+        // Optimistically add new job with temporary ID
+        const optimisticJob = {
+          id: `temp-${Date.now()}`,
+          orderId: `TEMP-${Date.now()}`,
+          officeId: user?.officeId || '',
+          ...data,
+          phone: data.phone ? data.phone.replace(/\D/g, '') : '',
+          patientFirstInitial: data.patientFirstInitial.toUpperCase(),
+          customColumnValues,
+          originalJobId: data.originalJobId || null,
+          createdAt: new Date(data.createdAt),
+          isRedoJob: data.isRedoJob || false,
+        } as Job;
+        
+        queryClient.setQueryData(["/api/jobs"], (old: Job[] | undefined) => 
+          old ? [optimisticJob, ...old] : [optimisticJob]
+        );
+      }
+      
+      return { previousJobs };
     },
-    onError: (error: Error) => {
+    onError: (error: Error, variables, context) => {
+      queryClient.setQueryData(["/api/jobs"], context?.previousJobs);
       toast({
         title: "Error",
         description: error.message,
         variant: "destructive",
       });
+    },
+    onSuccess: () => {
+      toast({
+        title: job ? "Job Updated" : "Job Created",
+        description: job ? "Job has been updated successfully." : "Job has been created successfully.",
+      });
+      onOpenChange(false);
+      form.reset();
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/archived"] });
     },
   });
 

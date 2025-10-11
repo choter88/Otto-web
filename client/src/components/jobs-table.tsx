@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo, useCallback } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,20 +56,34 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
       const res = await apiRequest("PUT", `/api/jobs/${id}`, updates);
       return res.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/jobs"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/jobs/archived"] });
-      toast({
-        title: "Success",
-        description: "Job status updated successfully.",
-      });
+    onMutate: async ({ id, updates }) => {
+      await queryClient.cancelQueries({ queryKey: ["/api/jobs"] });
+      
+      const previousJobs = queryClient.getQueryData(["/api/jobs"]);
+      
+      queryClient.setQueryData(["/api/jobs"], (old: Job[] | undefined) => 
+        old ? old.map(job => job.id === id ? { ...job, ...updates } : job) : []
+      );
+      
+      return { previousJobs };
     },
-    onError: (error: Error) => {
+    onError: (error: Error, variables, context) => {
+      queryClient.setQueryData(["/api/jobs"], context?.previousJobs);
       toast({
         title: "Error",
         description: error.message,
         variant: "destructive",
       });
+    },
+    onSuccess: () => {
+      toast({
+        title: "Success",
+        description: "Job updated successfully.",
+      });
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/archived"] });
     },
   });
 
@@ -77,110 +91,133 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
     mutationFn: async (id: string) => {
       await apiRequest("DELETE", `/api/jobs/${id}`);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/jobs"] });
-      toast({
-        title: "Success",
-        description: "Job deleted successfully.",
-      });
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: ["/api/jobs"] });
+      
+      const previousJobs = queryClient.getQueryData(["/api/jobs"]);
+      
+      queryClient.setQueryData(["/api/jobs"], (old: Job[] | undefined) => 
+        old ? old.filter(job => job.id !== id) : []
+      );
+      
+      return { previousJobs };
     },
-    onError: (error: Error) => {
+    onError: (error: Error, variables, context) => {
+      queryClient.setQueryData(["/api/jobs"], context?.previousJobs);
       toast({
         title: "Error",
         description: error.message,
         variant: "destructive",
       });
     },
+    onSuccess: () => {
+      toast({
+        title: "Success",
+        description: "Job deleted successfully.",
+      });
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs"] });
+    },
   });
 
-  // Filter and sort jobs
-  const filteredJobs = jobs.filter(job => {
-    const matchesSearch = searchQuery === "" || 
-      job.patientLastName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      job.orderId.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      job.phone.includes(searchQuery.replace(/\D/g, ''));
-    
-    const matchesStatus = statusFilter === "all" || job.status === statusFilter;
-    const matchesType = typeFilter === "all" || job.jobType === typeFilter;
-    const matchesDestination = destinationFilter === "all" || job.orderDestination === destinationFilter;
-    
-    // Custom column filters
-    const matchesCustomColumns = Object.entries(customColumnFilters).every(([columnId, filterValue]) => {
-      if (filterValue === null || filterValue === undefined) return true;
-      const jobValue = (job.customColumnValues as Record<string, any>)?.[columnId];
+  // Memoize custom arrays from office settings
+  const customStatuses = useMemo(() => office?.settings?.customStatuses || [], [office?.settings?.customStatuses]);
+  const customJobTypes = useMemo(() => office?.settings?.customJobTypes || [], [office?.settings?.customJobTypes]);
+  const customOrderDestinations = useMemo(() => office?.settings?.customOrderDestinations || [], [office?.settings?.customOrderDestinations]);
+  const customColumns = useMemo(() => (office?.settings?.customColumns || []).filter((col: any) => col.active), [office?.settings?.customColumns]);
+
+  // Memoize filtered and sorted jobs
+  const filteredJobs = useMemo(() => {
+    return jobs.filter(job => {
+      const matchesSearch = searchQuery === "" || 
+        job.patientLastName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        job.orderId.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        job.phone.includes(searchQuery.replace(/\D/g, ''));
       
-      // For checkbox filters with "show unchecked only" option
-      if (filterValue === "unchecked") {
-        return !jobValue;
+      const matchesStatus = statusFilter === "all" || job.status === statusFilter;
+      const matchesType = typeFilter === "all" || job.jobType === typeFilter;
+      const matchesDestination = destinationFilter === "all" || job.orderDestination === destinationFilter;
+      
+      // Custom column filters
+      const matchesCustomColumns = Object.entries(customColumnFilters).every(([columnId, filterValue]) => {
+        if (filterValue === null || filterValue === undefined) return true;
+        const jobValue = (job.customColumnValues as Record<string, any>)?.[columnId];
+        
+        // For checkbox filters with "show unchecked only" option
+        if (filterValue === "unchecked") {
+          return !jobValue;
+        }
+        
+        return true;
+      });
+      
+      return matchesSearch && matchesStatus && matchesType && matchesDestination && matchesCustomColumns;
+    }).sort((a, b) => {
+      // Check if sorting by custom column
+      if (sortBy.startsWith('custom-')) {
+        const columnId = sortBy.replace('custom-', '');
+        const column = customColumns.find((col: any) => col.id === columnId);
+        let aValue = (a.customColumnValues as Record<string, any>)?.[columnId];
+        let bValue = (b.customColumnValues as Record<string, any>)?.[columnId];
+        
+        // Normalize values based on column type
+        if (column?.type === 'number') {
+          aValue = aValue != null ? Number(aValue) : -Infinity;
+          bValue = bValue != null ? Number(bValue) : -Infinity;
+        } else if (column?.type === 'date') {
+          aValue = aValue ? new Date(aValue).getTime() : -Infinity;
+          bValue = bValue ? new Date(bValue).getTime() : -Infinity;
+        } else if (column?.type === 'checkbox') {
+          aValue = aValue ? 1 : 0;
+          bValue = bValue ? 1 : 0;
+        } else {
+          // Text type - keep as string, handle null/undefined
+          aValue = aValue || '';
+          bValue = bValue || '';
+        }
+        
+        if (sortOrder === "asc") {
+          return aValue > bValue ? 1 : -1;
+        } else {
+          return aValue < bValue ? 1 : -1;
+        }
       }
       
-      return true;
-    });
-    
-    return matchesSearch && matchesStatus && matchesType && matchesDestination && matchesCustomColumns;
-  }).sort((a, b) => {
-    // Check if sorting by custom column
-    if (sortBy.startsWith('custom-')) {
-      const columnId = sortBy.replace('custom-', '');
-      const column = customColumns.find((col: any) => col.id === columnId);
-      let aValue = (a.customColumnValues as Record<string, any>)?.[columnId];
-      let bValue = (b.customColumnValues as Record<string, any>)?.[columnId];
-      
-      // Normalize values based on column type
-      if (column?.type === 'number') {
-        aValue = aValue != null ? Number(aValue) : -Infinity;
-        bValue = bValue != null ? Number(bValue) : -Infinity;
-      } else if (column?.type === 'date') {
-        aValue = aValue ? new Date(aValue).getTime() : -Infinity;
-        bValue = bValue ? new Date(bValue).getTime() : -Infinity;
-      } else if (column?.type === 'checkbox') {
-        aValue = aValue ? 1 : 0;
-        bValue = bValue ? 1 : 0;
-      } else {
-        // Text type - keep as string, handle null/undefined
-        aValue = aValue || '';
-        bValue = bValue || '';
-      }
+      const aValue = a[sortBy as keyof Job] as any;
+      const bValue = b[sortBy as keyof Job] as any;
       
       if (sortOrder === "asc") {
         return aValue > bValue ? 1 : -1;
       } else {
         return aValue < bValue ? 1 : -1;
       }
-    }
-    
-    const aValue = a[sortBy as keyof Job] as any;
-    const bValue = b[sortBy as keyof Job] as any;
-    
-    if (sortOrder === "asc") {
-      return aValue > bValue ? 1 : -1;
-    } else {
-      return aValue < bValue ? 1 : -1;
-    }
-  });
+    });
+  }, [jobs, searchQuery, statusFilter, typeFilter, destinationFilter, customColumnFilters, sortBy, sortOrder, customColumns]);
 
-  const handleStatusChange = (jobId: string, newStatus: string) => {
+  // Memoize event handlers
+  const handleStatusChange = useCallback((jobId: string, newStatus: string) => {
     updateJobMutation.mutate({ 
       id: jobId, 
       updates: { status: newStatus as any } 
     });
-  };
+  }, [updateJobMutation]);
 
-  const handleDeleteJob = (jobId: string) => {
+  const handleDeleteJob = useCallback((jobId: string) => {
     if (confirm("Are you sure you want to delete this job?")) {
       deleteJobMutation.mutate(jobId);
     }
-  };
+  }, [deleteJobMutation]);
 
-  const handleEditJob = (job: Job) => {
+  const handleEditJob = useCallback((job: Job) => {
     setEditingJob(job);
     setJobDialogOpen(true);
-  };
+  }, []);
 
-  const handleOpenComments = (job: Job) => {
+  const handleOpenComments = useCallback((job: Job) => {
     setSelectedJobForComments(job);
     setCommentsSidebarOpen(true);
-  };
+  }, []);
 
   const getStatusBadgeColor = (status: string) => {
     // Check if there's a custom color defined in settings
@@ -223,11 +260,6 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
     // Final fallback
     return { background: 'hsl(0 0% 90% / 0.15)', text: 'hsl(0 0% 40%)' };
   };
-
-  const customStatuses = office?.settings?.customStatuses || [];
-  const customJobTypes = office?.settings?.customJobTypes || [];
-  const customOrderDestinations = office?.settings?.customOrderDestinations || [];
-  const customColumns = (office?.settings?.customColumns || []).filter((col: any) => col.active);
 
   if (loading) {
     return (
