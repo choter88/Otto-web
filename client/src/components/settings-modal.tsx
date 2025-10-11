@@ -273,7 +273,7 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col animate-fade-in">
+      <DialogContent className="w-full max-w-4xl h-[80vh] overflow-hidden flex flex-col animate-fade-in">
         <DialogHeader className="border-b border-border pb-4">
           <DialogTitle className="flex items-center gap-2 text-2xl">
             <Settings className="h-6 w-6" />
