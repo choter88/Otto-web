@@ -123,6 +123,7 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
     
     try {
       console.log("POST /api/jobs/archived/:id/restore - ID:", req.params.id, "Body:", req.body);
+      // newStatus is now optional - will use previousStatus from archive if not provided
       const { newStatus } = req.body;
       const job = await storage.restoreArchivedJob(req.params.id, newStatus);
       res.json(job);

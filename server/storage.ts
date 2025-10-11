@@ -65,7 +65,7 @@ export interface IStorage {
   deleteJob(id: string): Promise<void>;
   archiveJob(job: Job): Promise<ArchivedJob>;
   getArchivedJobsByOffice(officeId: string): Promise<ArchivedJob[]>;
-  restoreArchivedJob(id: string, newStatus: string): Promise<Job>;
+  restoreArchivedJob(id: string, newStatus?: string): Promise<Job>;
 
   // Job comments
   getJobComments(jobId: string): Promise<JobCommentWithAuthor[]>;
@@ -317,6 +317,21 @@ export class DatabaseStorage implements IStorage {
   }
 
   async archiveJob(job: Job): Promise<ArchivedJob> {
+    // Query job_status_history to find the previous status before completion/cancellation
+    const statusHistory = await db
+      .select()
+      .from(jobStatusHistory)
+      .where(
+        and(
+          eq(jobStatusHistory.jobId, job.id),
+          sql`${jobStatusHistory.newStatus} IN ('completed', 'cancelled')`
+        )
+      )
+      .orderBy(desc(jobStatusHistory.changedAt))
+      .limit(1);
+
+    const previousStatus = statusHistory[0]?.oldStatus || null;
+
     const [archived] = await db
       .insert(archivedJobs)
       .values({
@@ -326,6 +341,7 @@ export class DatabaseStorage implements IStorage {
         phone: job.phone,
         jobType: job.jobType,
         finalStatus: job.status,
+        previousStatus: previousStatus,
         orderDestination: job.orderDestination,
         officeId: job.officeId,
         createdBy: job.createdBy,
@@ -347,13 +363,16 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(archivedJobs.archivedAt));
   }
 
-  async restoreArchivedJob(id: string, newStatus: string): Promise<Job> {
+  async restoreArchivedJob(id: string, newStatus?: string): Promise<Job> {
     const [archived] = await db
       .select()
       .from(archivedJobs)
       .where(eq(archivedJobs.id, id));
     
     if (!archived) throw new Error('Archived job not found');
+
+    // Use provided status, or previousStatus from archive, or default to 'job_created'
+    const restoreStatus = newStatus || archived.previousStatus || 'job_created';
 
     // Create new job from archived data
     const [restoredJob] = await db
@@ -364,7 +383,7 @@ export class DatabaseStorage implements IStorage {
         patientLastName: archived.patientLastName,
         phone: archived.phone,
         jobType: archived.jobType,
-        status: newStatus as any,
+        status: restoreStatus as any,
         orderDestination: archived.orderDestination,
         officeId: archived.officeId,
         createdBy: archived.createdBy,

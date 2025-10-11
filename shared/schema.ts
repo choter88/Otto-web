@@ -70,6 +70,7 @@ export const archivedJobs = pgTable("archived_jobs", {
   phone: varchar("phone", { length: 20 }).notNull(),
   jobType: jobTypeEnum("job_type").notNull(),
   finalStatus: jobStatusEnum("final_status").notNull(),
+  previousStatus: jobStatusEnum("previous_status"),
   orderDestination: varchar("order_destination", { length: 255 }).notNull(),
   officeId: uuid("office_id").references(() => offices.id).notNull(),
   createdBy: uuid("created_by").references(() => users.id).notNull(),
