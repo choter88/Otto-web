@@ -13,12 +13,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, User, Briefcase, Save } from "lucide-react";
-import type { Job } from "@shared/schema";
+import type { Job, Office } from "@shared/schema";
 
 const jobSchema = z.object({
   patientFirstInitial: z.string().min(1, "First initial is required").max(1, "Only one character allowed"),
   patientLastName: z.string().min(1, "Last name is required"),
-  phone: z.string().min(10, "Please enter a valid phone number"),
+  phone: z.string().optional().or(z.literal("")).refine(
+    (val) => !val || val.replace(/\D/g, '').length >= 10,
+    { message: "Phone number must be at least 10 digits when provided" }
+  ),
   jobType: z.enum(["contacts", "glasses", "sunglasses", "prescription"], {
     required_error: "Please select a job type",
   }),
@@ -44,7 +47,7 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const { data: office } = useQuery({
+  const { data: office } = useQuery<Office>({
     queryKey: ["/api/offices", user?.officeId],
     enabled: !!user?.officeId,
   });
@@ -75,7 +78,7 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
       const { createdAt, ...rest } = data;
       const formattedData = {
         ...rest,
-        phone: data.phone.replace(/\D/g, ''), // Remove formatting
+        phone: data.phone ? data.phone.replace(/\D/g, '') : '', // Remove formatting
         patientFirstInitial: data.patientFirstInitial.toUpperCase(),
         customColumnValues,
       };
@@ -117,6 +120,7 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
   };
 
   const formatPhoneNumber = (value: string) => {
+    if (!value) return '';
     const phoneNumber = value.replace(/[^\d]/g, '');
     const phoneNumberLength = phoneNumber.length;
     
@@ -127,10 +131,10 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
     return `(${phoneNumber.slice(0, 3)}) ${phoneNumber.slice(3, 6)}-${phoneNumber.slice(6, 10)}`;
   };
 
-  const customJobTypes = office?.settings?.customJobTypes || [];
-  const customStatuses = office?.settings?.customStatuses || [];
-  const customOrderDestinations = office?.settings?.customOrderDestinations || [];
-  const customColumns = (office?.settings?.customColumns || []).filter((col: any) => col.active);
+  const customJobTypes = (office?.settings as any)?.customJobTypes || [];
+  const customStatuses = (office?.settings as any)?.customStatuses || [];
+  const customOrderDestinations = (office?.settings as any)?.customOrderDestinations || [];
+  const customColumns = ((office?.settings as any)?.customColumns || []).filter((col: any) => col.active);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -188,7 +192,7 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="phone">Phone Number *</Label>
+              <Label htmlFor="phone">Phone Number</Label>
               <Input
                 id="phone"
                 type="tel"

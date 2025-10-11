@@ -11,7 +11,9 @@ import { useAuth } from "@/hooks/use-auth";
 import { Undo, RotateCcw, CheckCircle, XCircle } from "lucide-react";
 import { format } from "date-fns";
 import { useState } from "react";
-import type { ArchivedJob } from "@shared/schema";
+import type { ArchivedJob, Office } from "@shared/schema";
+import { useQuery } from "@tanstack/react-query";
+import { getDefaultStatusColor, getDefaultJobTypeColor, getColorForBadge } from "@/lib/default-colors";
 
 interface PastJobsProps {
   jobs: ArchivedJob[];
@@ -24,6 +26,11 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedRestoreStatus, setSelectedRestoreStatus] = useState<Record<string, string>>({});
+
+  const { data: office } = useQuery<Office>({
+    queryKey: ["/api/offices", user?.officeId],
+    enabled: !!user?.officeId,
+  });
 
   const restoreJobMutation = useMutation({
     mutationFn: async ({ id, newStatus }: { id: string; newStatus: string }) => {
@@ -99,33 +106,40 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
     redoJobMutation.mutate(job);
   };
 
-  const getStatusBadge = (status: string) => {
-    const isCompleted = status === "completed";
-    return (
-      <Badge className={`status-badge ${isCompleted ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}>
-        {isCompleted ? (
-          <>
-            <CheckCircle className="h-3 w-3 mr-1" />
-            Completed
-          </>
-        ) : (
-          <>
-            <XCircle className="h-3 w-3 mr-1" />
-            Cancelled
-          </>
-        )}
-      </Badge>
-    );
+  const getTypeBadgeColor = (type: string) => {
+    const customJobTypes = (office?.settings as any)?.customJobTypes || [];
+    const customType = customJobTypes.find((t: any) => t.id === type);
+    if (customType) {
+      const colorValue = customType.hsl || customType.color || customType.hex;
+      if (colorValue) {
+        return getColorForBadge(colorValue);
+      }
+    }
+    
+    const defaultColor = getDefaultJobTypeColor(type);
+    if (defaultColor) {
+      return getColorForBadge(defaultColor.hsl);
+    }
+    
+    return { background: 'hsl(0 0% 90% / 0.15)', text: 'hsl(0 0% 40%)' };
   };
 
-  const getTypeBadgeColor = (type: string) => {
-    const typeColors: Record<string, string> = {
-      contacts: "bg-blue-100 text-blue-800",
-      glasses: "bg-green-100 text-green-800",
-      sunglasses: "bg-purple-100 text-purple-800",
-      prescription: "bg-yellow-100 text-yellow-800",
-    };
-    return typeColors[type] || "bg-gray-100 text-gray-800";
+  const getStatusBadgeColor = (status: string) => {
+    const customStatuses = (office?.settings as any)?.customStatuses || [];
+    const customStatus = customStatuses.find((s: any) => s.id === status);
+    if (customStatus) {
+      const colorValue = customStatus.hsl || customStatus.color || customStatus.hex;
+      if (colorValue) {
+        return getColorForBadge(colorValue);
+      }
+    }
+    
+    const defaultColor = getDefaultStatusColor(status);
+    if (defaultColor) {
+      return getColorForBadge(defaultColor.hsl);
+    }
+    
+    return { background: 'hsl(0 0% 90% / 0.15)', text: 'hsl(0 0% 40%)' };
   };
 
   if (filteredJobs.length === 0) {
@@ -202,12 +216,36 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
                   </span>
                 </TableCell>
                 <TableCell>
-                  <Badge className={`status-badge ${getTypeBadgeColor(job.jobType)}`}>
+                  <Badge 
+                    className="status-badge border-0"
+                    style={{
+                      backgroundColor: getTypeBadgeColor(job.jobType).background,
+                      color: getTypeBadgeColor(job.jobType).text
+                    }}
+                  >
                     {job.jobType.charAt(0).toUpperCase() + job.jobType.slice(1)}
                   </Badge>
                 </TableCell>
                 <TableCell>
-                  {getStatusBadge(job.finalStatus)}
+                  <Badge 
+                    className="status-badge border-0"
+                    style={{
+                      backgroundColor: getStatusBadgeColor(job.finalStatus).background,
+                      color: getStatusBadgeColor(job.finalStatus).text
+                    }}
+                  >
+                    {job.finalStatus === "completed" ? (
+                      <>
+                        <CheckCircle className="h-3 w-3 mr-1" />
+                        Completed
+                      </>
+                    ) : (
+                      <>
+                        <XCircle className="h-3 w-3 mr-1" />
+                        Cancelled
+                      </>
+                    )}
+                  </Badge>
                 </TableCell>
                 <TableCell className="text-sm text-muted-foreground">
                   <div>{format(new Date(job.archivedAt), 'MMM d, yyyy')}</div>

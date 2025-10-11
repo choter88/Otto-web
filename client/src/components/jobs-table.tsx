@@ -15,6 +15,7 @@ import JobDialog from "./job-dialog";
 import CommentsSidebar from "./comments-sidebar";
 import type { Job } from "@shared/schema";
 import { format } from "date-fns";
+import { getDefaultStatusColor, getDefaultJobTypeColor, getColorForBadge } from "@/lib/default-colors";
 
 interface JobsTableProps {
   jobs: Job[];
@@ -177,26 +178,45 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
   };
 
   const getStatusBadgeColor = (status: string) => {
-    const statusColors: Record<string, string> = {
-      job_created: "bg-gray-100 text-gray-800",
-      ordered: "bg-yellow-100 text-yellow-800",
-      in_progress: "bg-blue-100 text-blue-800",
-      quality_check: "bg-cyan-100 text-cyan-800",
-      ready_for_pickup: "bg-green-100 text-green-800",
-      completed: "bg-green-200 text-green-900",
-      cancelled: "bg-red-100 text-red-800",
-    };
-    return statusColors[status] || "bg-gray-100 text-gray-800";
+    // Check if there's a custom color defined in settings
+    const customStatus = customStatuses.find((s: any) => s.id === status);
+    if (customStatus) {
+      // Prefer HSL for accuracy, fall back to hex/color
+      const colorValue = customStatus.hsl || customStatus.color || customStatus.hex;
+      if (colorValue) {
+        return getColorForBadge(colorValue);
+      }
+    }
+    
+    // Fall back to default colors
+    const defaultColor = getDefaultStatusColor(status);
+    if (defaultColor) {
+      return getColorForBadge(defaultColor.hsl);
+    }
+    
+    // Final fallback
+    return { background: 'hsl(0 0% 90% / 0.15)', text: 'hsl(0 0% 40%)' };
   };
 
   const getTypeBadgeColor = (type: string) => {
-    const typeColors: Record<string, string> = {
-      contacts: "bg-blue-100 text-blue-800",
-      glasses: "bg-green-100 text-green-800",
-      sunglasses: "bg-purple-100 text-purple-800",
-      prescription: "bg-yellow-100 text-yellow-800",
-    };
-    return typeColors[type] || "bg-gray-100 text-gray-800";
+    // Check if there's a custom color defined in settings
+    const customType = customJobTypes.find((t: any) => t.id === type);
+    if (customType) {
+      // Prefer HSL for accuracy, fall back to hex/color
+      const colorValue = customType.hsl || customType.color || customType.hex;
+      if (colorValue) {
+        return getColorForBadge(colorValue);
+      }
+    }
+    
+    // Fall back to default colors
+    const defaultColor = getDefaultJobTypeColor(type);
+    if (defaultColor) {
+      return getColorForBadge(defaultColor.hsl);
+    }
+    
+    // Final fallback
+    return { background: 'hsl(0 0% 90% / 0.15)', text: 'hsl(0 0% 40%)' };
   };
 
   const customStatuses = office?.settings?.customStatuses || [];
@@ -416,7 +436,13 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
                     </span>
                   </TableCell>
                   <TableCell>
-                    <Badge className={`status-badge ${getTypeBadgeColor(job.jobType)}`}>
+                    <Badge 
+                      className="status-badge border-0"
+                      style={{
+                        backgroundColor: getTypeBadgeColor(job.jobType).background,
+                        color: getTypeBadgeColor(job.jobType).text
+                      }}
+                    >
                       {customJobTypes.find((t: any) => t.id === job.jobType)?.label || 
                        job.jobType.charAt(0).toUpperCase() + job.jobType.slice(1)}
                     </Badge>
@@ -427,7 +453,13 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
                       onValueChange={(newStatus) => handleStatusChange(job.id, newStatus)}
                     >
                       <SelectTrigger className="w-auto border-none p-1 h-auto">
-                        <Badge className={`status-badge ${getStatusBadgeColor(job.status)}`}>
+                        <Badge 
+                          className="status-badge border-0"
+                          style={{
+                            backgroundColor: getStatusBadgeColor(job.status).background,
+                            color: getStatusBadgeColor(job.status).text
+                          }}
+                        >
                           {customStatuses.find((s: any) => s.id === job.status)?.label || 
                            job.status.replace('_', ' ').split(' ').map(word => 
                              word.charAt(0).toUpperCase() + word.slice(1)

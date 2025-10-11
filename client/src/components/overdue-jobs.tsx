@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { AlertTriangle, Phone, MessageSquare, FileText } from "lucide-react";
 import { format, differenceInDays } from "date-fns";
 import { useState } from "react";
+import type { Office, NotificationRule } from "@shared/schema";
 
 interface OverdueJobsProps {
   jobs: any[];
@@ -21,12 +22,12 @@ export default function OverdueJobs({ jobs, searchQuery = "" }: OverdueJobsProps
   const queryClient = useQueryClient();
   const [priorityFilter, setPriorityFilter] = useState("all");
 
-  const { data: office } = useQuery({
+  const { data: office } = useQuery<Office>({
     queryKey: ["/api/offices", user?.officeId],
     enabled: !!user?.officeId,
   });
 
-  const { data: notificationRules = [] } = useQuery({
+  const { data: notificationRules = [] } = useQuery<NotificationRule[]>({
     queryKey: ["/api/notification-rules"],
     enabled: !!user?.officeId,
   });
@@ -96,7 +97,7 @@ export default function OverdueJobs({ jobs, searchQuery = "" }: OverdueJobsProps
   };
 
   const handleSendSMS = (job: any) => {
-    const template = office?.settings?.smsTemplates?.overdue || 
+    const template = (office?.settings as any)?.smsTemplates?.overdue || 
       "Reminder: Your {job_type} has been {status} for {days} days. Please contact us.";
     
     const message = template
@@ -131,7 +132,7 @@ export default function OverdueJobs({ jobs, searchQuery = "" }: OverdueJobsProps
     );
   };
 
-  const customStatuses = office?.settings?.customStatuses || [];
+  const customStatuses = (office?.settings as any)?.customStatuses || [];
 
   if (filteredJobs.length === 0) {
     return (

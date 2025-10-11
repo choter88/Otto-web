@@ -25,6 +25,8 @@ import {
   Columns
 } from "lucide-react";
 import NotificationRules from "./notification-rules";
+import { DEFAULT_STATUS_COLORS, DEFAULT_JOB_TYPE_COLORS, hexToHSL } from "@/lib/default-colors";
+import type { Office } from "@shared/schema";
 
 interface SettingsModalProps {
   open: boolean;
@@ -37,7 +39,7 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState("statuses");
 
-  const { data: office, isLoading } = useQuery({
+  const { data: office, isLoading } = useQuery<Office>({
     queryKey: ["/api/offices", user?.officeId],
     enabled: !!user?.officeId && open,
   });
@@ -74,20 +76,46 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
   // Initialize state when office data loads
   useEffect(() => {
     if (office?.settings) {
-      setCustomStatuses(office.settings.customStatuses || []);
-      setCustomJobTypes(office.settings.customJobTypes || []);
-      setCustomOrderDestinations(office.settings.customOrderDestinations || []);
-      setCustomColumns(office.settings.customColumns || []);
+      const settings = office.settings as any;
+      // Initialize with defaults if no custom settings exist
+      const existingStatuses = settings.customStatuses || [];
+      const existingTypes = settings.customJobTypes || [];
+      
+      // Merge existing settings with defaults (existing settings take priority)
+      const mergedStatuses = existingStatuses.length > 0 
+        ? existingStatuses 
+        : DEFAULT_STATUS_COLORS.map(def => ({ 
+            id: def.id, 
+            label: def.label, 
+            color: def.hex,
+            hsl: def.hsl,
+            order: def.order 
+          }));
+      
+      const mergedTypes = existingTypes.length > 0 
+        ? existingTypes 
+        : DEFAULT_JOB_TYPE_COLORS.map(def => ({ 
+            id: def.id, 
+            label: def.label, 
+            color: def.hex,
+            hsl: def.hsl,
+            order: def.order 
+          }));
+      
+      setCustomStatuses(mergedStatuses);
+      setCustomJobTypes(mergedTypes);
+      setCustomOrderDestinations(settings.customOrderDestinations || []);
+      setCustomColumns(settings.customColumns || []);
       setSmsSettings({
-        smsEnabled: office.settings.smsEnabled || false,
-        smsTemplates: office.settings.smsTemplates || {},
+        smsEnabled: settings.smsEnabled || false,
+        smsTemplates: settings.smsTemplates || {},
       });
     }
   }, [office]);
 
   const handleSaveSettings = () => {
     const updatedSettings = {
-      ...office?.settings,
+      ...(office?.settings || {}),
       customStatuses,
       customJobTypes,
       customOrderDestinations,
@@ -116,6 +144,11 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
   };
 
   const updateCustomItem = (type: 'statuses' | 'jobTypes' | 'destinations', id: string, updates: any) => {
+    // If color is being updated, also calculate and store HSL
+    if (updates.color && updates.color.startsWith('#')) {
+      updates.hsl = hexToHSL(updates.color);
+    }
+    
     if (type === 'statuses') {
       setCustomStatuses(customStatuses.map(item => 
         item.id === id ? { ...item, ...updates } : item
