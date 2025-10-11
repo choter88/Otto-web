@@ -5,7 +5,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { X, Send, Trash2 } from "lucide-react";
+import { X, Send, Trash2, Pencil, Check } from "lucide-react";
 import { format } from "date-fns";
 import type { Job, JobComment } from "@shared/schema";
 
@@ -20,8 +20,10 @@ export default function CommentsSidebar({ open, onOpenChange, job }: CommentsSid
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [newComment, setNewComment] = useState("");
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [editContent, setEditContent] = useState("");
 
-  const { data: comments = [], isLoading } = useQuery({
+  const { data: comments = [], isLoading } = useQuery<(JobComment & { author: any })[]>({
     queryKey: ["/api/jobs", job.id, "comments"],
     enabled: !!job?.id,
   });
@@ -75,6 +77,32 @@ export default function CommentsSidebar({ open, onOpenChange, job }: CommentsSid
     },
   });
 
+  const updateCommentMutation = useMutation({
+    mutationFn: async ({ commentId, content }: { commentId: string; content: string }) => {
+      const res = await apiRequest("PUT", `/api/jobs/comments/${commentId}`, {
+        content: content.trim(),
+        jobId: job.id,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs", job.id, "comments"] });
+      setEditingCommentId(null);
+      setEditContent("");
+      toast({
+        title: "Success",
+        description: "Comment updated successfully.",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (newComment.trim()) {
@@ -82,10 +110,38 @@ export default function CommentsSidebar({ open, onOpenChange, job }: CommentsSid
     }
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      if (newComment.trim()) {
+        addCommentMutation.mutate(newComment);
+      }
+    }
+  };
+
   const handleDeleteComment = (commentId: string) => {
     if (confirm("Are you sure you want to delete this comment?")) {
       deleteCommentMutation.mutate(commentId);
     }
+  };
+
+  const handleEditComment = (comment: JobComment) => {
+    setEditingCommentId(comment.id);
+    setEditContent(comment.content);
+  };
+
+  const handleSaveEdit = () => {
+    if (editingCommentId && editContent.trim()) {
+      updateCommentMutation.mutate({ 
+        commentId: editingCommentId, 
+        content: editContent 
+      });
+    }
+  };
+
+  const handleCancelEdit = () => {
+    setEditingCommentId(null);
+    setEditContent("");
   };
 
   const getInitials = (firstName?: string, lastName?: string) => {
@@ -130,7 +186,7 @@ export default function CommentsSidebar({ open, onOpenChange, job }: CommentsSid
           </div>
         ) : (
           comments.map((comment: JobComment & { author: any }) => (
-            <div key={comment.id} className="flex gap-3" data-testid={`comment-${comment.id}`}>
+            <div key={comment.id} className="flex gap-3 group" data-testid={`comment-${comment.id}`}>
               <div className="w-8 h-8 bg-primary/20 rounded-full flex items-center justify-center text-primary font-semibold text-sm flex-shrink-0">
                 {getInitials(comment.author?.firstName, comment.author?.lastName)}
               </div>
@@ -142,21 +198,64 @@ export default function CommentsSidebar({ open, onOpenChange, job }: CommentsSid
                   <span className="text-xs text-muted-foreground">
                     {format(new Date(comment.createdAt), 'MMM d, h:mm a')}
                   </span>
-                  {comment.authorId === user?.id && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-6 w-6 opacity-0 group-hover:opacity-100"
-                      onClick={() => handleDeleteComment(comment.id)}
-                      data-testid={`button-delete-comment-${comment.id}`}
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </Button>
+                  {comment.authorId === user?.id && editingCommentId !== comment.id && (
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6 opacity-0 group-hover:opacity-100"
+                        onClick={() => handleEditComment(comment)}
+                        data-testid={`button-edit-comment-${comment.id}`}
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6 opacity-0 group-hover:opacity-100"
+                        onClick={() => handleDeleteComment(comment.id)}
+                        data-testid={`button-delete-comment-${comment.id}`}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </>
                   )}
                 </div>
-                <p className="text-sm text-foreground bg-muted p-3 rounded-lg">
-                  {comment.content}
-                </p>
+                {editingCommentId === comment.id ? (
+                  <div className="space-y-2">
+                    <Textarea
+                      value={editContent}
+                      onChange={(e) => setEditContent(e.target.value)}
+                      className="resize-none"
+                      rows={3}
+                      data-testid={`textarea-edit-comment-${comment.id}`}
+                    />
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        onClick={handleSaveEdit}
+                        disabled={!editContent.trim() || updateCommentMutation.isPending}
+                        data-testid={`button-save-comment-${comment.id}`}
+                      >
+                        <Check className="h-3 w-3 mr-1" />
+                        Save
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={handleCancelEdit}
+                        disabled={updateCommentMutation.isPending}
+                        data-testid={`button-cancel-edit-${comment.id}`}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-sm text-foreground bg-muted p-3 rounded-lg">
+                    {comment.content}
+                  </p>
+                )}
               </div>
             </div>
           ))
@@ -169,7 +268,8 @@ export default function CommentsSidebar({ open, onOpenChange, job }: CommentsSid
           <Textarea
             value={newComment}
             onChange={(e) => setNewComment(e.target.value)}
-            placeholder="Add a comment..."
+            onKeyDown={handleKeyDown}
+            placeholder="Add a comment... (Press Enter to send, Shift+Enter for new line)"
             className="flex-1 resize-none"
             rows={2}
             data-testid="textarea-new-comment"

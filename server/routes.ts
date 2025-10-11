@@ -180,6 +180,33 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
     }
   });
 
+  app.put("/api/jobs/comments/:id", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+    
+    try {
+      const comments = await storage.getJobComments(req.body.jobId || "");
+      const existingComment = comments.find(c => c.id === req.params.id);
+      
+      if (!existingComment) {
+        return res.status(404).json({ error: "Comment not found" });
+      }
+      
+      if (existingComment.authorId !== req.user.id) {
+        return res.status(403).json({ error: "Not authorized to edit this comment" });
+      }
+      
+      const { content } = req.body;
+      if (!content || !content.trim()) {
+        return res.status(400).json({ error: "Comment content is required" });
+      }
+      
+      const updatedComment = await storage.updateJobComment(req.params.id, { content: content.trim() });
+      res.json(updatedComment);
+    } catch (error: any) {
+      res.status(400).json({ error: error.message });
+    }
+  });
+
   // Office routes
   app.post("/api/offices", async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });

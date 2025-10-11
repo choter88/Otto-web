@@ -63,6 +63,7 @@ export interface IStorage {
   // Job comments
   getJobComments(jobId: string): Promise<JobComment[]>;
   createJobComment(comment: InsertJobComment): Promise<JobComment>;
+  updateJobComment(id: string, updates: Partial<JobComment>): Promise<JobComment>;
   deleteJobComment(id: string): Promise<void>;
 
   // Join requests
@@ -376,6 +377,15 @@ export class DatabaseStorage implements IStorage {
       .values(comment)
       .returning();
     return newComment;
+  }
+
+  async updateJobComment(id: string, updates: Partial<JobComment>): Promise<JobComment> {
+    const [comment] = await db
+      .update(jobComments)
+      .set(updates)
+      .where(eq(jobComments.id, id))
+      .returning();
+    return comment;
   }
 
   async deleteJobComment(id: string): Promise<void> {
