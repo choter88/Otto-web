@@ -10,12 +10,10 @@ import NotificationRules from "@/components/notification-rules";
 import AnalyticsDashboard from "@/components/analytics-dashboard";
 import NotificationBell from "@/components/notification-bell";
 import SettingsModal from "@/components/settings-modal";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { useQuery } from "@tanstack/react-query";
-import { Search, ChevronDown, Briefcase, CheckCircle, AlertTriangle, Clock, Settings } from "lucide-react";
+import { Search, ChevronDown, Settings } from "lucide-react";
 import type { Job, ArchivedJob, Office } from "@shared/schema";
 
 export default function Dashboard() {
@@ -51,15 +49,6 @@ export default function Dashboard() {
     enabled: !!user?.officeId,
   });
 
-  // Calculate stats
-  const activeJobsCount = jobs.length;
-  const completedTodayCount = archivedJobs.filter((job: any) => {
-    const today = new Date().toDateString();
-    return job.archivedAt && new Date(job.archivedAt).toDateString() === today;
-  }).length;
-  const overdueCount = overdueJobs.length;
-  const avgCompletion = "4.2d"; // This would be calculated from historical data
-
   const renderTabContent = () => {
     switch (activeTab) {
       case "all":
@@ -88,7 +77,7 @@ export default function Dashboard() {
         <header className="bg-card border-b border-border px-6 py-4 flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold text-foreground" data-testid="text-dashboard-title">
-              {activeTab === "all" && "Dashboard"}
+              {activeTab === "all" && "All Jobs"}
               {activeTab === "past" && "Past Jobs"}
               {activeTab === "overdue" && "Overdue Jobs"}
               {activeTab === "analytics" && "Analytics"}
@@ -143,71 +132,6 @@ export default function Dashboard() {
 
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-6">
-          {activeTab === "all" && (
-            /* Stats Cards */
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
-              <Card data-testid="card-active-jobs">
-                <CardContent className="p-6">
-                  <div className="flex items-center justify-between mb-2">
-                    <p className="text-sm font-medium text-muted-foreground">Active Jobs</p>
-                    <Briefcase className="h-4 w-4 text-primary" />
-                  </div>
-                  <p className="text-3xl font-bold text-foreground" data-testid="text-active-count">
-                    {activeJobsCount}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    <span className="text-success">↗ 12%</span> from last week
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card data-testid="card-completed-today">
-                <CardContent className="p-6">
-                  <div className="flex items-center justify-between mb-2">
-                    <p className="text-sm font-medium text-muted-foreground">Completed Today</p>
-                    <CheckCircle className="h-4 w-4 text-success" />
-                  </div>
-                  <p className="text-3xl font-bold text-foreground" data-testid="text-completed-count">
-                    {completedTodayCount}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    <span className="text-success">↗ 5%</span> from yesterday
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card data-testid="card-overdue">
-                <CardContent className="p-6">
-                  <div className="flex items-center justify-between mb-2">
-                    <p className="text-sm font-medium text-muted-foreground">Overdue</p>
-                    <AlertTriangle className="h-4 w-4 text-warning" />
-                  </div>
-                  <p className="text-3xl font-bold text-foreground" data-testid="text-overdue-count">
-                    {overdueCount}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    <span className="text-destructive">↓ Needs attention</span>
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card data-testid="card-avg-completion">
-                <CardContent className="p-6">
-                  <div className="flex items-center justify-between mb-2">
-                    <p className="text-sm font-medium text-muted-foreground">Avg. Completion</p>
-                    <Clock className="h-4 w-4 text-info" />
-                  </div>
-                  <p className="text-3xl font-bold text-foreground" data-testid="text-avg-completion">
-                    {avgCompletion}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    <span className="text-success">↗ 8%</span> faster
-                  </p>
-                </CardContent>
-              </Card>
-            </div>
-          )}
-
           {/* Tab Content */}
           {renderTabContent()}
         </div>

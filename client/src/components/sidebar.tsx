@@ -5,7 +5,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { 
   Glasses, 
-  LayoutDashboard, 
   Briefcase, 
   Archive, 
   AlertTriangle, 
@@ -50,12 +49,6 @@ export default function Sidebar({ activeTab, onTabChange }: SidebarProps) {
   };
 
   const menuItems = [
-    {
-      id: "all",
-      label: "Dashboard",
-      icon: LayoutDashboard,
-      badge: null,
-    },
     {
       id: "all",
       label: "All Jobs",
