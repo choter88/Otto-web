@@ -380,3 +380,12 @@ export type JoinRequestWithRequester = {
     email: string;
   };
 };
+
+// Custom type for job comment with author details (returned by API)
+export type JobCommentWithAuthor = JobComment & {
+  author: {
+    id: string;
+    firstName: string;
+    lastName: string;
+  };
+};

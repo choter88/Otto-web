@@ -22,6 +22,7 @@ import {
   type ArchivedJob,
   type JobComment,
   type InsertJobComment,
+  type JobCommentWithAuthor,
   type CommentRead,
   type InsertCommentRead,
   type NotificationRule,
@@ -67,9 +68,9 @@ export interface IStorage {
   restoreArchivedJob(id: string, newStatus: string): Promise<Job>;
 
   // Job comments
-  getJobComments(jobId: string): Promise<JobComment[]>;
-  createJobComment(comment: InsertJobComment): Promise<JobComment>;
-  updateJobComment(id: string, updates: Partial<JobComment>): Promise<JobComment>;
+  getJobComments(jobId: string): Promise<JobCommentWithAuthor[]>;
+  createJobComment(comment: InsertJobComment): Promise<JobCommentWithAuthor>;
+  updateJobComment(id: string, updates: Partial<JobComment>): Promise<JobCommentWithAuthor>;
   deleteJobComment(id: string): Promise<void>;
 
   // Comment reads
@@ -381,29 +382,71 @@ export class DatabaseStorage implements IStorage {
     return restoredJob;
   }
 
-  async getJobComments(jobId: string): Promise<JobComment[]> {
-    return db
-      .select()
+  async getJobComments(jobId: string): Promise<JobCommentWithAuthor[]> {
+    const comments = await db
+      .select({
+        id: jobComments.id,
+        jobId: jobComments.jobId,
+        authorId: jobComments.authorId,
+        content: jobComments.content,
+        createdAt: jobComments.createdAt,
+        author: {
+          id: users.id,
+          firstName: users.firstName,
+          lastName: users.lastName,
+        }
+      })
       .from(jobComments)
+      .innerJoin(users, eq(jobComments.authorId, users.id))
       .where(eq(jobComments.jobId, jobId))
       .orderBy(asc(jobComments.createdAt));
+    
+    return comments;
   }
 
-  async createJobComment(comment: InsertJobComment): Promise<JobComment> {
+  async createJobComment(comment: InsertJobComment): Promise<JobCommentWithAuthor> {
     const [newComment] = await db
       .insert(jobComments)
       .values(comment)
       .returning();
-    return newComment;
+    
+    // Fetch the author information
+    const [author] = await db
+      .select({
+        id: users.id,
+        firstName: users.firstName,
+        lastName: users.lastName,
+      })
+      .from(users)
+      .where(eq(users.id, newComment.authorId));
+    
+    return {
+      ...newComment,
+      author
+    };
   }
 
-  async updateJobComment(id: string, updates: Partial<JobComment>): Promise<JobComment> {
+  async updateJobComment(id: string, updates: Partial<JobComment>): Promise<JobCommentWithAuthor> {
     const [comment] = await db
       .update(jobComments)
       .set(updates)
       .where(eq(jobComments.id, id))
       .returning();
-    return comment;
+    
+    // Fetch the author information
+    const [author] = await db
+      .select({
+        id: users.id,
+        firstName: users.firstName,
+        lastName: users.lastName,
+      })
+      .from(users)
+      .where(eq(users.id, comment.authorId));
+    
+    return {
+      ...comment,
+      author
+    };
   }
 
   async deleteJobComment(id: string): Promise<void> {
