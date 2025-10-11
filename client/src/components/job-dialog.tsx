@@ -6,14 +6,17 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, User, Briefcase, Save } from "lucide-react";
-import type { Job, Office } from "@shared/schema";
+import { Loader2, User, Briefcase, Save, Check, ChevronsUpDown } from "lucide-react";
+import { cn } from "@/lib/utils";
+import type { Job, Office, ArchivedJob } from "@shared/schema";
 
 const jobSchema = z.object({
   patientFirstInitial: z.string().min(1, "First initial is required").max(1, "Only one character allowed"),
@@ -31,6 +34,7 @@ const jobSchema = z.object({
   orderDestination: z.string().min(1, "Order destination is required"),
   createdAt: z.string().refine(date => new Date(date) <= new Date(), "Creation date cannot be in the future"),
   isRedoJob: z.boolean().default(false),
+  originalJobId: z.string().optional(),
   notes: z.string().optional(),
 });
 
@@ -52,7 +56,18 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
     enabled: !!user?.officeId,
   });
 
+  const { data: activeJobs = [] } = useQuery<Job[]>({
+    queryKey: ["/api/jobs"],
+    enabled: !!user?.officeId && open,
+  });
+
+  const { data: archivedJobs = [] } = useQuery<ArchivedJob[]>({
+    queryKey: ["/api/jobs/archived"],
+    enabled: !!user?.officeId && open,
+  });
+
   const [customColumnValues, setCustomColumnValues] = useState<Record<string, any>>(job?.customColumnValues || {});
+  const [originalJobOpen, setOriginalJobOpen] = useState(false);
 
   useEffect(() => {
     setCustomColumnValues(job?.customColumnValues || {});
@@ -69,9 +84,13 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
       orderDestination: job?.orderDestination || "",
       createdAt: job?.createdAt ? new Date(job.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
       isRedoJob: job?.isRedoJob || false,
+      originalJobId: job?.originalJobId || undefined,
       notes: job?.notes || "",
     },
   });
+
+  const isRedoJob = form.watch("isRedoJob");
+  const selectedOriginalJobId = form.watch("originalJobId");
 
   const createJobMutation = useMutation({
     mutationFn: async (data: JobFormData) => {
@@ -81,6 +100,7 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
         phone: data.phone ? data.phone.replace(/\D/g, '') : '', // Remove formatting
         patientFirstInitial: data.patientFirstInitial.toUpperCase(),
         customColumnValues,
+        originalJobId: data.originalJobId || null,
       };
 
       if (job) {
@@ -131,10 +151,25 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
     return `(${phoneNumber.slice(0, 3)}) ${phoneNumber.slice(3, 6)}-${phoneNumber.slice(6, 10)}`;
   };
 
+  const formatJobDisplay = (job: Job | ArchivedJob, isArchived: boolean = false) => {
+    const jobTypeLabel = customJobTypes.find((t: any) => t.id === job.jobType)?.label || 
+                         job.jobType.charAt(0).toUpperCase() + job.jobType.slice(1);
+    const prefix = isArchived ? "[ARCHIVED] " : "";
+    return `${prefix}${job.orderId} - ${job.patientFirstInitial}. ${job.patientLastName} - ${jobTypeLabel}`;
+  };
+
   const customJobTypes = (office?.settings as any)?.customJobTypes || [];
   const customStatuses = (office?.settings as any)?.customStatuses || [];
   const customOrderDestinations = (office?.settings as any)?.customOrderDestinations || [];
   const customColumns = ((office?.settings as any)?.customColumns || []).filter((col: any) => col.active);
+
+  // Combine active and archived jobs for selection, excluding the current job being edited
+  const allSelectableJobs = [
+    ...activeJobs.filter(j => j.id !== job?.id).map(j => ({ ...j, isArchived: false })),
+    ...archivedJobs.map(j => ({ ...j, isArchived: true }))
+  ];
+
+  const selectedJob = allSelectableJobs.find(j => j.id === selectedOriginalJobId);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -347,7 +382,7 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
           </div>
 
           {/* Redo Order Option */}
-          <div className="p-4 bg-muted rounded-lg">
+          <div className="p-4 bg-muted rounded-lg space-y-4">
             <div className="flex items-center space-x-2">
               <Controller
                 name="isRedoJob"
@@ -356,7 +391,12 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
                   <Checkbox
                     id="isRedoJob"
                     checked={field.value}
-                    onCheckedChange={field.onChange}
+                    onCheckedChange={(checked) => {
+                      field.onChange(checked);
+                      if (!checked) {
+                        form.setValue("originalJobId", undefined);
+                      }
+                    }}
                     data-testid="checkbox-redo"
                   />
                 )}
@@ -370,6 +410,71 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
                 </p>
               </div>
             </div>
+
+            {/* Original Job Selector - shown when isRedoJob is true */}
+            {isRedoJob && (
+              <div className="space-y-2">
+                <Label htmlFor="originalJob">Select Original Job *</Label>
+                <Controller
+                  name="originalJobId"
+                  control={form.control}
+                  render={({ field }) => (
+                    <Popover open={originalJobOpen} onOpenChange={setOriginalJobOpen}>
+                      <PopoverTrigger asChild>
+                        <Button
+                          variant="outline"
+                          role="combobox"
+                          aria-expanded={originalJobOpen}
+                          className="w-full justify-between"
+                          data-testid="button-select-original-job"
+                        >
+                          {selectedJob
+                            ? formatJobDisplay(selectedJob, selectedJob.isArchived)
+                            : "Select original job..."}
+                          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+                        <Command>
+                          <CommandInput placeholder="Search jobs..." />
+                          <CommandList>
+                            <CommandEmpty>No jobs found.</CommandEmpty>
+                            <CommandGroup>
+                              {allSelectableJobs.map((selectableJob) => (
+                                <CommandItem
+                                  key={selectableJob.id}
+                                  value={formatJobDisplay(selectableJob, selectableJob.isArchived)}
+                                  onSelect={() => {
+                                    field.onChange(selectableJob.id);
+                                    setOriginalJobOpen(false);
+                                  }}
+                                  data-testid={`item-job-${selectableJob.id}`}
+                                >
+                                  <Check
+                                    className={cn(
+                                      "mr-2 h-4 w-4",
+                                      selectedOriginalJobId === selectableJob.id
+                                        ? "opacity-100"
+                                        : "opacity-0"
+                                    )}
+                                  />
+                                  {formatJobDisplay(selectableJob, selectableJob.isArchived)}
+                                </CommandItem>
+                              ))}
+                            </CommandGroup>
+                          </CommandList>
+                        </Command>
+                      </PopoverContent>
+                    </Popover>
+                  )}
+                />
+                {isRedoJob && !selectedOriginalJobId && (
+                  <p className="text-sm text-muted-foreground">
+                    Please select the original job this is a redo of
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Custom Columns */}

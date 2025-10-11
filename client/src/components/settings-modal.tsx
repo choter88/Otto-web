@@ -27,10 +27,109 @@ import {
 import NotificationRules from "./notification-rules";
 import { DEFAULT_STATUS_COLORS, DEFAULT_JOB_TYPE_COLORS, hexToHSL } from "@/lib/default-colors";
 import type { Office } from "@shared/schema";
+import {
+  DndContext,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  DragEndEvent,
+  DragOverlay,
+  DragStartEvent,
+} from '@dnd-kit/core';
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 
 interface SettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+}
+
+interface SortableItemProps {
+  id: string;
+  item: any;
+  type: 'statuses' | 'jobTypes' | 'destinations';
+  isDraggable: boolean;
+  updateCustomItem: (type: 'statuses' | 'jobTypes' | 'destinations', id: string, updates: any) => void;
+  deleteCustomItem: (type: 'statuses' | 'jobTypes' | 'destinations', id: string) => void;
+}
+
+function SortableItem({ id, item, type, isDraggable, updateCustomItem, deleteCustomItem }: SortableItemProps) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ 
+    id: id,
+    disabled: !isDraggable,
+  });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`flex items-center gap-3 p-4 bg-card border border-border rounded-lg hover:shadow-soft transition-shadow ${
+        isDragging ? 'shadow-lg z-50' : ''
+      }`}
+      data-testid={`custom-item-${item.id}`}
+    >
+      {isDraggable ? (
+        <div {...attributes} {...listeners} className="cursor-move">
+          <GripVertical className="h-4 w-4 text-muted-foreground" />
+        </div>
+      ) : (
+        <div className="cursor-not-allowed opacity-50">
+          <GripVertical className="h-4 w-4 text-muted-foreground" />
+        </div>
+      )}
+      
+      <div className="flex-1">
+        <Input
+          value={item.label}
+          onChange={(e) => updateCustomItem(type, item.id, { label: e.target.value })}
+          className="font-medium"
+          data-testid={`input-label-${item.id}`}
+        />
+      </div>
+
+      <div className="flex items-center gap-2">
+        <span className="text-sm text-muted-foreground">Color:</span>
+        <Input
+          type="color"
+          value={item.color}
+          onChange={(e) => updateCustomItem(type, item.id, { color: e.target.value })}
+          className="w-10 h-10 rounded cursor-pointer border border-border"
+          data-testid={`input-color-${item.id}`}
+        />
+      </div>
+
+      <Button
+        variant="ghost"
+        size="icon"
+        onClick={() => deleteCustomItem(type, item.id)}
+        disabled={item.id === 'job_created' || item.id === 'completed'}
+        data-testid={`button-delete-${item.id}`}
+      >
+        <Trash2 className="h-4 w-4" />
+      </Button>
+    </div>
+  );
 }
 
 export default function SettingsModal({ open, onOpenChange }: SettingsModalProps) {
@@ -72,6 +171,15 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
   const [customOrderDestinations, setCustomOrderDestinations] = useState<any[]>([]);
   const [customColumns, setCustomColumns] = useState<any[]>([]);
   const [smsSettings, setSmsSettings] = useState<any>({});
+  const [activeId, setActiveId] = useState<string | null>(null);
+
+  // Drag and drop sensors
+  const sensors = useSensors(
+    useSensor(PointerSensor),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  );
 
   // Initialize state when office data loads
   useEffect(() => {
@@ -197,77 +305,112 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
     setCustomColumns(customColumns.filter(col => col.id !== id));
   };
 
+  // Drag and drop handlers
+  const handleDragStart = (event: DragStartEvent) => {
+    setActiveId(event.active.id as string);
+  };
+
+  const handleDragEnd = (event: DragEndEvent, type: 'statuses' | 'jobTypes' | 'destinations') => {
+    const { active, over } = event;
+    
+    setActiveId(null);
+
+    if (!over || active.id === over.id) {
+      return;
+    }
+
+    if (type === 'statuses') {
+      const oldIndex = customStatuses.findIndex(item => item.id === active.id);
+      const newIndex = customStatuses.findIndex(item => item.id === over.id);
+
+      // Prevent moving job_created or completed
+      if (customStatuses[oldIndex].id === 'job_created' || customStatuses[oldIndex].id === 'completed') {
+        return;
+      }
+
+      // Prevent dropping on position 0 (job_created) or last position (completed)
+      if (newIndex === 0 || newIndex === customStatuses.length - 1) {
+        return;
+      }
+
+      const reorderedStatuses = arrayMove(customStatuses, oldIndex, newIndex);
+      setCustomStatuses(reorderedStatuses);
+    } else if (type === 'jobTypes') {
+      const oldIndex = customJobTypes.findIndex(item => item.id === active.id);
+      const newIndex = customJobTypes.findIndex(item => item.id === over.id);
+      const reorderedTypes = arrayMove(customJobTypes, oldIndex, newIndex);
+      setCustomJobTypes(reorderedTypes);
+    } else if (type === 'destinations') {
+      const oldIndex = customOrderDestinations.findIndex(item => item.id === active.id);
+      const newIndex = customOrderDestinations.findIndex(item => item.id === over.id);
+      const reorderedDestinations = arrayMove(customOrderDestinations, oldIndex, newIndex);
+      setCustomOrderDestinations(reorderedDestinations);
+    }
+  };
+
   const renderCustomItemList = (
     items: any[], 
     type: 'statuses' | 'jobTypes' | 'destinations',
     title: string,
     description: string
-  ) => (
-    <div className="space-y-4">
-      <div className="mb-6">
-        <h3 className="text-lg font-semibold mb-2">{title}</h3>
-        <p className="text-sm text-muted-foreground mb-4">{description}</p>
-        <Button
-          onClick={() => addCustomItem(type)}
-          data-testid={`button-add-${type}`}
-        >
-          <Plus className="mr-2 h-4 w-4" />
-          Add {type === 'statuses' ? 'Status' : type === 'jobTypes' ? 'Type' : 'Destination'}
-        </Button>
-      </div>
+  ) => {
+    const itemIds = items.map(item => item.id);
 
-      <div className="space-y-3">
-        {items.map((item) => (
-          <div
-            key={item.id}
-            className="flex items-center gap-3 p-4 bg-card border border-border rounded-lg hover:shadow-soft transition-shadow"
-            data-testid={`custom-item-${item.id}`}
+    return (
+      <div className="space-y-4">
+        <div className="mb-6">
+          <h3 className="text-lg font-semibold mb-2">{title}</h3>
+          <p className="text-sm text-muted-foreground mb-4">{description}</p>
+          <Button
+            onClick={() => addCustomItem(type)}
+            data-testid={`button-add-${type}`}
           >
-            <GripVertical className="h-4 w-4 text-muted-foreground cursor-move" />
-            
-            <div className="flex-1">
-              <Input
-                value={item.label}
-                onChange={(e) => updateCustomItem(type, item.id, { label: e.target.value })}
-                className="font-medium"
-                data-testid={`input-label-${item.id}`}
-              />
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-muted-foreground">Color:</span>
-              <Input
-                type="color"
-                value={item.color}
-                onChange={(e) => updateCustomItem(type, item.id, { color: e.target.value })}
-                className="w-10 h-10 rounded cursor-pointer border border-border"
-                data-testid={`input-color-${item.id}`}
-              />
-            </div>
-
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => deleteCustomItem(type, item.id)}
-              disabled={item.id === 'job_created' || item.id === 'completed'}
-              data-testid={`button-delete-${item.id}`}
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          </div>
-        ))}
-      </div>
-
-      {type === 'statuses' && (
-        <div className="p-4 bg-muted rounded-lg">
-          <p className="text-sm text-muted-foreground">
-            <span className="inline-block w-2 h-2 bg-info rounded-full mr-2"></span>
-            "Job Created" and "Completed" statuses cannot be deleted as they are required for workflow.
-          </p>
+            <Plus className="mr-2 h-4 w-4" />
+            Add {type === 'statuses' ? 'Status' : type === 'jobTypes' ? 'Type' : 'Destination'}
+          </Button>
         </div>
-      )}
-    </div>
-  );
+
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragStart={handleDragStart}
+          onDragEnd={(event) => handleDragEnd(event, type)}
+        >
+          <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
+            <div className="space-y-3">
+              {items.map((item) => {
+                // For statuses, only middle items are draggable
+                const isDraggable = type === 'statuses' 
+                  ? item.id !== 'job_created' && item.id !== 'completed'
+                  : true;
+
+                return (
+                  <SortableItem
+                    key={item.id}
+                    id={item.id}
+                    item={item}
+                    type={type}
+                    isDraggable={isDraggable}
+                    updateCustomItem={updateCustomItem}
+                    deleteCustomItem={deleteCustomItem}
+                  />
+                );
+              })}
+            </div>
+          </SortableContext>
+        </DndContext>
+
+        {type === 'statuses' && (
+          <div className="p-4 bg-muted rounded-lg">
+            <p className="text-sm text-muted-foreground">
+              <span className="inline-block w-2 h-2 bg-info rounded-full mr-2"></span>
+              "Job Created" and "Completed" statuses cannot be moved or deleted as they are required for workflow.
+            </p>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   if (!open || isLoading) return null;
 
