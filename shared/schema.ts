@@ -283,6 +283,11 @@ export const insertJobCommentSchema = createInsertSchema(jobComments).omit({
   createdAt: true,
 });
 
+export const insertCommentReadSchema = createInsertSchema(commentReads).omit({
+  id: true,
+  lastReadAt: true,
+});
+
 export const insertNotificationRuleSchema = createInsertSchema(notificationRules).omit({
   id: true,
   createdAt: true,
@@ -323,6 +328,8 @@ export type InsertJob = z.infer<typeof insertJobSchema>;
 export type ArchivedJob = typeof archivedJobs.$inferSelect;
 export type JobComment = typeof jobComments.$inferSelect;
 export type InsertJobComment = z.infer<typeof insertJobCommentSchema>;
+export type CommentRead = typeof commentReads.$inferSelect;
+export type InsertCommentRead = z.infer<typeof insertCommentReadSchema>;
 export type NotificationRule = typeof notificationRules.$inferSelect;
 export type InsertNotificationRule = z.infer<typeof insertNotificationRuleSchema>;
 export type Notification = typeof notifications.$inferSelect;

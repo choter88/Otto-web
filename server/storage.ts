@@ -5,6 +5,7 @@ import {
   archivedJobs,
   joinRequests,
   jobComments,
+  commentReads,
   notificationRules,
   notifications,
   smsOptIns,
@@ -20,6 +21,8 @@ import {
   type ArchivedJob,
   type JobComment,
   type InsertJobComment,
+  type CommentRead,
+  type InsertCommentRead,
   type NotificationRule,
   type InsertNotificationRule,
   type SmsOptIn,
@@ -65,6 +68,10 @@ export interface IStorage {
   createJobComment(comment: InsertJobComment): Promise<JobComment>;
   updateJobComment(id: string, updates: Partial<JobComment>): Promise<JobComment>;
   deleteJobComment(id: string): Promise<void>;
+
+  // Comment reads
+  getUnreadCommentJobIds(userId: string, officeId: string): Promise<string[]>;
+  updateCommentRead(userId: string, jobId: string): Promise<CommentRead>;
 
   // Join requests
   getJoinRequestsByOffice(officeId: string): Promise<any[]>;
@@ -390,6 +397,64 @@ export class DatabaseStorage implements IStorage {
 
   async deleteJobComment(id: string): Promise<void> {
     await db.delete(jobComments).where(eq(jobComments.id, id));
+  }
+
+  async getUnreadCommentJobIds(userId: string, officeId: string): Promise<string[]> {
+    const results = await db
+      .selectDistinct({ jobId: jobs.id })
+      .from(jobs)
+      .innerJoin(jobComments, eq(jobs.id, jobComments.jobId))
+      .leftJoin(
+        commentReads,
+        and(
+          eq(jobs.id, commentReads.jobId),
+          eq(commentReads.userId, userId)
+        )
+      )
+      .where(
+        and(
+          eq(jobs.officeId, officeId),
+          sql`${jobComments.authorId} != ${userId}`,
+          sql`(${commentReads.lastReadAt} IS NULL OR ${jobComments.createdAt} > ${commentReads.lastReadAt})`
+        )
+      );
+
+    return results.map(r => r.jobId);
+  }
+
+  async updateCommentRead(userId: string, jobId: string): Promise<CommentRead> {
+    // Check if a record exists
+    const [existing] = await db
+      .select()
+      .from(commentReads)
+      .where(and(
+        eq(commentReads.userId, userId),
+        eq(commentReads.jobId, jobId)
+      ));
+
+    if (existing) {
+      // Update existing record
+      const [updated] = await db
+        .update(commentReads)
+        .set({ lastReadAt: new Date() })
+        .where(and(
+          eq(commentReads.userId, userId),
+          eq(commentReads.jobId, jobId)
+        ))
+        .returning();
+      return updated;
+    } else {
+      // Create new record
+      const [created] = await db
+        .insert(commentReads)
+        .values({
+          userId,
+          jobId,
+          lastReadAt: new Date()
+        })
+        .returning();
+      return created;
+    }
   }
 
   async getJoinRequestsByOffice(officeId: string): Promise<any[]> {

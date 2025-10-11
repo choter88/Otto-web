@@ -207,6 +207,35 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
     }
   });
 
+  // Comment reads routes
+  app.get("/api/jobs/unread-comments", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user.officeId) return res.status(400).json({ error: "No office associated" });
+
+    try {
+      const unreadJobIds = await storage.getUnreadCommentJobIds(req.user.id, req.user.officeId);
+      res.json(unreadJobIds);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.put("/api/jobs/:jobId/comment-reads", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+
+    try {
+      const job = await storage.getJob(req.params.jobId);
+      if (!job || job.officeId !== req.user.officeId) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+
+      const commentRead = await storage.updateCommentRead(req.user.id, req.params.jobId);
+      res.json(commentRead);
+    } catch (error: any) {
+      res.status(400).json({ error: error.message });
+    }
+  });
+
   // Office routes
   app.post("/api/offices", async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });

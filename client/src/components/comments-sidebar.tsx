@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/use-auth";
@@ -42,6 +42,7 @@ export default function CommentsSidebar({ open, onOpenChange, job }: CommentsSid
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/jobs", job.id, "comments"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/unread-comments"] });
       setNewComment("");
       toast({
         title: "Success",
@@ -102,6 +103,22 @@ export default function CommentsSidebar({ open, onOpenChange, job }: CommentsSid
       });
     },
   });
+
+  const markAsReadMutation = useMutation({
+    mutationFn: async (jobId: string) => {
+      const res = await apiRequest("PUT", `/api/jobs/${jobId}/comment-reads`, {});
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/unread-comments"] });
+    },
+  });
+
+  useEffect(() => {
+    if (open && job?.id) {
+      markAsReadMutation.mutate(job.id);
+    }
+  }, [open, job?.id]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

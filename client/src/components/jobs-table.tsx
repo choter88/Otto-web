@@ -46,6 +46,11 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
     enabled: !!user?.officeId,
   });
 
+  const { data: unreadCommentJobIds = [] } = useQuery<string[]>({
+    queryKey: ["/api/jobs/unread-comments"],
+    enabled: !!user?.id,
+  });
+
   const updateJobMutation = useMutation({
     mutationFn: async ({ id, updates }: { id: string; updates: Partial<Job> }) => {
       const res = await apiRequest("PUT", `/api/jobs/${id}`, updates);
@@ -525,11 +530,17 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-8 w-8"
+                        className="h-8 w-8 relative"
                         onClick={() => handleOpenComments(job)}
                         data-testid={`button-comments-${job.id}`}
                       >
                         <MessageSquare className="h-4 w-4" />
+                        {unreadCommentJobIds.includes(job.id) && (
+                          <span 
+                            className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-red-500 rounded-full"
+                            data-testid={`indicator-unread-comments-${job.id}`}
+                          />
+                        )}
                       </Button>
                       <Button
                         variant="ghost"
