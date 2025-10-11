@@ -507,12 +507,23 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
                     <TableCell 
                       key={column.id}
                       data-testid={`table-cell-custom-${column.id}-${job.id}`}
+                      onClick={column.type === 'checkbox' ? (e) => e.stopPropagation() : undefined}
                     >
                       {column.type === 'checkbox' ? (
                         <Checkbox
                           checked={!!(job.customColumnValues as Record<string, any>)?.[column.id]}
-                          disabled
-                          className="pointer-events-none"
+                          onCheckedChange={(checked) => {
+                            const currentValues = (job.customColumnValues as Record<string, any>) || {};
+                            const newCustomColumnValues = {
+                              ...currentValues,
+                              [column.id]: checked
+                            };
+                            updateJobMutation.mutate({
+                              id: job.id,
+                              updates: { customColumnValues: newCustomColumnValues as any }
+                            });
+                          }}
+                          data-testid={`checkbox-custom-${column.id}-${job.id}`}
                         />
                       ) : (
                         <span className="text-sm">
