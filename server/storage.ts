@@ -4,6 +4,7 @@ import {
   jobs,
   archivedJobs,
   joinRequests,
+  invitations,
   jobComments,
   commentReads,
   notificationRules,
@@ -25,6 +26,8 @@ import {
   type InsertCommentRead,
   type NotificationRule,
   type InsertNotificationRule,
+  type Invitation,
+  type InsertInvitation,
   type SmsOptIn,
   type InsertSmsOptIn,
   type AdminAuditLog,
@@ -78,6 +81,14 @@ export interface IStorage {
   createJoinRequest(requesterId: string, officeId: string, message?: string): Promise<any>;
   approveJoinRequest(requestId: string, role: string): Promise<void>;
   rejectJoinRequest(requestId: string): Promise<void>;
+
+  // Invitations
+  getInvitationsByOffice(officeId: string): Promise<Invitation[]>;
+  getInvitationById(id: string): Promise<Invitation | undefined>;
+  getInvitationByToken(token: string): Promise<Invitation | undefined>;
+  createInvitation(invitation: InsertInvitation & { token: string; expiresAt: Date }): Promise<Invitation>;
+  acceptInvitation(token: string, userId: string): Promise<void>;
+  cancelInvitation(invitationId: string): Promise<void>;
 
   // Notification rules
   getNotificationRulesByOffice(officeId: string): Promise<NotificationRule[]>;
@@ -521,6 +532,69 @@ export class DatabaseStorage implements IStorage {
 
   async rejectJoinRequest(requestId: string): Promise<void> {
     await db.delete(joinRequests).where(eq(joinRequests.id, requestId));
+  }
+
+  async getInvitationsByOffice(officeId: string): Promise<Invitation[]> {
+    return db
+      .select()
+      .from(invitations)
+      .where(and(
+        eq(invitations.officeId, officeId),
+        eq(invitations.status, 'pending')
+      ))
+      .orderBy(desc(invitations.createdAt));
+  }
+
+  async getInvitationById(id: string): Promise<Invitation | undefined> {
+    const [invitation] = await db
+      .select()
+      .from(invitations)
+      .where(eq(invitations.id, id));
+    return invitation || undefined;
+  }
+
+  async getInvitationByToken(token: string): Promise<Invitation | undefined> {
+    const [invitation] = await db
+      .select()
+      .from(invitations)
+      .where(eq(invitations.token, token));
+    return invitation || undefined;
+  }
+
+  async createInvitation(invitation: InsertInvitation & { token: string; expiresAt: Date }): Promise<Invitation> {
+    const [newInvitation] = await db
+      .insert(invitations)
+      .values(invitation)
+      .returning();
+    return newInvitation;
+  }
+
+  async acceptInvitation(token: string, userId: string): Promise<void> {
+    const invitation = await this.getInvitationByToken(token);
+    if (!invitation) throw new Error('Invitation not found');
+    if (invitation.status !== 'pending') throw new Error('Invitation is no longer valid');
+    if (new Date() > new Date(invitation.expiresAt)) throw new Error('Invitation has expired');
+
+    await db
+      .update(users)
+      .set({
+        officeId: invitation.officeId,
+        role: invitation.role,
+        updatedAt: new Date()
+      })
+      .where(eq(users.id, userId));
+
+    await db
+      .update(invitations)
+      .set({ status: 'accepted' })
+      .where(eq(invitations.id, invitation.id));
+  }
+
+  async cancelInvitation(invitationId: string): Promise<void> {
+    await db
+      .update(invitations)
+      .set({ status: 'cancelled' })
+      .where(eq(invitations.id, invitationId));
   }
 
   async getNotificationRulesByOffice(officeId: string): Promise<NotificationRule[]> {

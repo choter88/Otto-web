@@ -91,6 +91,20 @@ export const joinRequests = pgTable("join_requests", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+// Invitations table
+export const invitations = pgTable("invitations", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  email: varchar("email", { length: 255 }).notNull(),
+  role: userRoleEnum("role").notNull(),
+  officeId: uuid("office_id").references(() => offices.id).notNull(),
+  invitedBy: uuid("invited_by").references(() => users.id).notNull(),
+  token: varchar("token", { length: 255 }).notNull().unique(),
+  message: text("message"),
+  status: varchar("status", { length: 20 }).default("pending").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 // Job comments table
 export const jobComments = pgTable("job_comments", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -293,6 +307,13 @@ export const insertNotificationRuleSchema = createInsertSchema(notificationRules
   createdAt: true,
 });
 
+export const insertInvitationSchema = createInsertSchema(invitations).omit({
+  id: true,
+  createdAt: true,
+  expiresAt: true,
+  token: true,
+});
+
 export const insertSmsOptInSchema = createInsertSchema(smsOptIns).omit({
   id: true,
   consentedAt: true,
@@ -332,6 +353,8 @@ export type CommentRead = typeof commentReads.$inferSelect;
 export type InsertCommentRead = z.infer<typeof insertCommentReadSchema>;
 export type NotificationRule = typeof notificationRules.$inferSelect;
 export type InsertNotificationRule = z.infer<typeof insertNotificationRuleSchema>;
+export type Invitation = typeof invitations.$inferSelect;
+export type InsertInvitation = z.infer<typeof insertInvitationSchema>;
 export type Notification = typeof notifications.$inferSelect;
 export type InsertNotification = z.infer<typeof insertNotificationSchema>;
 export type SmsOptIn = typeof smsOptIns.$inferSelect;
@@ -342,3 +365,18 @@ export type JobAnalytics = typeof jobAnalytics.$inferSelect;
 export type InsertJobAnalytics = z.infer<typeof insertJobAnalyticsSchema>;
 export type PlatformAnalytics = typeof platformAnalytics.$inferSelect;
 export type InsertPlatformAnalytics = z.infer<typeof insertPlatformAnalyticsSchema>;
+export type JoinRequest = typeof joinRequests.$inferSelect;
+
+// Custom type for join request with requester details (returned by API)
+export type JoinRequestWithRequester = {
+  id: string;
+  message: string | null;
+  status: string;
+  createdAt: Date;
+  requester: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+  };
+};

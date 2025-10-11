@@ -4,12 +4,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Users, Clock, X, Trash2, Check } from "lucide-react";
+import { Users, Clock, X, Trash2, Check, UserPlus, Copy } from "lucide-react";
 import { format } from "date-fns";
+import type { User, JoinRequestWithRequester } from "@shared/schema";
 
 export default function TeamPage() {
   const { user } = useAuth();
@@ -17,12 +22,12 @@ export default function TeamPage() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState("members");
 
-  const { data: members = [] } = useQuery({
+  const { data: members = [] } = useQuery<User[]>({
     queryKey: ["/api/offices", user?.officeId, "members"],
     enabled: !!user?.officeId,
   });
 
-  const { data: joinRequests = [] } = useQuery({
+  const { data: joinRequests = [] } = useQuery<JoinRequestWithRequester[]>({
     queryKey: ["/api/offices", user?.officeId, "join-requests"],
     enabled: !!user?.officeId,
   });
@@ -114,6 +119,51 @@ export default function TeamPage() {
     },
   });
 
+  const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
+  const [inviteForm, setInviteForm] = useState({
+    email: "",
+    role: "staff",
+    message: "",
+  });
+
+  const createInvitationMutation = useMutation({
+    mutationFn: async (data: { email: string; role: string; message?: string }) => {
+      const res = await apiRequest("POST", "/api/invitations", data);
+      return res.json();
+    },
+    onSuccess: (data) => {
+      setInviteDialogOpen(false);
+      setInviteForm({ email: "", role: "staff", message: "" });
+      
+      const inviteUrl = `${window.location.origin}/accept-invite/${data.token}`;
+      navigator.clipboard.writeText(inviteUrl);
+      
+      toast({
+        title: "Invitation created!",
+        description: "Invitation link copied to clipboard. Share it with the invitee.",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleSendInvite = () => {
+    if (!inviteForm.email) {
+      toast({
+        title: "Error",
+        description: "Please enter an email address",
+        variant: "destructive",
+      });
+      return;
+    }
+    createInvitationMutation.mutate(inviteForm);
+  };
+
   const handleRoleChange = (userId: string, newRole: string) => {
     updateUserRoleMutation.mutate({ userId, role: newRole });
   };
@@ -151,26 +201,38 @@ export default function TeamPage() {
   return (
     <div className="space-y-6">
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList>
-          <TabsTrigger value="members" data-testid="tab-members">
-            <Users className="mr-2 h-4 w-4" />
-            Team Members
-            {members.length > 0 && (
-              <Badge variant="secondary" className="ml-2">
-                {members.length}
-              </Badge>
-            )}
-          </TabsTrigger>
-          <TabsTrigger value="requests" data-testid="tab-requests">
-            <Clock className="mr-2 h-4 w-4" />
-            Join Requests
-            {joinRequests.length > 0 && (
-              <Badge variant="destructive" className="ml-2">
-                {joinRequests.length}
-              </Badge>
-            )}
-          </TabsTrigger>
-        </TabsList>
+        <div className="flex items-center justify-between">
+          <TabsList>
+            <TabsTrigger value="members" data-testid="tab-members">
+              <Users className="mr-2 h-4 w-4" />
+              Team Members
+              {members.length > 0 && (
+                <Badge variant="secondary" className="ml-2">
+                  {members.length}
+                </Badge>
+              )}
+            </TabsTrigger>
+            <TabsTrigger value="requests" data-testid="tab-requests">
+              <Clock className="mr-2 h-4 w-4" />
+              Join Requests
+              {joinRequests.length > 0 && (
+                <Badge variant="destructive" className="ml-2">
+                  {joinRequests.length}
+                </Badge>
+              )}
+            </TabsTrigger>
+          </TabsList>
+
+          {user?.role === 'owner' && (
+            <Button 
+              onClick={() => setInviteDialogOpen(true)}
+              data-testid="button-invite"
+            >
+              <UserPlus className="mr-2 h-4 w-4" />
+              Invite
+            </Button>
+          )}
+        </div>
 
         <TabsContent value="members" className="mt-6 space-y-4">
           {members.length === 0 ? (
@@ -311,6 +373,77 @@ export default function TeamPage() {
           )}
         </TabsContent>
       </Tabs>
+
+      <Dialog open={inviteDialogOpen} onOpenChange={setInviteDialogOpen}>
+        <DialogContent data-testid="dialog-invite">
+          <DialogHeader>
+            <DialogTitle>Invite Team Member</DialogTitle>
+            <DialogDescription>
+              Send an invitation to join your office. The invitee will receive a link to accept the invitation.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="email">Email Address</Label>
+              <Input
+                id="email"
+                type="email"
+                placeholder="colleague@example.com"
+                value={inviteForm.email}
+                onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
+                data-testid="input-invite-email"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="role">Role</Label>
+              <Select
+                value={inviteForm.role}
+                onValueChange={(value) => setInviteForm({ ...inviteForm, role: value })}
+              >
+                <SelectTrigger id="role" data-testid="select-invite-role">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="manager">Manager</SelectItem>
+                  <SelectItem value="staff">Staff</SelectItem>
+                  <SelectItem value="view_only">View Only</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="message">Personal Message (Optional)</Label>
+              <Textarea
+                id="message"
+                placeholder="Add a personal message to the invitation..."
+                value={inviteForm.message}
+                onChange={(e) => setInviteForm({ ...inviteForm, message: e.target.value })}
+                rows={3}
+                data-testid="textarea-invite-message"
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setInviteDialogOpen(false)}
+              data-testid="button-cancel-invite"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSendInvite}
+              disabled={createInvitationMutation.isPending}
+              data-testid="button-send-invite"
+            >
+              {createInvitationMutation.isPending ? "Sending..." : "Send Invitation"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

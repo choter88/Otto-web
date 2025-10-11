@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { setupAuth } from "./auth";
 import { storage } from "./storage";
-import { insertJobSchema, insertJobCommentSchema, insertNotificationRuleSchema, insertSmsOptInSchema, insertAdminAuditLogSchema } from "@shared/schema";
+import { insertJobSchema, insertJobCommentSchema, insertNotificationRuleSchema, insertInvitationSchema, insertSmsOptInSchema, insertAdminAuditLogSchema } from "@shared/schema";
 import { sendSMS } from "./twilioClient";
 import { requireAdmin } from "./middleware";
 import { notifyJobStatusChange, notifyNewComment, notifyOverdueJob } from "./notification-service";
@@ -340,6 +340,83 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
     try {
       await storage.rejectJoinRequest(req.params.id);
       res.status(204).send();
+    } catch (error: any) {
+      res.status(400).json({ error: error.message });
+    }
+  });
+
+  // Invitation routes
+  app.post("/api/invitations", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user.officeId) return res.status(400).json({ error: "No office associated" });
+    if (req.user.role !== 'owner') return res.status(403).json({ error: "Only owners can invite users" });
+    
+    try {
+      const invitationData = insertInvitationSchema.parse({
+        ...req.body,
+        officeId: req.user.officeId,
+        invitedBy: req.user.id,
+      });
+      
+      // Generate a unique token
+      const { nanoid } = await import('nanoid');
+      const token = nanoid(32);
+      
+      // Set expiration to 7 days from now
+      const expiresAt = new Date();
+      expiresAt.setDate(expiresAt.getDate() + 7);
+      
+      const invitation = await storage.createInvitation({
+        ...invitationData,
+        token,
+        expiresAt,
+      });
+      
+      res.status(201).json(invitation);
+    } catch (error: any) {
+      res.status(400).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/invitations", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user.officeId) return res.status(400).json({ error: "No office associated" });
+    
+    try {
+      const invitations = await storage.getInvitationsByOffice(req.user.officeId);
+      res.json(invitations);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.delete("/api/invitations/:id", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+    
+    try {
+      // Verify user is owner and invitation belongs to their office
+      const invitation = await storage.getInvitationById(req.params.id);
+      if (!invitation) {
+        return res.status(404).json({ error: "Invitation not found" });
+      }
+      
+      if (invitation.officeId !== req.user.officeId || req.user.role !== 'owner') {
+        return res.status(403).json({ error: "Access denied" });
+      }
+      
+      await storage.cancelInvitation(req.params.id);
+      res.status(204).send();
+    } catch (error: any) {
+      res.status(400).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/invitations/accept/:token", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+    
+    try {
+      await storage.acceptInvitation(req.params.token, req.user.id);
+      res.status(200).json({ success: true });
     } catch (error: any) {
       res.status(400).json({ error: error.message });
     }
