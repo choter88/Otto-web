@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
-import { Filter, SortAsc, Plus, Edit, Trash2, MessageSquare, Phone } from "lucide-react";
+import { Filter, SortAsc, Plus, Edit, Trash2, MessageSquare } from "lucide-react";
 import JobDialog from "./job-dialog";
 import CommentsSidebar from "./comments-sidebar";
 import type { Job } from "@shared/schema";
@@ -182,6 +182,13 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
         } else {
           return aValue < bValue ? 1 : -1;
         }
+      }
+      
+      // Check if sorting by statusChangedAt (Last Updated)
+      if (sortBy === 'statusChangedAt') {
+        const aDate = new Date(a.statusChangedAt || a.createdAt).getTime();
+        const bDate = new Date(b.statusChangedAt || b.createdAt).getTime();
+        return sortOrder === 'asc' ? aDate - bDate : bDate - aDate;
       }
       
       const aValue = a[sortBy as keyof Job] as any;
@@ -416,16 +423,12 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
                     data-testid="checkbox-select-all"
                   />
                 </TableHead>
-                <TableHead className="cursor-pointer hover:text-primary" onClick={() => setSortBy("orderId")}>
-                  Order ID
-                </TableHead>
                 <TableHead className="cursor-pointer hover:text-primary" onClick={() => setSortBy("patientLastName")}>
                   Patient
                 </TableHead>
                 <TableHead>Job Type</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Destination</TableHead>
-                <TableHead>Phone</TableHead>
                 {customColumns.map((column: any) => (
                   <TableHead 
                     key={column.id}
@@ -438,6 +441,9 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
                 ))}
                 <TableHead className="cursor-pointer hover:text-primary" onClick={() => setSortBy("createdAt")}>
                   Created
+                </TableHead>
+                <TableHead className="cursor-pointer hover:text-primary" onClick={() => setSortBy("statusChangedAt")}>
+                  Last Updated
                 </TableHead>
                 <TableHead>Actions</TableHead>
               </TableRow>
@@ -461,11 +467,6 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
                         }
                       }}
                     />
-                  </TableCell>
-                  <TableCell>
-                    <span className="font-mono text-sm font-medium text-primary">
-                      {job.orderId}
-                    </span>
                   </TableCell>
                   <TableCell>
                     <span className="font-medium">
@@ -525,16 +526,6 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
                   <TableCell className="text-sm text-muted-foreground">
                     {job.orderDestination}
                   </TableCell>
-                  <TableCell>
-                    <a
-                      href={`tel:${job.phone}`}
-                      className="text-sm text-primary hover:underline flex items-center gap-1"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <Phone className="h-3 w-3" />
-                      {job.phone.replace(/(\d{3})(\d{3})(\d{4})/, '($1) $2-$3')}
-                    </a>
-                  </TableCell>
                   {customColumns.map((column: any) => (
                     <TableCell 
                       key={column.id}
@@ -567,6 +558,10 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
                   <TableCell className="text-sm text-muted-foreground">
                     <div>{format(new Date(job.createdAt), 'MMM d, yyyy')}</div>
                     <div className="text-xs">{format(new Date(job.createdAt), 'h:mm a')}</div>
+                  </TableCell>
+                  <TableCell className="text-sm text-muted-foreground">
+                    <div>{format(new Date(job.statusChangedAt || job.createdAt), 'MMM d, yyyy')}</div>
+                    <div className="text-xs">{format(new Date(job.statusChangedAt || job.createdAt), 'h:mm a')}</div>
                   </TableCell>
                   <TableCell onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center gap-1">
