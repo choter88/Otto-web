@@ -11,6 +11,7 @@ import Admin from "@/pages/admin";
 import AuthPage from "@/pages/auth-page";
 import OfficeSetup from "@/pages/office-setup";
 import SMSOptIn from "@/pages/sms-opt-in";
+import AcceptInvite from "@/pages/accept-invite";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -22,6 +23,7 @@ function Router() {
       <ProtectedRoute path="/office-setup" component={OfficeSetup} />
       <Route path="/auth" component={AuthPage} />
       <Route path="/sms-opt-in" component={SMSOptIn} />
+      <Route path="/accept-invite/:token" component={AcceptInvite} />
       <Route component={NotFound} />
     </Switch>
   );

@@ -67,17 +67,52 @@ export function setupAuth(app: Express) {
   });
 
   app.post("/api/register", async (req, res, next) => {
-    const existingUser = await storage.getUserByEmail(req.body.email);
+    const { inviteToken, ...userData } = req.body;
+    
+    const existingUser = await storage.getUserByEmail(userData.email);
     if (existingUser) {
       return res.status(400).send("Email already exists");
     }
 
+    let invitation = null;
+    let userOfficeId = null;
+    let userRole: string | undefined = undefined;
+
+    if (inviteToken) {
+      invitation = await storage.getInvitationByToken(inviteToken);
+      
+      if (!invitation) {
+        return res.status(400).send("Invalid invitation");
+      }
+      
+      if (invitation.status !== 'pending') {
+        return res.status(400).send("Invitation already used");
+      }
+      
+      if (new Date(invitation.expiresAt) < new Date()) {
+        return res.status(400).send("Invitation expired");
+      }
+      
+      if (invitation.email.toLowerCase() !== userData.email.toLowerCase()) {
+        return res.status(400).send("Email does not match invitation");
+      }
+
+      userOfficeId = invitation.officeId;
+      userRole = invitation.role;
+    }
+
     const user = await storage.createUser({
-      ...req.body,
-      firstName: req.body.firstName || req.body.username || "User",
-      lastName: req.body.lastName || "",
-      password: await hashPassword(req.body.password),
+      ...userData,
+      firstName: userData.firstName || userData.username || "User",
+      lastName: userData.lastName || "",
+      password: await hashPassword(userData.password),
+      officeId: userOfficeId,
+      role: userRole,
     });
+
+    if (invitation) {
+      await storage.acceptInvitation(inviteToken, user.id);
+    }
 
     req.login(user, (err) => {
       if (err) return next(err);

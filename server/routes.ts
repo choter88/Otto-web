@@ -424,6 +424,35 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
     }
   });
 
+  app.get("/api/invitations/verify/:token", async (req, res) => {
+    try {
+      const invitation = await storage.getInvitationByToken(req.params.token);
+      if (!invitation) {
+        return res.status(404).json({ error: "Invitation not found" });
+      }
+      if (invitation.status !== 'pending') {
+        return res.status(400).json({ error: "Invitation already used" });
+      }
+      if (new Date(invitation.expiresAt) < new Date()) {
+        return res.status(400).json({ error: "Invitation expired" });
+      }
+
+      const office = await storage.getOffice(invitation.officeId);
+      const inviter = await storage.getUser(invitation.invitedBy);
+
+      res.json({
+        email: invitation.email,
+        role: invitation.role,
+        message: invitation.message,
+        officeId: invitation.officeId,
+        officeName: office?.name || 'Unknown Office',
+        inviterName: inviter ? `${inviter.firstName} ${inviter.lastName}` : 'Unknown',
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
   app.post("/api/invitations/accept/:token", async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
     
