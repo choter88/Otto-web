@@ -287,8 +287,10 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
   };
 
   const getDestinationBadgeColor = (destination: string) => {
-    // Check if there's a custom color defined in settings
-    const customDestination = customOrderDestinations.find((d: any) => d.label === destination);
+    // Check if there's a custom color defined in settings (by ID or label)
+    const customDestination = customOrderDestinations.find((d: any) => 
+      d.id === destination || d.label === destination
+    );
     if (customDestination) {
       // Prefer HSL for accuracy, fall back to hex/color
       const colorValue = customDestination.hsl || customDestination.color || customDestination.hex;

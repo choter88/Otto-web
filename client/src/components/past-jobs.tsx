@@ -140,7 +140,9 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
 
   const getDestinationBadgeColor = (destination: string) => {
     const customOrderDestinations = (office?.settings as any)?.customOrderDestinations || [];
-    const customDestination = customOrderDestinations.find((d: any) => d.label === destination);
+    const customDestination = customOrderDestinations.find((d: any) => 
+      d.id === destination || d.label === destination
+    );
     if (customDestination) {
       const colorValue = customDestination.hsl || customDestination.color || customDestination.hex;
       if (colorValue) {
