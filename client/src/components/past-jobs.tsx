@@ -25,7 +25,6 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState("all");
-  const [selectedRestoreStatus, setSelectedRestoreStatus] = useState<Record<string, string>>({});
 
   const { data: office } = useQuery<Office>({
     queryKey: ["/api/offices", user?.officeId],
@@ -33,10 +32,8 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
   });
 
   const restoreJobMutation = useMutation({
-    mutationFn: async ({ id, newStatus }: { id: string; newStatus: string }) => {
-      const res = await apiRequest("POST", `/api/jobs/archived/${id}/restore`, {
-        newStatus,
-      });
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("POST", `/api/jobs/archived/${id}/restore`, {});
       return res.json();
     },
     onSuccess: () => {
@@ -98,8 +95,7 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
   });
 
   const handleRestoreJob = (job: ArchivedJob) => {
-    const newStatus = selectedRestoreStatus[job.id] || "job_created";
-    restoreJobMutation.mutate({ id: job.id, newStatus });
+    restoreJobMutation.mutate(job.id);
   };
 
   const handleRedoJob = (job: ArchivedJob) => {
@@ -286,35 +282,16 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
                 </TableCell>
                 <TableCell>
                   <div className="flex gap-2">
-                    <div className="flex items-center gap-1">
-                      <Select
-                        value={selectedRestoreStatus[job.id] || "job_created"}
-                        onValueChange={(value) => setSelectedRestoreStatus({
-                          ...selectedRestoreStatus,
-                          [job.id]: value
-                        })}
-                      >
-                        <SelectTrigger className="w-32 h-8 text-xs">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="job_created">Job Created</SelectItem>
-                          <SelectItem value="ordered">Ordered</SelectItem>
-                          <SelectItem value="in_progress">In Progress</SelectItem>
-                          <SelectItem value="ready_for_pickup">Ready for Pickup</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => handleRestoreJob(job)}
-                        disabled={restoreJobMutation.isPending}
-                        data-testid={`button-restore-${job.id}`}
-                      >
-                        <Undo className="mr-1 h-3 w-3" />
-                        Restore
-                      </Button>
-                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => handleRestoreJob(job)}
+                      disabled={restoreJobMutation.isPending}
+                      data-testid={`button-restore-${job.id}`}
+                    >
+                      <Undo className="mr-1 h-3 w-3" />
+                      Restore
+                    </Button>
 
                     <Button
                       variant="outline"
