@@ -125,6 +125,8 @@ export default function TeamPage() {
     role: "staff",
     message: "",
   });
+  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [showInviteDialog, setShowInviteDialog] = useState(false);
 
   const createInvitationMutation = useMutation({
     mutationFn: async (data: { email: string; role: string; message?: string }) => {
@@ -134,14 +136,9 @@ export default function TeamPage() {
     onSuccess: (data) => {
       setInviteDialogOpen(false);
       setInviteForm({ email: "", role: "staff", message: "" });
-      
-      const inviteUrl = `${window.location.origin}/accept-invite/${data.token}`;
-      navigator.clipboard.writeText(inviteUrl);
-      
-      toast({
-        title: "Invitation created!",
-        description: "Invitation link copied to clipboard. Share it with the invitee.",
-      });
+      const url = `${window.location.origin}/accept-invite/${data.token}`;
+      setInviteUrl(url);
+      setShowInviteDialog(true);
     },
     onError: (error: Error) => {
       toast({
@@ -442,6 +439,53 @@ export default function TeamPage() {
               {createInvitationMutation.isPending ? "Sending..." : "Send Invitation"}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showInviteDialog} onOpenChange={setShowInviteDialog}>
+        <DialogContent className="sm:max-w-md" data-testid="dialog-invite-link">
+          <DialogHeader>
+            <DialogTitle>Invitation Link Created</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Share this link with the invitee to join your team:
+            </p>
+            <div className="flex items-center gap-2">
+              <Input 
+                value={inviteUrl || ""} 
+                readOnly 
+                className="flex-1"
+                onClick={(e) => (e.target as HTMLInputElement).select()}
+                data-testid="input-invite-url"
+              />
+              <Button
+                size="sm"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(inviteUrl || "");
+                    toast({
+                      title: "Copied!",
+                      description: "Link copied to clipboard",
+                    });
+                  } catch {
+                    toast({
+                      title: "Copy Failed",
+                      description: "Please manually copy the link above",
+                      variant: "destructive"
+                    });
+                  }
+                }}
+                data-testid="button-copy-invite"
+              >
+                <Copy className="mr-2 h-4 w-4" />
+                Copy
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Click the link to select all, then copy manually if the Copy button doesn't work.
+            </p>
+          </div>
         </DialogContent>
       </Dialog>
     </div>
