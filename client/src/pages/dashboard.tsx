@@ -10,16 +10,14 @@ import NotificationRules from "@/components/notification-rules";
 import AnalyticsDashboard from "@/components/analytics-dashboard";
 import NotificationBell from "@/components/notification-bell";
 import SettingsModal from "@/components/settings-modal";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
-import { Search, ChevronDown, Settings } from "lucide-react";
+import { ChevronDown, Settings } from "lucide-react";
 import type { Job, ArchivedJob, Office } from "@shared/schema";
 
 export default function Dashboard() {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState("all");
-  const [searchQuery, setSearchQuery] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   // Redirect to office setup if no office
@@ -52,11 +50,11 @@ export default function Dashboard() {
   const renderTabContent = () => {
     switch (activeTab) {
       case "all":
-        return <JobsTable jobs={jobs} loading={jobsLoading} searchQuery={searchQuery} />;
+        return <JobsTable jobs={jobs} loading={jobsLoading} />;
       case "past":
-        return <PastJobs jobs={archivedJobs} searchQuery={searchQuery} />;
+        return <PastJobs jobs={archivedJobs} />;
       case "overdue":
-        return <OverdueJobs jobs={overdueJobs} searchQuery={searchQuery} />;
+        return <OverdueJobs jobs={overdueJobs} />;
       case "analytics":
         return <AnalyticsDashboard />;
       case "team":
@@ -64,7 +62,7 @@ export default function Dashboard() {
       case "settings":
         return <NotificationRules />;
       default:
-        return <JobsTable jobs={jobs} loading={jobsLoading} searchQuery={searchQuery} />;
+        return <JobsTable jobs={jobs} loading={jobsLoading} />;
     }
   };
 
@@ -95,18 +93,6 @@ export default function Dashboard() {
           </div>
 
           <div className="flex items-center gap-4">
-            {/* Search */}
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search jobs..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-10 w-64"
-                data-testid="input-search"
-              />
-            </div>
-
             {/* Notifications */}
             <NotificationBell />
 

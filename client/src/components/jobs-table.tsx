@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
-import { Filter, SortAsc, Plus, Edit, Trash2, MessageSquare } from "lucide-react";
+import { Search, Plus, Edit, Trash2, MessageSquare } from "lucide-react";
 import JobDialog from "./job-dialog";
 import CommentsSidebar from "./comments-sidebar";
 import type { Job } from "@shared/schema";
@@ -20,14 +20,14 @@ import { getDefaultStatusColor, getDefaultJobTypeColor, getDefaultDestinationCol
 interface JobsTableProps {
   jobs: Job[];
   loading?: boolean;
-  searchQuery?: string;
 }
 
-export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTableProps) {
+export default function JobsTable({ jobs, loading }: JobsTableProps) {
   const { user } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   
+  const [searchQuery, setSearchQuery] = useState("");
   const [selectedJobs, setSelectedJobs] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
@@ -304,26 +304,30 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
       <Card data-testid="card-jobs-table">
         {/* Table Header with Actions */}
         <div className="flex items-center justify-between p-6 pb-4 border-b border-border">
-          <div className="flex items-center gap-4">
-            <h2 className="text-lg font-semibold">All Jobs</h2>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" data-testid="button-filter">
-                <Filter className="mr-2 h-4 w-4" />
-                Filter
-              </Button>
-              <Button variant="outline" size="sm" data-testid="button-sort">
-                <SortAsc className="mr-2 h-4 w-4" />
-                Sort
-              </Button>
+          <h2 className="text-lg font-semibold">All Jobs</h2>
+          
+          <div className="flex items-center gap-3">
+            {/* Search */}
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Search jobs..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-10 w-64"
+                data-testid="input-search"
+              />
             </div>
+            
+            {/* New Job Button */}
+            <Button onClick={() => {
+              setEditingJob(undefined);
+              setJobDialogOpen(true);
+            }} data-testid="button-new-job">
+              <Plus className="mr-2 h-4 w-4" />
+              New Job
+            </Button>
           </div>
-          <Button onClick={() => {
-            setEditingJob(undefined);
-            setJobDialogOpen(true);
-          }} data-testid="button-new-job">
-            <Plus className="mr-2 h-4 w-4" />
-            New Job
-          </Button>
         </div>
 
         {/* Filters Row */}
