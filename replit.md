@@ -16,6 +16,11 @@ Otto Tracker is a comprehensive job/order management system for optometry practi
 - Removed Order ID and Phone columns from main table view, added Last Updated column
 - Search field relocated next to New Job button, Sort/Filter buttons removed
 
+**Latest Updates:**
+- Fixed invite link 404 error: Complete invitation acceptance flow with public verify endpoint, registration flow, and AcceptInvite page
+- Status position restrictions enhanced: Job Created always stays first, Completed always stays last (post-move validation prevents edge cases)
+- Notification rules now save instantly: Added optimistic updates to all mutations for immediate UI feedback with automatic rollback on errors
+
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.
