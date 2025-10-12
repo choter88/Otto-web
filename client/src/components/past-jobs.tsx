@@ -13,7 +13,7 @@ import { format } from "date-fns";
 import { useState } from "react";
 import type { ArchivedJob, Office } from "@shared/schema";
 import { useQuery } from "@tanstack/react-query";
-import { getDefaultStatusColor, getDefaultJobTypeColor, getColorForBadge } from "@/lib/default-colors";
+import { getDefaultStatusColor, getDefaultJobTypeColor, getDefaultDestinationColor, getColorForBadge } from "@/lib/default-colors";
 
 interface PastJobsProps {
   jobs: ArchivedJob[];
@@ -142,6 +142,24 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
     return { background: 'hsl(0 0% 90% / 0.15)', text: 'hsl(0 0% 40%)' };
   };
 
+  const getDestinationBadgeColor = (destination: string) => {
+    const customOrderDestinations = (office?.settings as any)?.customOrderDestinations || [];
+    const customDestination = customOrderDestinations.find((d: any) => d.label === destination);
+    if (customDestination) {
+      const colorValue = customDestination.hsl || customDestination.color || customDestination.hex;
+      if (colorValue) {
+        return getColorForBadge(colorValue);
+      }
+    }
+    
+    const defaultColor = getDefaultDestinationColor(destination);
+    if (defaultColor) {
+      return getColorForBadge(defaultColor.hsl);
+    }
+    
+    return { background: 'hsl(0 0% 90% / 0.15)', text: 'hsl(0 0% 40%)' };
+  };
+
   if (filteredJobs.length === 0) {
     return (
       <Card>
@@ -192,6 +210,7 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
               <TableHead>Order ID</TableHead>
               <TableHead>Patient</TableHead>
               <TableHead>Job Type</TableHead>
+              <TableHead>Destination</TableHead>
               <TableHead>Final Status</TableHead>
               <TableHead>Completed Date</TableHead>
               <TableHead>Original Date</TableHead>
@@ -224,6 +243,17 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
                     }}
                   >
                     {job.jobType.charAt(0).toUpperCase() + job.jobType.slice(1)}
+                  </Badge>
+                </TableCell>
+                <TableCell>
+                  <Badge 
+                    className="status-badge border-0"
+                    style={{
+                      backgroundColor: getDestinationBadgeColor(job.orderDestination).background,
+                      color: getDestinationBadgeColor(job.orderDestination).text
+                    }}
+                  >
+                    {job.orderDestination}
                   </Badge>
                 </TableCell>
                 <TableCell>

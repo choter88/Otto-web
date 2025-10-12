@@ -94,6 +94,31 @@ export const DEFAULT_JOB_TYPE_COLORS: ColorDefinition[] = [
   }
 ];
 
+// Destination Default Colors
+export const DEFAULT_DESTINATION_COLORS: ColorDefinition[] = [
+  {
+    id: 'vision_lab',
+    label: 'Vision Lab',
+    hsl: '220 60% 88%',
+    hex: '#E0E7FF',
+    order: 1
+  },
+  {
+    id: 'eyetech_labs',
+    label: 'EyeTech Labs',
+    hsl: '142 76% 88%',
+    hex: '#D1FAE5',
+    order: 2
+  },
+  {
+    id: 'premium_optics',
+    label: 'Premium Optics',
+    hsl: '45 100% 88%',
+    hex: '#FEF3C7',
+    order: 3
+  }
+];
+
 // Helper function to get default color by ID
 export function getDefaultStatusColor(statusId: string): ColorDefinition | undefined {
   return DEFAULT_STATUS_COLORS.find(c => c.id === statusId);
@@ -101,6 +126,10 @@ export function getDefaultStatusColor(statusId: string): ColorDefinition | undef
 
 export function getDefaultJobTypeColor(typeId: string): ColorDefinition | undefined {
   return DEFAULT_JOB_TYPE_COLORS.find(c => c.id === typeId);
+}
+
+export function getDefaultDestinationColor(destinationLabel: string): ColorDefinition | undefined {
+  return DEFAULT_DESTINATION_COLORS.find(c => c.label === destinationLabel);
 }
 
 // Helper to convert hex to HSL for display

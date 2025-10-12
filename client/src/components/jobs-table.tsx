@@ -15,7 +15,7 @@ import JobDialog from "./job-dialog";
 import CommentsSidebar from "./comments-sidebar";
 import type { Job } from "@shared/schema";
 import { format } from "date-fns";
-import { getDefaultStatusColor, getDefaultJobTypeColor, getColorForBadge } from "@/lib/default-colors";
+import { getDefaultStatusColor, getDefaultJobTypeColor, getDefaultDestinationColor, getColorForBadge } from "@/lib/default-colors";
 
 interface JobsTableProps {
   jobs: Job[];
@@ -260,6 +260,27 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
     
     // Fall back to default colors
     const defaultColor = getDefaultJobTypeColor(type);
+    if (defaultColor) {
+      return getColorForBadge(defaultColor.hsl);
+    }
+    
+    // Final fallback
+    return { background: 'hsl(0 0% 90% / 0.15)', text: 'hsl(0 0% 40%)' };
+  };
+
+  const getDestinationBadgeColor = (destination: string) => {
+    // Check if there's a custom color defined in settings
+    const customDestination = customOrderDestinations.find((d: any) => d.label === destination);
+    if (customDestination) {
+      // Prefer HSL for accuracy, fall back to hex/color
+      const colorValue = customDestination.hsl || customDestination.color || customDestination.hex;
+      if (colorValue) {
+        return getColorForBadge(colorValue);
+      }
+    }
+    
+    // Fall back to default colors
+    const defaultColor = getDefaultDestinationColor(destination);
     if (defaultColor) {
       return getColorForBadge(defaultColor.hsl);
     }
@@ -523,8 +544,16 @@ export default function JobsTable({ jobs, loading, searchQuery = "" }: JobsTable
                       </SelectContent>
                     </Select>
                   </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {job.orderDestination}
+                  <TableCell>
+                    <Badge 
+                      className="status-badge border-0"
+                      style={{
+                        backgroundColor: getDestinationBadgeColor(job.orderDestination).background,
+                        color: getDestinationBadgeColor(job.orderDestination).text
+                      }}
+                    >
+                      {job.orderDestination}
+                    </Badge>
                   </TableCell>
                   {customColumns.map((column: any) => (
                     <TableCell 
