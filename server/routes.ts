@@ -221,6 +221,18 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
     }
   });
 
+  app.get("/api/jobs/comment-counts", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user.officeId) return res.status(400).json({ error: "No office associated" });
+
+    try {
+      const commentCounts = await storage.getJobCommentCounts(req.user.officeId);
+      res.json(commentCounts);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
   app.put("/api/jobs/:jobId/comment-reads", async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
 

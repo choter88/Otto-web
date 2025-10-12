@@ -16,6 +16,7 @@ import CommentsSidebar from "./comments-sidebar";
 import type { Job } from "@shared/schema";
 import { format } from "date-fns";
 import { getDefaultStatusColor, getDefaultJobTypeColor, getDefaultDestinationColor, getColorForBadge } from "@/lib/default-colors";
+import { cn } from "@/lib/utils";
 
 interface JobsTableProps {
   jobs: Job[];
@@ -49,6 +50,11 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
   const { data: unreadCommentJobIds = [] } = useQuery<string[]>({
     queryKey: ["/api/jobs/unread-comments"],
     enabled: !!user?.id,
+  });
+
+  const { data: commentCounts = {} } = useQuery<Record<string, number>>({
+    queryKey: ["/api/jobs/comment-counts"],
+    enabled: !!user?.officeId,
   });
 
   const updateJobMutation = useMutation({
@@ -661,11 +667,18 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
                         data-testid={`button-comments-${job.id}`}
                       >
                         <MessageSquare className="h-4 w-4" />
-                        {unreadCommentJobIds.includes(job.id) && (
+                        {commentCounts[job.id] > 0 && (
                           <span 
-                            className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-red-500 rounded-full"
-                            data-testid={`indicator-unread-comments-${job.id}`}
-                          />
+                            className={cn(
+                              "absolute -top-1 -right-1 min-w-[18px] h-[18px] flex items-center justify-center rounded-full text-[10px] font-medium px-1",
+                              unreadCommentJobIds.includes(job.id) 
+                                ? "bg-red-500 text-white" 
+                                : "bg-gray-400 dark:bg-gray-600 text-white"
+                            )}
+                            data-testid={`badge-comment-count-${job.id}`}
+                          >
+                            {commentCounts[job.id]}
+                          </span>
                         )}
                       </Button>
                       <Button

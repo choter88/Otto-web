@@ -76,6 +76,7 @@ export interface IStorage {
   // Comment reads
   getUnreadCommentJobIds(userId: string, officeId: string): Promise<string[]>;
   updateCommentRead(userId: string, jobId: string): Promise<CommentRead>;
+  getJobCommentCounts(officeId: string): Promise<Record<string, number>>;
 
   // Join requests
   getJoinRequestsByOffice(officeId: string): Promise<any[]>;
@@ -528,6 +529,23 @@ export class DatabaseStorage implements IStorage {
         .returning();
       return created;
     }
+  }
+
+  async getJobCommentCounts(officeId: string): Promise<Record<string, number>> {
+    const counts = await db
+      .select({
+        jobId: jobComments.jobId,
+        count: sql<number>`count(*)::int`
+      })
+      .from(jobComments)
+      .innerJoin(jobs, eq(jobs.id, jobComments.jobId))
+      .where(eq(jobs.officeId, officeId))
+      .groupBy(jobComments.jobId);
+    
+    return counts.reduce((acc, { jobId, count }) => {
+      acc[jobId] = count;
+      return acc;
+    }, {} as Record<string, number>);
   }
 
   async getJoinRequestsByOffice(officeId: string): Promise<any[]> {

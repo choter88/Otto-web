@@ -92,6 +92,7 @@ export default function CommentsSidebar({ open, onOpenChange, job }: CommentsSid
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/jobs", job.id, "comments"] });
       queryClient.invalidateQueries({ queryKey: ["/api/jobs/unread-comments"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/comment-counts"] });
     },
   });
 
@@ -136,6 +137,7 @@ export default function CommentsSidebar({ open, onOpenChange, job }: CommentsSid
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/jobs", job.id, "comments"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/comment-counts"] });
     },
   });
 
