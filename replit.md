@@ -4,6 +4,18 @@
 
 Otto Tracker is a comprehensive job/order management system for optometry practices, designed to track glasses orders (contacts, prescriptions, sunglasses, etc.) through their complete lifecycle. Key capabilities include role-based access control, real-time notifications, SMS/email integration, and analytics. The system aims to streamline job management from creation to completion or pickup.
 
+## Recent Changes (October 2025)
+
+**UI/UX Improvements:**
+- Jobs table search now filters by patient name only (first initial + last name) with "Search patients" placeholder
+- All destination badges now display colored backgrounds correctly (fixed ID/label matching logic)
+- Edit Job modal properly pre-populates all form fields with existing job data
+- Comment indicators show count badges: grey circle with number (turns red for unread comments)
+- Invite functionality fixed: displays invite link in modal with copy button and manual fallback (resolves clipboard permission errors)
+- Added column sorting for Patient (by last name), Job Type, Status, and Destination
+- Removed Order ID and Phone columns from main table view, added Last Updated column
+- Search field relocated next to New Job button, Sort/Filter buttons removed
+
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.
