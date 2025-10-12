@@ -92,6 +92,24 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
     defaultValues,
   });
 
+  // Reset form when job or open state changes
+  useEffect(() => {
+    if (open) {
+      form.reset({
+        patientFirstInitial: job?.patientFirstInitial || "",
+        patientLastName: job?.patientLastName || "",
+        phone: job?.phone || "",
+        jobType: job?.jobType || undefined,
+        status: job?.status || "job_created",
+        orderDestination: job?.orderDestination || "",
+        createdAt: job?.createdAt ? new Date(job.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+        isRedoJob: job?.isRedoJob || false,
+        originalJobId: job?.originalJobId || undefined,
+        notes: job?.notes || "",
+      });
+    }
+  }, [job, open, form]);
+
   const isRedoJob = form.watch("isRedoJob");
   const selectedOriginalJobId = form.watch("originalJobId");
 
