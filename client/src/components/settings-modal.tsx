@@ -334,6 +334,16 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
       }
 
       const reorderedStatuses = arrayMove(customStatuses, oldIndex, newIndex);
+      
+      // Post-move validation: Ensure job_created is still first and completed is still last
+      const jobCreatedIndex = reorderedStatuses.findIndex(s => s.id === 'job_created');
+      const completedIndex = reorderedStatuses.findIndex(s => s.id === 'completed');
+
+      if (jobCreatedIndex !== 0 || completedIndex !== reorderedStatuses.length - 1) {
+        // Invalid move - don't apply
+        return;
+      }
+
       setCustomStatuses(reorderedStatuses);
     } else if (type === 'jobTypes') {
       const oldIndex = customJobTypes.findIndex(item => item.id === active.id);
