@@ -131,9 +131,8 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
   const filteredJobs = useMemo(() => {
     return jobs.filter(job => {
       const matchesSearch = searchQuery === "" || 
-        job.patientLastName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        job.orderId.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        job.phone.includes(searchQuery.replace(/\D/g, ''));
+        `${job.patientFirstInitial}. ${job.patientLastName}`.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        job.patientLastName.toLowerCase().includes(searchQuery.toLowerCase());
       
       const matchesStatus = statusFilter === "all" || job.status === statusFilter;
       const matchesType = typeFilter === "all" || job.jobType === typeFilter;
@@ -331,7 +330,7 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search jobs..."
+                placeholder="Search patients"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-10 w-64"

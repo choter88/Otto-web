@@ -85,9 +85,8 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
 
   const filteredJobs = jobs.filter(job => {
     const matchesSearch = searchQuery === "" || 
-      job.patientLastName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      job.orderId.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      job.phone.includes(searchQuery.replace(/\D/g, ''));
+      `${job.patientFirstInitial}. ${job.patientLastName}`.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      job.patientLastName.toLowerCase().includes(searchQuery.toLowerCase());
     
     const matchesStatus = statusFilter === "all" || job.finalStatus === statusFilter;
     
