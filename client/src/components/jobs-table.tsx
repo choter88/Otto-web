@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
-import { Search, Plus, Edit, Trash2, MessageSquare } from "lucide-react";
+import { Search, Plus, Edit, Trash2, MessageSquare, ChevronUp, ChevronDown } from "lucide-react";
 import JobDialog from "./job-dialog";
 import CommentsSidebar from "./comments-sidebar";
 import type { Job } from "@shared/schema";
@@ -191,6 +191,15 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
         return sortOrder === 'asc' ? aDate - bDate : bDate - aDate;
       }
       
+      // Handle string sorting with case-insensitive comparison
+      if (sortBy === 'patientLastName' || sortBy === 'jobType' || sortBy === 'status' || sortBy === 'orderDestination') {
+        const aValue = (a[sortBy as keyof Job] as string).toLowerCase();
+        const bValue = (b[sortBy as keyof Job] as string).toLowerCase();
+        return sortOrder === 'asc' 
+          ? aValue.localeCompare(bValue)
+          : bValue.localeCompare(aValue);
+      }
+      
       const aValue = a[sortBy as keyof Job] as any;
       const bValue = b[sortBy as keyof Job] as any;
       
@@ -225,6 +234,15 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
     setSelectedJobForComments(job);
     setCommentsSidebarOpen(true);
   }, []);
+
+  const handleSort = useCallback((column: string) => {
+    if (sortBy === column) {
+      setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortBy(column);
+      setSortOrder('asc');
+    }
+  }, [sortBy, sortOrder]);
 
   const getStatusBadgeColor = (status: string) => {
     // Check if there's a custom color defined in settings
@@ -448,12 +466,38 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
                     data-testid="checkbox-select-all"
                   />
                 </TableHead>
-                <TableHead className="cursor-pointer hover:text-primary" onClick={() => setSortBy("patientLastName")}>
-                  Patient
+                <TableHead className="cursor-pointer hover:text-primary" onClick={() => handleSort("patientLastName")}>
+                  <div className="flex items-center gap-1">
+                    Patient
+                    {sortBy === "patientLastName" && (
+                      sortOrder === "asc" ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />
+                    )}
+                  </div>
                 </TableHead>
-                <TableHead>Job Type</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Destination</TableHead>
+                <TableHead className="cursor-pointer hover:text-primary" onClick={() => handleSort("jobType")}>
+                  <div className="flex items-center gap-1">
+                    Job Type
+                    {sortBy === "jobType" && (
+                      sortOrder === "asc" ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />
+                    )}
+                  </div>
+                </TableHead>
+                <TableHead className="cursor-pointer hover:text-primary" onClick={() => handleSort("status")}>
+                  <div className="flex items-center gap-1">
+                    Status
+                    {sortBy === "status" && (
+                      sortOrder === "asc" ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />
+                    )}
+                  </div>
+                </TableHead>
+                <TableHead className="cursor-pointer hover:text-primary" onClick={() => handleSort("orderDestination")}>
+                  <div className="flex items-center gap-1">
+                    Destination
+                    {sortBy === "orderDestination" && (
+                      sortOrder === "asc" ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />
+                    )}
+                  </div>
+                </TableHead>
                 {customColumns.map((column: any) => (
                   <TableHead 
                     key={column.id}
@@ -464,11 +508,21 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
                     {column.name}
                   </TableHead>
                 ))}
-                <TableHead className="cursor-pointer hover:text-primary" onClick={() => setSortBy("createdAt")}>
-                  Created
+                <TableHead className="cursor-pointer hover:text-primary" onClick={() => handleSort("createdAt")}>
+                  <div className="flex items-center gap-1">
+                    Created
+                    {sortBy === "createdAt" && (
+                      sortOrder === "asc" ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />
+                    )}
+                  </div>
                 </TableHead>
-                <TableHead className="cursor-pointer hover:text-primary" onClick={() => setSortBy("statusChangedAt")}>
-                  Last Updated
+                <TableHead className="cursor-pointer hover:text-primary" onClick={() => handleSort("statusChangedAt")}>
+                  <div className="flex items-center gap-1">
+                    Last Updated
+                    {sortBy === "statusChangedAt" && (
+                      sortOrder === "asc" ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />
+                    )}
+                  </div>
                 </TableHead>
                 <TableHead>Actions</TableHead>
               </TableRow>
