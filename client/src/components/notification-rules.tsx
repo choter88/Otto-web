@@ -63,9 +63,33 @@ export default function NotificationRules() {
       const res = await apiRequest("POST", "/api/notification-rules", data);
       return res.json();
     },
+    onMutate: async (data) => {
+      await queryClient.cancelQueries({ queryKey: ["/api/notification-rules"] });
+      
+      const previousRules = queryClient.getQueryData(["/api/notification-rules"]);
+      
+      const optimisticRule = {
+        id: `temp-${Date.now()}`,
+        officeId: user?.officeId || '',
+        ...data,
+        createdAt: new Date(),
+      };
+      
+      queryClient.setQueryData(["/api/notification-rules"], (old: NotificationRule[] | undefined) => 
+        old ? [...old, optimisticRule as NotificationRule] : [optimisticRule as NotificationRule]
+      );
+      
+      return { previousRules };
+    },
+    onError: (error: Error, variables, context) => {
+      queryClient.setQueryData(["/api/notification-rules"], context?.previousRules);
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/notification-rules"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/jobs/overdue"] });
       toast({
         title: "Success",
         description: "Notification rule created successfully.",
@@ -73,12 +97,9 @@ export default function NotificationRules() {
       setShowAddForm(false);
       form.reset();
     },
-    onError: (error: Error) => {
-      toast({
-        title: "Error",
-        description: error.message,
-        variant: "destructive",
-      });
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/notification-rules"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/overdue"] });
     },
   });
 
@@ -87,21 +108,35 @@ export default function NotificationRules() {
       const res = await apiRequest("PUT", `/api/notification-rules/${id}`, data);
       return res.json();
     },
+    onMutate: async ({ id, data }) => {
+      await queryClient.cancelQueries({ queryKey: ["/api/notification-rules"] });
+      
+      const previousRules = queryClient.getQueryData(["/api/notification-rules"]);
+      
+      queryClient.setQueryData(["/api/notification-rules"], (old: NotificationRule[] | undefined) => 
+        old ? old.map(rule => rule.id === id ? { ...rule, ...data } : rule) : []
+      );
+      
+      return { previousRules };
+    },
+    onError: (error: Error, variables, context) => {
+      queryClient.setQueryData(["/api/notification-rules"], context?.previousRules);
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/notification-rules"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/jobs/overdue"] });
       toast({
         title: "Success",
         description: "Notification rule updated successfully.",
       });
       setEditingRule(null);
     },
-    onError: (error: Error) => {
-      toast({
-        title: "Error",
-        description: error.message,
-        variant: "destructive",
-      });
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/notification-rules"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/overdue"] });
     },
   });
 
@@ -109,20 +144,34 @@ export default function NotificationRules() {
     mutationFn: async (id: string) => {
       await apiRequest("DELETE", `/api/notification-rules/${id}`);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/notification-rules"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/jobs/overdue"] });
-      toast({
-        title: "Success",
-        description: "Notification rule deleted successfully.",
-      });
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: ["/api/notification-rules"] });
+      
+      const previousRules = queryClient.getQueryData(["/api/notification-rules"]);
+      
+      queryClient.setQueryData(["/api/notification-rules"], (old: NotificationRule[] | undefined) => 
+        old ? old.filter(rule => rule.id !== id) : []
+      );
+      
+      return { previousRules };
     },
-    onError: (error: Error) => {
+    onError: (error: Error, variables, context) => {
+      queryClient.setQueryData(["/api/notification-rules"], context?.previousRules);
       toast({
         title: "Error",
         description: error.message,
         variant: "destructive",
       });
+    },
+    onSuccess: () => {
+      toast({
+        title: "Success",
+        description: "Notification rule deleted successfully.",
+      });
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/notification-rules"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/overdue"] });
     },
   });
 
