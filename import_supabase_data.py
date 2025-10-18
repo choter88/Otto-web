@@ -1,0 +1,365 @@
+#!/usr/bin/env python3
+"""
+Supabase to Replit Data Migration Script
+Generates SQL INSERT statements from Supabase CSV exports
+"""
+import csv
+import json
+import sys
+from datetime import datetime
+
+# Temporary password for all users (they'll need to reset)
+TEMP_PASSWORD = "$scrypt$N=32768,r=8,p=1,maxmem=67108864$mF7jFV+Qrm0A6p0uWMqKVcWNjfHfXdpfOdEvd7+3KS8=$hv9UjBPHBX5pAb6hJmGQm8nTsz6D7kJe8WhF+OVBu1MwEYa0E3cQmGvUqJzP3m3vf8kPpK2cRvLu6G3hWqN8eg=="
+
+def escape_sql_string(value):
+    """Escape a string for SQL insertion"""
+    if value is None or value == '':
+        return 'NULL'
+    # Replace single quotes with two single quotes for SQL escaping
+    escaped = value.replace("'", "''")
+    return f"'{escaped}'"
+
+def format_value(value, is_jsonb=False, is_timestamp=False):
+    """Format a value for SQL insertion"""
+    if value is None or value == '':
+        return 'NULL'
+    
+    if is_jsonb:
+        # Parse and re-serialize to ensure valid JSON
+        try:
+            # The CSV contains escaped JSON strings
+            json_obj = json.loads(value)
+            json_str = json.dumps(json_obj)
+            return f"'{json_str}'::jsonb"
+        except:
+            return 'NULL'
+    
+    if is_timestamp:
+        # Timestamps are already in proper format
+        return f"'{value}'"
+    
+    return escape_sql_string(value)
+
+def read_csv_file(filename):
+    """Read a CSV file and return rows as dictionaries"""
+    rows = []
+    with open(filename, 'r', encoding='utf-8') as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            rows.append(row)
+    return rows
+
+def generate_offices_insert(rows):
+    """Generate INSERT statements for offices"""
+    statements = []
+    statements.append("\n-- Import Offices")
+    
+    for row in rows:
+        cols = []
+        vals = []
+        
+        for col in ['id', 'name', 'address', 'phone', 'email', 'created_at', 'updated_at']:
+            if row.get(col):
+                cols.append(col)
+                vals.append(format_value(row[col], is_timestamp=(col in ['created_at', 'updated_at'])))
+        
+        # Handle settings JSONB
+        if row.get('settings'):
+            cols.append('settings')
+            vals.append(format_value(row['settings'], is_jsonb=True))
+        
+        # Always add enabled=true
+        cols.append('enabled')
+        vals.append('true')
+        
+        stmt = f"INSERT INTO offices ({', '.join(cols)}) VALUES ({', '.join(vals)});"
+        statements.append(stmt)
+    
+    return statements
+
+def generate_users_insert(rows):
+    """Generate INSERT statements for users (from profiles)"""
+    statements = []
+    statements.append("\n-- Import Users (from profiles)")
+    statements.append(f"-- NOTE: All users have temporary password 'TempPass123!' and must reset on first login")
+    
+    for row in rows:
+        cols = ['id', 'email', 'password', 'role']
+        vals = [
+            format_value(row['id']),
+            format_value(row['email']),
+            format_value(TEMP_PASSWORD),
+            format_value(row['role'])
+        ]
+        
+        # Handle optional first_name and last_name (super_admin has empty values)
+        if row.get('first_name'):
+            cols.append('first_name')
+            vals.append(format_value(row['first_name']))
+        else:
+            cols.append('first_name')
+            vals.append("'Unknown'")
+        
+        if row.get('last_name'):
+            cols.append('last_name')
+            vals.append(format_value(row['last_name']))
+        else:
+            cols.append('last_name')
+            vals.append("'User'")
+        
+        # Handle optional office_id (super_admin has no office)
+        if row.get('office_id'):
+            cols.append('office_id')
+            vals.append(format_value(row['office_id']))
+        
+        # Timestamps
+        for col in ['created_at', 'updated_at']:
+            if row.get(col):
+                cols.append(col)
+                vals.append(format_value(row[col], is_timestamp=True))
+        
+        stmt = f"INSERT INTO users ({', '.join(cols)}) VALUES ({', '.join(vals)});"
+        statements.append(stmt)
+    
+    return statements
+
+def generate_jobs_insert(rows):
+    """Generate INSERT statements for jobs"""
+    statements = []
+    statements.append("\n-- Import Jobs")
+    
+    for row in rows:
+        cols = []
+        vals = []
+        
+        # Required fields
+        for col in ['id', 'order_id', 'patient_first_initial', 'patient_last_name', 
+                    'job_type', 'status', 'order_destination', 'office_id']:
+            if row.get(col):
+                cols.append(col)
+                vals.append(format_value(row[col], is_timestamp=(col in ['created_at', 'updated_at', 'status_changed_at'])))
+        
+        # Optional fields
+        for col in ['phone', 'created_by', 'notes', 'assigned_to', 'original_job_id']:
+            if row.get(col):
+                cols.append(col)
+                vals.append(format_value(row[col]))
+        
+        # Timestamps
+        for col in ['created_at', 'updated_at', 'status_changed_at']:
+            if row.get(col):
+                cols.append(col)
+                vals.append(format_value(row[col], is_timestamp=True))
+        
+        # Boolean fields
+        if row.get('is_redo_job'):
+            cols.append('is_redo_job')
+            vals.append('true' if row['is_redo_job'] == 'true' else 'false')
+        
+        # JSONB fields
+        if row.get('custom_column_values'):
+            cols.append('custom_column_values')
+            vals.append(format_value(row['custom_column_values'], is_jsonb=True))
+        
+        stmt = f"INSERT INTO jobs ({', '.join(cols)}) VALUES ({', '.join(vals)});"
+        statements.append(stmt)
+    
+    return statements
+
+def generate_archived_jobs_insert(rows):
+    """Generate INSERT statements for archived_jobs"""
+    statements = []
+    statements.append("\n-- Import Archived Jobs")
+    
+    for row in rows:
+        cols = []
+        vals = []
+        
+        # Required fields
+        for col in ['id', 'order_id', 'patient_first_initial', 'patient_last_name',
+                    'job_type', 'final_status', 'order_destination', 'office_id']:
+            if row.get(col):
+                cols.append(col)
+                vals.append(format_value(row[col]))
+        
+        # Optional fields
+        for col in ['phone', 'created_by', 'notes', 'assigned_to', 'previous_status', 'original_job_id']:
+            if row.get(col):
+                cols.append(col)
+                vals.append(format_value(row[col]))
+        
+        # Timestamps
+        for col in ['original_created_at', 'archived_at', 'completed_at']:
+            if row.get(col):
+                cols.append(col)
+                vals.append(format_value(row[col], is_timestamp=True))
+        
+        # Boolean fields
+        if row.get('is_redo_job'):
+            cols.append('is_redo_job')
+            vals.append('true' if row['is_redo_job'] == 'true' else 'false')
+        
+        # JSONB fields
+        if row.get('custom_column_values'):
+            cols.append('custom_column_values')
+            vals.append(format_value(row['custom_column_values'], is_jsonb=True))
+        
+        stmt = f"INSERT INTO archived_jobs ({', '.join(cols)}) VALUES ({', '.join(vals)});"
+        statements.append(stmt)
+    
+    return statements
+
+def generate_comments_insert(rows):
+    """Generate INSERT statements for job_comments"""
+    statements = []
+    statements.append("\n-- Import Job Comments")
+    
+    for row in rows:
+        cols = ['id', 'job_id', 'author_id', 'content']
+        vals = [
+            format_value(row['id']),
+            format_value(row['job_id']),
+            format_value(row['user_id']),  # user_id maps to author_id
+            format_value(row['comment'])   # comment maps to content
+        ]
+        
+        # Timestamps
+        for col in ['created_at']:
+            if row.get(col):
+                cols.append(col)
+                vals.append(format_value(row[col], is_timestamp=True))
+        
+        stmt = f"INSERT INTO job_comments ({', '.join(cols)}) VALUES ({', '.join(vals)});"
+        statements.append(stmt)
+    
+    return statements
+
+def generate_status_history_insert(rows):
+    """Generate INSERT statements for job_status_history"""
+    statements = []
+    statements.append("\n-- Import Job Status History")
+    
+    for row in rows:
+        cols = ['id', 'job_id', 'new_status', 'changed_by']
+        vals = [
+            format_value(row['id']),
+            format_value(row['job_id']),
+            format_value(row['new_status']),
+            format_value(row['changed_by'])
+        ]
+        
+        # Optional old_status
+        if row.get('old_status'):
+            cols.append('old_status')
+            vals.append(format_value(row['old_status']))
+        
+        # Timestamp
+        if row.get('changed_at'):
+            cols.append('changed_at')
+            vals.append(format_value(row['changed_at'], is_timestamp=True))
+        
+        stmt = f"INSERT INTO job_status_history ({', '.join(cols)}) VALUES ({', '.join(vals)});"
+        statements.append(stmt)
+    
+    return statements
+
+def generate_notification_rules_insert(rows):
+    """Generate INSERT statements for notification_rules"""
+    statements = []
+    statements.append("\n-- Import Notification Rules")
+    
+    for row in rows:
+        cols = ['id', 'office_id', 'status', 'max_days']
+        vals = [
+            format_value(row['id']),
+            format_value(row['office_id']),
+            format_value(row['status']),
+            row['max_days']  # Integer, no escaping needed
+        ]
+        
+        # Boolean fields
+        enabled = row.get('enabled', 'true')
+        cols.append('enabled')
+        vals.append('true' if enabled == 'true' else 'false')
+        
+        sms_enabled = row.get('sms_enabled', 'false')
+        cols.append('sms_enabled')
+        vals.append('true' if sms_enabled == 'true' else 'false')
+        
+        # Optional SMS template
+        if row.get('sms_template'):
+            cols.append('sms_template')
+            vals.append(format_value(row['sms_template']))
+        
+        # JSONB arrays
+        for col in ['notify_roles', 'notify_users']:
+            if row.get(col):
+                cols.append(col)
+                vals.append(format_value(row[col], is_jsonb=True))
+        
+        # Timestamps
+        for col in ['created_at']:
+            if row.get(col):
+                cols.append(col)
+                vals.append(format_value(row[col], is_timestamp=True))
+        
+        stmt = f"INSERT INTO notification_rules ({', '.join(cols)}) VALUES ({', '.join(vals)});"
+        statements.append(stmt)
+    
+    return statements
+
+def main():
+    print("-- Supabase to Replit Data Migration SQL Script")
+    print("-- Generated:", datetime.now().isoformat())
+    print("-- WARNING: This will import production data from Supabase")
+    print()
+    print("BEGIN;")
+    print()
+    
+    # Import in dependency order
+    print(f"-- 1. Import {len(read_csv_file('attached_assets/offices_rows_1760830134264.csv'))} Offices")
+    offices = read_csv_file('attached_assets/offices_rows_1760830134264.csv')
+    for stmt in generate_offices_insert(offices):
+        print(stmt)
+    
+    print(f"\n-- 2. Import {len(read_csv_file('attached_assets/profiles_rows_1760830134264.csv'))} Users")
+    users = read_csv_file('attached_assets/profiles_rows_1760830134264.csv')
+    for stmt in generate_users_insert(users):
+        print(stmt)
+    
+    print(f"\n-- 3. Import {len(read_csv_file('attached_assets/jobs_rows_1760830134264.csv')) - 1} Jobs")
+    jobs = read_csv_file('attached_assets/jobs_rows_1760830134264.csv')
+    for stmt in generate_jobs_insert(jobs):
+        print(stmt)
+    
+    print(f"\n-- 4. Import Archived Jobs")
+    archived_jobs = read_csv_file('attached_assets/archived_jobs_rows_1760830134264.csv')
+    for stmt in generate_archived_jobs_insert(archived_jobs):
+        print(stmt)
+    
+    print(f"\n-- 5. Import {len(read_csv_file('attached_assets/job_comments_rows_1760830134264.csv')) - 1} Job Comments")
+    comments = read_csv_file('attached_assets/job_comments_rows_1760830134264.csv')
+    for stmt in generate_comments_insert(comments):
+        print(stmt)
+    
+    print(f"\n-- 6. Import {len(read_csv_file('attached_assets/job_status_history_rows_1760830134264.csv')) - 1} Status History Records")
+    history = read_csv_file('attached_assets/job_status_history_rows_1760830134264.csv')
+    for stmt in generate_status_history_insert(history):
+        print(stmt)
+    
+    print(f"\n-- 7. Import {len(read_csv_file('attached_assets/notification_rules_rows_1760830134264.csv')) - 1} Notification Rules")
+    rules = read_csv_file('attached_assets/notification_rules_rows_1760830134264.csv')
+    for stmt in generate_notification_rules_insert(rules):
+        print(stmt)
+    
+    print()
+    print("COMMIT;")
+    print()
+    print("-- Migration complete!")
+    print("-- Next steps:")
+    print("-- 1. All users must reset their passwords (temporary password: TempPass123!)")
+    print("-- 2. Verify data integrity by checking row counts")
+    print("-- 3. Test application functionality")
+
+if __name__ == '__main__':
+    main()
