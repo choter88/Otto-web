@@ -296,16 +296,33 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
     return { background: 'hsl(0 0% 90% / 0.15)', text: 'hsl(0 0% 40%)' };
   };
 
+  // Memoize notification rules as a dictionary for O(1) lookup
+  const notificationRulesMap = useMemo(() => {
+    const map: Record<string, any> = {};
+    notificationRules.forEach((rule: any) => {
+      if (rule.enabled && rule.maxDays != null) {
+        map[rule.status] = rule;
+      }
+    });
+    return map;
+  }, [notificationRules]);
+
   const isJobOverdue = useCallback((job: Job) => {
-    const rule = notificationRules.find((r: any) => r.status === job.status && r.enabled);
-    if (!rule) return false;
+    const rule = notificationRulesMap[job.status];
+    if (!rule || rule.maxDays == null) return false;
+
+    // Use statusChangedAt if available, otherwise fall back to createdAt
+    const relevantDate = job.statusChangedAt || job.createdAt;
+    if (!relevantDate) return false;
+
+    const statusDate = new Date(relevantDate);
+    if (isNaN(statusDate.getTime())) return false; // Invalid date
 
     const cutoffDate = new Date();
     cutoffDate.setDate(cutoffDate.getDate() - rule.maxDays);
     
-    const statusChangedDate = new Date(job.statusChangedAt);
-    return statusChangedDate <= cutoffDate;
-  }, [notificationRules]);
+    return statusDate <= cutoffDate;
+  }, [notificationRulesMap]);
 
   const getDestinationBadgeColor = (destination: string) => {
     // Check if there's a custom color defined in settings (by ID or label)
