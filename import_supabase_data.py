@@ -9,7 +9,8 @@ import sys
 from datetime import datetime
 
 # Temporary password for all users (they'll need to reset)
-TEMP_PASSWORD = "$scrypt$N=32768,r=8,p=1,maxmem=67108864$mF7jFV+Qrm0A6p0uWMqKVcWNjfHfXdpfOdEvd7+3KS8=$hv9UjBPHBX5pAb6hJmGQm8nTsz6D7kJe8WhF+OVBu1MwEYa0E3cQmGvUqJzP3m3vf8kPpK2cRvLu6G3hWqN8eg=="
+# Hash for "TempPass123!" in {hash}.{salt} format expected by Replit auth system
+TEMP_PASSWORD = "689d290e41d29a7d10245431f107e93bb5ab4d8848b431ce79335294b050bf0b3f8f636b4bb09119e24bbaa6bd3ff72cc2884fa9ff3b257978befa05ec67880e.bcaecd7cbdb86297f26cdd368af6209d"
 
 def escape_sql_string(value):
     """Escape a string for SQL insertion"""

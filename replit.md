@@ -6,6 +6,16 @@ Otto Tracker is a comprehensive job/order management system for optometry practi
 
 ## Recent Changes (October 2025)
 
+**Data Migration from Lovable/Supabase (COMPLETED):**
+- Successfully migrated production data from Supabase to Replit PostgreSQL
+- Imported 4 offices, 5 users, 58 active jobs, 44 archived jobs, 12 comments, 168 status history records, and 8 notification rules
+- Schema adapted: Converted job_type and status from enums to varchar(50) to support office-specific custom values
+- Made phone and created_by fields nullable in jobs/archived_jobs tables for legacy data compatibility
+- Preserved all custom statuses (status_1758832364028, status_1758929953866, status_1759026641002) and JSONB office settings
+- Created Python migration script (import_supabase_data.py) for repeatable imports with edge case handling
+- All users have temporary password "TempPass123!" and must reset on first login
+- Migration artifacts retained in repo: import_supabase_data.py, migration_import.sql, CSV files in attached_assets/
+
 **UI/UX Improvements:**
 - Jobs table search now filters by patient name only (first initial + last name) with "Search patients" placeholder
 - All destination badges now display colored backgrounds correctly (fixed ID/label matching logic)
@@ -50,7 +60,7 @@ Preferred communication style: Simple, everyday language.
 - `notification_rules`, `notifications`: Configurable alerts and in-app notifications.
 - `admin_audit_logs`: Platform-wide admin action audit.
 - `sms_opt_ins`, `sms_logs`: SMS consent and delivery tracking.
-**Schema Design Principles:** UUID primary keys, timestamps, JSONB for flexible data, foreign key relationships, and enums for fixed value sets.
+**Schema Design Principles:** UUID primary keys, timestamps, JSONB for flexible data, foreign key relationships, and varchar for extensible value sets (job_type and status support office-specific custom values).
 **Status Workflow:** Jobs progress through `job_created` → `ordered` → `in_progress` → `quality_check` → `ready_for_pickup` → `completed` or `cancelled`.
 
 ### Real-Time Features
