@@ -290,6 +290,8 @@ export const insertJobSchema = createInsertSchema(jobs).omit({
   updatedAt: true,
   orderId: true,
 }).extend({
+  jobType: z.string().min(1, "Job type is required"),
+  status: z.string().min(1, "Status is required"),
   statusChangedAt: z.date().or(z.string().transform(str => new Date(str))).optional(),
 });
 
