@@ -617,7 +617,8 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
                         color: getDestinationBadgeColor(job.orderDestination).text
                       }}
                     >
-                      {job.orderDestination}
+                      {customOrderDestinations.find((d: any) => d.id === job.orderDestination)?.label || 
+                       job.orderDestination}
                     </Badge>
                   </TableCell>
                   {customColumns.map((column: any) => (
