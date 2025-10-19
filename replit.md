@@ -30,6 +30,9 @@ Otto Tracker is a comprehensive job/order management system for optometry practi
 - Fixed invite link 404 error: Complete invitation acceptance flow with public verify endpoint, registration flow, and AcceptInvite page
 - Status position restrictions enhanced: Job Created always stays first, Completed always stays last (post-move validation prevents edge cases)
 - Notification rules now save instantly: Added optimistic updates to all mutations for immediate UI feedback with automatic rollback on errors
+- Custom job types/statuses/destinations now fully supported: Removed hardcoded enum validation to accept any office-specific custom values (e.g., "rx", "status_1758832364028")
+- Destination display fixed: Badges now show proper labels (e.g., "Zeiss Surfacing") instead of IDs (e.g., "destination_1758834102413")
+- Job edit form now saves destination IDs consistently instead of mixing IDs and labels
 
 ## User Preferences
 
