@@ -311,11 +311,10 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
     const rule = notificationRulesMap[job.status];
     if (!rule || rule.maxDays == null) return false;
 
-    // Use statusChangedAt if available, otherwise fall back to createdAt
-    const relevantDate = job.statusChangedAt || job.createdAt;
-    if (!relevantDate) return false;
+    // Only use statusChangedAt - this tracks when the job entered its current status
+    if (!job.statusChangedAt) return false;
 
-    const statusDate = new Date(relevantDate);
+    const statusDate = new Date(job.statusChangedAt);
     if (isNaN(statusDate.getTime())) return false; // Invalid date
 
     const cutoffDate = new Date();
