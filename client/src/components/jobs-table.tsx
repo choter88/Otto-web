@@ -57,6 +57,11 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
     enabled: !!user?.officeId,
   });
 
+  const { data: notificationRules = [] } = useQuery<any[]>({
+    queryKey: ["/api/notification-rules"],
+    enabled: !!user?.officeId,
+  });
+
   const updateJobMutation = useMutation({
     mutationFn: async ({ id, updates }: { id: string; updates: Partial<Job> }) => {
       const res = await apiRequest("PUT", `/api/jobs/${id}`, updates);
@@ -290,6 +295,17 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
     // Final fallback
     return { background: 'hsl(0 0% 90% / 0.15)', text: 'hsl(0 0% 40%)' };
   };
+
+  const isJobOverdue = useCallback((job: Job) => {
+    const rule = notificationRules.find((r: any) => r.status === job.status && r.enabled);
+    if (!rule) return false;
+
+    const cutoffDate = new Date();
+    cutoffDate.setDate(cutoffDate.getDate() - rule.maxDays);
+    
+    const statusChangedDate = new Date(job.statusChangedAt);
+    return statusChangedDate <= cutoffDate;
+  }, [notificationRules]);
 
   const getDestinationBadgeColor = (destination: string) => {
     // Check if there's a custom color defined in settings (by ID or label)
@@ -555,9 +571,35 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
                     />
                   </TableCell>
                   <TableCell>
-                    <span className="font-medium">
-                      {job.patientFirstInitial}. {job.patientLastName}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium">
+                        {job.patientFirstInitial}. {job.patientLastName}
+                      </span>
+                      {job.isRedoJob && (
+                        <Badge 
+                          className="text-xs px-1.5 py-0 h-5 border-0"
+                          style={{
+                            backgroundColor: 'hsl(38 92% 50% / 0.15)',
+                            color: 'hsl(38 92% 40%)'
+                          }}
+                          data-testid={`badge-redo-${job.id}`}
+                        >
+                          REDO
+                        </Badge>
+                      )}
+                      {isJobOverdue(job) && (
+                        <Badge 
+                          className="text-xs px-1.5 py-0 h-5 border-0"
+                          style={{
+                            backgroundColor: 'hsl(0 84% 60% / 0.15)',
+                            color: 'hsl(0 84% 50%)'
+                          }}
+                          data-testid={`badge-overdue-${job.id}`}
+                        >
+                          OVERDUE
+                        </Badge>
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell>
                     <Badge 
