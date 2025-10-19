@@ -123,27 +123,70 @@ def generate_users_insert(rows):
     
     return statements
 
-def generate_jobs_insert(rows):
+def generate_jobs_insert(rows, active_job_ids):
     """Generate INSERT statements for jobs"""
     statements = []
-    statements.append("\n-- Import Jobs")
+    statements.append("\n-- Import Jobs (sorted: originals first, then redos)")
     
-    for row in rows:
+    # Sort jobs: jobs without original_job_id first, then jobs with original_job_id
+    # This ensures originals are inserted before their redos
+    sorted_rows = sorted(rows, key=lambda r: (
+        bool(r.get('original_job_id') and r['original_job_id'] in active_job_ids), 
+        r.get('id', '')
+    ))
+    
+    counter = 1
+    for row in sorted_rows:
         cols = []
         vals = []
         
-        # Required fields
-        for col in ['id', 'order_id', 'patient_first_initial', 'patient_last_name', 
-                    'job_type', 'status', 'order_destination', 'office_id']:
-            if row.get(col):
-                cols.append(col)
-                vals.append(format_value(row[col], is_timestamp=(col in ['created_at', 'updated_at', 'status_changed_at'])))
+        # Handle each required field individually
+        cols.append('id')
+        vals.append(format_value(row['id']))
+        
+        cols.append('patient_first_initial')
+        vals.append(format_value(row['patient_first_initial']))
+        
+        cols.append('patient_last_name')
+        vals.append(format_value(row['patient_last_name']))
+        
+        cols.append('job_type')
+        vals.append(format_value(row['job_type']))
+        
+        cols.append('status')
+        vals.append(format_value(row['status']))
+        
+        # Handle order_destination - use "Unknown" if missing
+        cols.append('order_destination')
+        if row.get('order_destination'):
+            vals.append(format_value(row['order_destination']))
+        else:
+            vals.append("'Unknown'")
+        
+        cols.append('office_id')
+        vals.append(format_value(row['office_id']))
+        
+        # Handle order_id - generate if missing
+        cols.append('order_id')
+        if row.get('order_id'):
+            vals.append(format_value(row['order_id']))
+        else:
+            vals.append(f"'MIGRATED-{counter:04d}'")
+            counter += 1
         
         # Optional fields
-        for col in ['phone', 'created_by', 'notes', 'assigned_to', 'original_job_id']:
+        for col in ['phone', 'created_by', 'notes', 'assigned_to']:
             if row.get(col):
                 cols.append(col)
                 vals.append(format_value(row[col]))
+        
+        # Handle original_job_id - only include if original job is still active
+        # Set to NULL if original is archived or doesn't exist
+        if row.get('original_job_id'):
+            if row['original_job_id'] in active_job_ids:
+                cols.append('original_job_id')
+                vals.append(format_value(row['original_job_id']))
+            # else: skip it (NULL) - original is archived or doesn't exist
         
         # Timestamps
         for col in ['created_at', 'updated_at', 'status_changed_at']:
@@ -171,16 +214,48 @@ def generate_archived_jobs_insert(rows):
     statements = []
     statements.append("\n-- Import Archived Jobs")
     
+    counter = 1
     for row in rows:
         cols = []
         vals = []
         
-        # Required fields
-        for col in ['id', 'order_id', 'patient_first_initial', 'patient_last_name',
-                    'job_type', 'final_status', 'order_destination', 'office_id']:
-            if row.get(col):
-                cols.append(col)
-                vals.append(format_value(row[col]))
+        # Handle each required field individually
+        cols.append('id')
+        vals.append(format_value(row['id']))
+        
+        cols.append('patient_first_initial')
+        vals.append(format_value(row['patient_first_initial']))
+        
+        cols.append('patient_last_name')
+        vals.append(format_value(row['patient_last_name']))
+        
+        cols.append('job_type')
+        vals.append(format_value(row['job_type']))
+        
+        # Handle order_destination - use "Unknown" if missing
+        cols.append('order_destination')
+        if row.get('order_destination'):
+            vals.append(format_value(row['order_destination']))
+        else:
+            vals.append("'Unknown'")
+        
+        cols.append('office_id')
+        vals.append(format_value(row['office_id']))
+        
+        # Map status -> final_status for archived jobs (use "Unknown" if missing)
+        cols.append('final_status')
+        if row.get('status'):
+            vals.append(format_value(row['status']))
+        else:
+            vals.append("'Unknown'")
+        
+        # Handle order_id - generate if missing
+        cols.append('order_id')
+        if row.get('order_id'):
+            vals.append(format_value(row['order_id']))
+        else:
+            vals.append(f"'ARCHIVED-{counter:04d}'")
+            counter += 1
         
         # Optional fields
         for col in ['phone', 'created_by', 'notes', 'assigned_to', 'previous_status', 'original_job_id']:
@@ -189,10 +264,15 @@ def generate_archived_jobs_insert(rows):
                 vals.append(format_value(row[col]))
         
         # Timestamps
-        for col in ['original_created_at', 'archived_at', 'completed_at']:
+        for col in ['archived_at', 'completed_at']:
             if row.get(col):
                 cols.append(col)
                 vals.append(format_value(row[col], is_timestamp=True))
+        
+        # Map created_at -> original_created_at for archived jobs
+        if row.get('created_at'):
+            cols.append('original_created_at')
+            vals.append(format_value(row['created_at'], is_timestamp=True))
         
         # Boolean fields
         if row.get('is_redo_job'):
@@ -209,12 +289,15 @@ def generate_archived_jobs_insert(rows):
     
     return statements
 
-def generate_comments_insert(rows):
-    """Generate INSERT statements for job_comments"""
+def generate_comments_insert(rows, active_job_ids):
+    """Generate INSERT statements for job_comments (only for active jobs)"""
     statements = []
-    statements.append("\n-- Import Job Comments")
+    statements.append("\n-- Import Job Comments (only for active jobs)")
     
     for row in rows:
+        # Skip comments for archived jobs
+        if row['job_id'] not in active_job_ids:
+            continue
         cols = ['id', 'job_id', 'author_id', 'content']
         vals = [
             format_value(row['id']),
@@ -234,12 +317,15 @@ def generate_comments_insert(rows):
     
     return statements
 
-def generate_status_history_insert(rows):
-    """Generate INSERT statements for job_status_history"""
+def generate_status_history_insert(rows, active_job_ids):
+    """Generate INSERT statements for job_status_history (only for active jobs)"""
     statements = []
-    statements.append("\n-- Import Job Status History")
+    statements.append("\n-- Import Job Status History (only for active jobs)")
     
     for row in rows:
+        # Skip history for archived jobs
+        if row['job_id'] not in active_job_ids:
+            continue
         cols = ['id', 'job_id', 'new_status', 'changed_by']
         vals = [
             format_value(row['id']),
@@ -329,7 +415,8 @@ def main():
     
     print(f"\n-- 3. Import {len(read_csv_file('attached_assets/jobs_rows_1760830134264.csv')) - 1} Jobs")
     jobs = read_csv_file('attached_assets/jobs_rows_1760830134264.csv')
-    for stmt in generate_jobs_insert(jobs):
+    active_job_ids_temp = {row['id'] for row in jobs}
+    for stmt in generate_jobs_insert(jobs, active_job_ids_temp):
         print(stmt)
     
     print(f"\n-- 4. Import Archived Jobs")
@@ -337,14 +424,18 @@ def main():
     for stmt in generate_archived_jobs_insert(archived_jobs):
         print(stmt)
     
-    print(f"\n-- 5. Import {len(read_csv_file('attached_assets/job_comments_rows_1760830134264.csv')) - 1} Job Comments")
+    # Get active job IDs for filtering
+    jobs = read_csv_file('attached_assets/jobs_rows_1760830134264.csv')
+    active_job_ids = {row['id'] for row in jobs}
+    
+    print(f"\n-- 5. Import Job Comments (filtered to active jobs only)")
     comments = read_csv_file('attached_assets/job_comments_rows_1760830134264.csv')
-    for stmt in generate_comments_insert(comments):
+    for stmt in generate_comments_insert(comments, active_job_ids):
         print(stmt)
     
-    print(f"\n-- 6. Import {len(read_csv_file('attached_assets/job_status_history_rows_1760830134264.csv')) - 1} Status History Records")
+    print(f"\n-- 6. Import Status History (filtered to active jobs only)")
     history = read_csv_file('attached_assets/job_status_history_rows_1760830134264.csv')
-    for stmt in generate_status_history_insert(history):
+    for stmt in generate_status_history_insert(history, active_job_ids):
         print(stmt)
     
     print(f"\n-- 7. Import {len(read_csv_file('attached_assets/notification_rules_rows_1760830134264.csv')) - 1} Notification Rules")
