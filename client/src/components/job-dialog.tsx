@@ -25,12 +25,8 @@ const jobSchema = z.object({
     (val) => !val || val.replace(/\D/g, '').length >= 10,
     { message: "Phone number must be at least 10 digits when provided" }
   ),
-  jobType: z.enum(["contacts", "glasses", "sunglasses", "prescription"], {
-    required_error: "Please select a job type",
-  }),
-  status: z.enum(["job_created", "ordered", "in_progress", "quality_check", "ready_for_pickup", "completed", "cancelled"], {
-    required_error: "Please select a status",
-  }),
+  jobType: z.string().min(1, "Please select a job type"),
+  status: z.string().min(1, "Please select a status"),
   orderDestination: z.string().min(1, "Order destination is required"),
   createdAt: z.string().refine(date => new Date(date) <= new Date(), "Creation date cannot be in the future"),
   isRedoJob: z.boolean().default(false),
@@ -409,7 +405,7 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
                       <SelectContent>
                         {customOrderDestinations.length > 0 ? (
                           customOrderDestinations.map((destination: any) => (
-                            <SelectItem key={destination.id} value={destination.label}>
+                            <SelectItem key={destination.id} value={destination.id}>
                               {destination.label}
                             </SelectItem>
                           ))
