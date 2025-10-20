@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback, memo } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { X, Send, Trash2, Pencil, Check } from "lucide-react";
+import { X, Send, Trash2, Pencil, Check, AlertTriangle } from "lucide-react";
 import { format } from "date-fns";
 import type { Job, JobComment } from "@shared/schema";
 
@@ -297,13 +298,23 @@ export default function CommentsSidebar({ open, onOpenChange, job }: CommentsSid
                 {getInitials(comment.author?.firstName, comment.author?.lastName)}
               </div>
               <div className="flex-1">
-                <div className="flex items-baseline gap-2 mb-1">
+                <div className="flex items-baseline gap-2 mb-1 flex-wrap">
                   <span className="font-semibold text-sm">
                     {comment.author?.firstName} {comment.author?.lastName}
                   </span>
                   <span className="text-xs text-muted-foreground">
                     {format(new Date(comment.createdAt), 'MMM d, h:mm a')}
                   </span>
+                  {(comment as any).isOverdueComment && (
+                    <Badge 
+                      variant="destructive" 
+                      className="h-5 px-2 text-xs"
+                      data-testid={`badge-overdue-comment-${comment.id}`}
+                    >
+                      <AlertTriangle className="h-3 w-3 mr-1" />
+                      Overdue
+                    </Badge>
+                  )}
                   {comment.authorId === user?.id && editingCommentId !== comment.id && (
                     <>
                       <Button
