@@ -82,11 +82,6 @@ export default function Sidebar({ activeTab, onTabChange }: SidebarProps) {
       label: "Team",
       icon: Users,
     },
-    {
-      id: "settings",
-      label: "Settings",
-      icon: Settings,
-    },
   ];
 
   return (
