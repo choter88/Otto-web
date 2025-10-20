@@ -409,6 +409,7 @@ export class DatabaseStorage implements IStorage {
         jobId: jobComments.jobId,
         authorId: jobComments.authorId,
         content: jobComments.content,
+        isOverdueComment: jobComments.isOverdueComment,
         createdAt: jobComments.createdAt,
         author: {
           id: users.id,
