@@ -2,12 +2,14 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
-import { AlertTriangle, Phone, MessageSquare, FileText } from "lucide-react";
-import { format, differenceInDays } from "date-fns";
+import { AlertTriangle, FileText } from "lucide-react";
+import { format } from "date-fns";
 import { useState } from "react";
 import type { Office, NotificationRule } from "@shared/schema";
 
@@ -54,24 +56,31 @@ export default function OverdueJobs({ jobs, searchQuery = "" }: OverdueJobsProps
     },
   });
 
-  const sendSMSMutation = useMutation({
-    mutationFn: async ({ jobId, phone, message }: { jobId: string; phone: string; message: string }) => {
-      const res = await apiRequest("POST", "/api/sms/send", {
-        jobId,
-        phone: phone.replace(/\D/g, ''),
-        message,
+  const [noteDialogOpen, setNoteDialogOpen] = useState(false);
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [noteContent, setNoteContent] = useState("");
+
+  const addNoteMutation = useMutation({
+    mutationFn: async ({ jobId, content }: { jobId: string; content: string }) => {
+      const res = await apiRequest("POST", `/api/jobs/${jobId}/comments`, {
+        content,
+        isOverdueComment: true,
       });
       return res.json();
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs"] });
       toast({
-        title: "SMS Sent",
-        description: "SMS notification sent successfully.",
+        title: "Note Added",
+        description: "Your note has been added to this job.",
       });
+      setNoteDialogOpen(false);
+      setNoteContent("");
+      setSelectedJobId(null);
     },
     onError: (error: Error) => {
       toast({
-        title: "SMS Failed",
+        title: "Error",
         description: error.message,
         variant: "destructive",
       });
@@ -96,21 +105,15 @@ export default function OverdueJobs({ jobs, searchQuery = "" }: OverdueJobsProps
     });
   };
 
-  const handleSendSMS = (job: any) => {
-    const template = (office?.settings as any)?.smsTemplates?.overdue || 
-      "Reminder: Your {job_type} has been {status} for {days} days. Please contact us.";
-    
-    const message = template
-      .replace('{job_type}', job.jobType)
-      .replace('{status}', job.status)
-      .replace('{days}', job.daysOverdue.toString())
-      .replace('{office_phone}', office?.phone || '');
+  const handleAddNote = (jobId: string) => {
+    setSelectedJobId(jobId);
+    setNoteDialogOpen(true);
+  };
 
-    sendSMSMutation.mutate({
-      jobId: job.id,
-      phone: job.phone,
-      message,
-    });
+  const handleSubmitNote = () => {
+    if (noteContent.trim() && selectedJobId) {
+      addNoteMutation.mutate({ jobId: selectedJobId, content: noteContent.trim() });
+    }
   };
 
   const getSeverityBadge = (severity: string) => {
@@ -228,29 +231,11 @@ export default function OverdueJobs({ jobs, searchQuery = "" }: OverdueJobsProps
               </div>
 
               <div className="flex items-center gap-3 mt-4 pt-4 border-t border-border">
-                <Button size="sm" asChild data-testid={`button-call-${job.id}`}>
-                  <a href={`tel:${job.phone}`}>
-                    <Phone className="mr-2 h-4 w-4" />
-                    Call: {job.phone?.replace(/(\d{3})(\d{3})(\d{4})/, '($1) $2-$3')}
-                  </a>
-                </Button>
-
-                <Button 
-                  variant="secondary" 
-                  size="sm"
-                  onClick={() => handleSendSMS(job)}
-                  disabled={sendSMSMutation.isPending}
-                  data-testid={`button-sms-${job.id}`}
-                >
-                  <MessageSquare className="mr-2 h-4 w-4" />
-                  Send SMS
-                </Button>
-
                 <Select
                   value={job.status}
                   onValueChange={(newStatus) => handleStatusChange(job.id, newStatus)}
                 >
-                  <SelectTrigger className="w-40" data-testid={`select-status-${job.id}`}>
+                  <SelectTrigger className="w-48" data-testid={`select-status-${job.id}`}>
                     <SelectValue placeholder="Update Status" />
                   </SelectTrigger>
                   <SelectContent>
@@ -271,7 +256,12 @@ export default function OverdueJobs({ jobs, searchQuery = "" }: OverdueJobsProps
                   </SelectContent>
                 </Select>
 
-                <Button variant="outline" size="sm" data-testid={`button-note-${job.id}`}>
+                <Button 
+                  variant="outline" 
+                  size="sm"
+                  onClick={() => handleAddNote(job.id)}
+                  data-testid={`button-note-${job.id}`}
+                >
                   <FileText className="mr-2 h-4 w-4" />
                   Add Note
                 </Button>
@@ -303,6 +293,43 @@ export default function OverdueJobs({ jobs, searchQuery = "" }: OverdueJobsProps
           </div>
         </CardContent>
       </Card>
+
+      {/* Add Note Dialog */}
+      <Dialog open={noteDialogOpen} onOpenChange={setNoteDialogOpen}>
+        <DialogContent data-testid="dialog-add-note">
+          <DialogHeader>
+            <DialogTitle>Add Overdue Note</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <Textarea
+              placeholder="Enter your note about this overdue job..."
+              value={noteContent}
+              onChange={(e) => setNoteContent(e.target.value)}
+              rows={4}
+              data-testid="textarea-note-content"
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setNoteDialogOpen(false);
+                setNoteContent("");
+              }}
+              data-testid="button-cancel-note"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSubmitNote}
+              disabled={!noteContent.trim() || addNoteMutation.isPending}
+              data-testid="button-submit-note"
+            >
+              {addNoteMutation.isPending ? "Adding..." : "Add Note"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
