@@ -112,6 +112,7 @@ export const jobComments = pgTable("job_comments", {
   jobId: uuid("job_id").references(() => jobs.id, { onDelete: 'cascade' }).notNull(),
   authorId: uuid("author_id").references(() => users.id).notNull(),
   content: text("content").notNull(),
+  isOverdueComment: boolean("is_overdue_comment").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
