@@ -13,7 +13,8 @@ import {
   Settings, 
   Shield,
   MoreVertical,
-  LogOut
+  LogOut,
+  Star
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Job, Office } from "@shared/schema";
@@ -36,6 +37,11 @@ export default function Sidebar({ activeTab, onTabChange }: SidebarProps) {
     enabled: !!user?.officeId,
   });
 
+  const { data: flaggedJobs = [] } = useQuery<any[]>({
+    queryKey: ["/api/jobs/flagged"],
+    enabled: !!user?.officeId,
+  });
+
   const { data: office } = useQuery<Office>({
     queryKey: ["/api/offices", user?.officeId],
     enabled: !!user?.officeId,
@@ -43,12 +49,19 @@ export default function Sidebar({ activeTab, onTabChange }: SidebarProps) {
 
   const activeJobsCount = jobs.length;
   const overdueCount = overdueJobs.length;
+  const flaggedCount = flaggedJobs.length;
 
   const handleLogout = () => {
     logoutMutation.mutate();
   };
 
   const menuItems = [
+    {
+      id: "important",
+      label: "Important",
+      icon: Star,
+      badge: flaggedCount > 0 ? flaggedCount : null,
+    },
     {
       id: "all",
       label: "All Jobs",

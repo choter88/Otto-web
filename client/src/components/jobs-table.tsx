@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
-import { Search, Plus, Edit, Trash2, MessageSquare, ChevronUp, ChevronDown } from "lucide-react";
+import { Search, Plus, Edit, Trash2, MessageSquare, ChevronUp, ChevronDown, Star } from "lucide-react";
 import JobDialog from "./job-dialog";
 import CommentsSidebar from "./comments-sidebar";
 import type { Job } from "@shared/schema";
@@ -60,6 +60,11 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
   const { data: notificationRules = [] } = useQuery<any[]>({
     queryKey: ["/api/notification-rules"],
     enabled: !!user?.officeId,
+  });
+
+  const { data: flaggedJobIds = [] } = useQuery<string[]>({
+    queryKey: ["/api/jobs/flagged"],
+    enabled: !!user?.id,
   });
 
   const updateJobMutation = useMutation({
@@ -129,6 +134,75 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/jobs"] });
+    },
+  });
+
+  const flagJobMutation = useMutation({
+    mutationFn: async (jobId: string) => {
+      const res = await apiRequest("POST", `/api/jobs/${jobId}/flag`, {});
+      return res.json();
+    },
+    onMutate: async (jobId) => {
+      await queryClient.cancelQueries({ queryKey: ["/api/jobs/flagged"] });
+      
+      const previousFlaggedIds = queryClient.getQueryData(["/api/jobs/flagged"]);
+      
+      queryClient.setQueryData(["/api/jobs/flagged"], (old: string[] | undefined) => 
+        old ? [...old, jobId] : [jobId]
+      );
+      
+      return { previousFlaggedIds };
+    },
+    onError: (error: Error, variables, context) => {
+      queryClient.setQueryData(["/api/jobs/flagged"], context?.previousFlaggedIds);
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+    onSuccess: () => {
+      toast({
+        title: "Success",
+        description: "Job flagged as important.",
+      });
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/flagged"] });
+    },
+  });
+
+  const unflagJobMutation = useMutation({
+    mutationFn: async (jobId: string) => {
+      await apiRequest("DELETE", `/api/jobs/${jobId}/flag`);
+    },
+    onMutate: async (jobId) => {
+      await queryClient.cancelQueries({ queryKey: ["/api/jobs/flagged"] });
+      
+      const previousFlaggedIds = queryClient.getQueryData(["/api/jobs/flagged"]);
+      
+      queryClient.setQueryData(["/api/jobs/flagged"], (old: string[] | undefined) => 
+        old ? old.filter(id => id !== jobId) : []
+      );
+      
+      return { previousFlaggedIds };
+    },
+    onError: (error: Error, variables, context) => {
+      queryClient.setQueryData(["/api/jobs/flagged"], context?.previousFlaggedIds);
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+    onSuccess: () => {
+      toast({
+        title: "Success",
+        description: "Job unflagged.",
+      });
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/jobs/flagged"] });
     },
   });
 
@@ -244,6 +318,14 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
     setSelectedJobForComments(job);
     setCommentsSidebarOpen(true);
   }, []);
+
+  const handleToggleFlag = useCallback((jobId: string) => {
+    if (flaggedJobIds.includes(jobId)) {
+      unflagJobMutation.mutate(jobId);
+    } else {
+      flagJobMutation.mutate(jobId);
+    }
+  }, [flaggedJobIds, flagJobMutation, unflagJobMutation]);
 
   const handleSort = useCallback((column: string) => {
     if (sortBy === column) {
@@ -505,6 +587,7 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
                     data-testid="checkbox-select-all"
                   />
                 </TableHead>
+                <TableHead className="w-12"></TableHead>
                 <TableHead className="cursor-pointer hover:text-primary" onClick={() => handleSort("patientLastName")}>
                   <div className="flex items-center gap-1">
                     Patient
@@ -585,6 +668,22 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
                         }
                       }}
                     />
+                  </TableCell>
+                  <TableCell onClick={(e) => e.stopPropagation()}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 w-8 p-0"
+                      onClick={() => handleToggleFlag(job.id)}
+                      data-testid={`button-flag-${job.id}`}
+                    >
+                      <Star 
+                        className={cn(
+                          "h-4 w-4",
+                          flaggedJobIds.includes(job.id) ? "fill-yellow-500 text-yellow-500" : "text-muted-foreground"
+                        )}
+                      />
+                    </Button>
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2">

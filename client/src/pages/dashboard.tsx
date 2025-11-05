@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
-import { Redirect } from "wouter";
+import { Redirect, useLocation } from "wouter";
 import Sidebar from "@/components/sidebar";
 import JobsTable from "@/components/jobs-table";
 import PastJobs from "@/components/past-jobs";
@@ -8,6 +8,7 @@ import OverdueJobs from "@/components/overdue-jobs";
 import TeamPage from "@/components/team-page";
 import NotificationRules from "@/components/notification-rules";
 import AnalyticsDashboard from "@/components/analytics-dashboard";
+import ImportantJobs from "@/pages/important-jobs";
 import NotificationBell from "@/components/notification-bell";
 import SettingsModal from "@/components/settings-modal";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,16 @@ import type { Job, ArchivedJob, Office } from "@shared/schema";
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const [location, setLocation] = useLocation();
   const [activeTab, setActiveTab] = useState("all");
+
+  const handleTabChange = (tab: string) => {
+    if (tab === "important") {
+      setLocation("/important");
+    } else {
+      setActiveTab(tab);
+    }
+  };
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   // Redirect to office setup if no office
@@ -68,7 +78,7 @@ export default function Dashboard() {
 
   return (
     <div className="flex h-screen bg-background">
-      <Sidebar activeTab={activeTab} onTabChange={setActiveTab} />
+      <Sidebar activeTab={activeTab} onTabChange={handleTabChange} />
       
       <main className="flex-1 flex flex-col overflow-hidden">
         {/* Header */}
