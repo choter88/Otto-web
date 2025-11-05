@@ -62,10 +62,12 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
     enabled: !!user?.officeId,
   });
 
-  const { data: flaggedJobIds = [] } = useQuery<string[]>({
+  const { data: flaggedJobs = [] } = useQuery<any[]>({
     queryKey: ["/api/jobs/flagged"],
     enabled: !!user?.id,
   });
+
+  const flaggedJobIds = useMemo(() => flaggedJobs.map((job: any) => job.id), [flaggedJobs]);
 
   const updateJobMutation = useMutation({
     mutationFn: async ({ id, updates }: { id: string; updates: Partial<Job> }) => {
@@ -145,16 +147,19 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
     onMutate: async (jobId) => {
       await queryClient.cancelQueries({ queryKey: ["/api/jobs/flagged"] });
       
-      const previousFlaggedIds = queryClient.getQueryData(["/api/jobs/flagged"]);
+      const previousFlagged = queryClient.getQueryData(["/api/jobs/flagged"]);
       
-      queryClient.setQueryData(["/api/jobs/flagged"], (old: string[] | undefined) => 
-        old ? [...old, jobId] : [jobId]
-      );
+      const jobToAdd = jobs.find(j => j.id === jobId);
+      if (jobToAdd) {
+        queryClient.setQueryData(["/api/jobs/flagged"], (old: any[] | undefined) => 
+          old ? [...old, jobToAdd] : [jobToAdd]
+        );
+      }
       
-      return { previousFlaggedIds };
+      return { previousFlagged };
     },
     onError: (error: Error, variables, context) => {
-      queryClient.setQueryData(["/api/jobs/flagged"], context?.previousFlaggedIds);
+      queryClient.setQueryData(["/api/jobs/flagged"], context?.previousFlagged);
       toast({
         title: "Error",
         description: error.message,
@@ -179,16 +184,16 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
     onMutate: async (jobId) => {
       await queryClient.cancelQueries({ queryKey: ["/api/jobs/flagged"] });
       
-      const previousFlaggedIds = queryClient.getQueryData(["/api/jobs/flagged"]);
+      const previousFlagged = queryClient.getQueryData(["/api/jobs/flagged"]);
       
-      queryClient.setQueryData(["/api/jobs/flagged"], (old: string[] | undefined) => 
-        old ? old.filter(id => id !== jobId) : []
+      queryClient.setQueryData(["/api/jobs/flagged"], (old: any[] | undefined) => 
+        old ? old.filter((job: any) => job.id !== jobId) : []
       );
       
-      return { previousFlaggedIds };
+      return { previousFlagged };
     },
     onError: (error: Error, variables, context) => {
-      queryClient.setQueryData(["/api/jobs/flagged"], context?.previousFlaggedIds);
+      queryClient.setQueryData(["/api/jobs/flagged"], context?.previousFlagged);
       toast({
         title: "Error",
         description: error.message,
