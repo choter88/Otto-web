@@ -67,7 +67,7 @@ export default function ImportantJobs() {
 
   const unflagMutation = useMutation({
     mutationFn: async (jobId: string) => {
-      return apiRequest(`/api/jobs/${jobId}/flag`, "DELETE");
+      return apiRequest("DELETE", `/api/jobs/${jobId}/flag`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/jobs/flagged"] });
@@ -104,8 +104,9 @@ export default function ImportantJobs() {
   const loadSummary = async (jobId: string) => {
     setLoadingSummaries((prev) => new Set(prev).add(jobId));
     try {
-      const response = await apiRequest(`/api/jobs/${jobId}/summary`, "POST");
-      setSummaries((prev) => ({ ...prev, [jobId]: response.summary }));
+      const response = await apiRequest("POST", `/api/jobs/${jobId}/summary`, {});
+      const data = await response.json();
+      setSummaries((prev) => ({ ...prev, [jobId]: data.summary }));
     } catch (error) {
       console.error("Failed to load summary:", error);
       setSummaries((prev) => ({ ...prev, [jobId]: "Unable to generate summary." }));
