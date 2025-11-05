@@ -37,6 +37,17 @@ Otto Tracker is a comprehensive job/order management system for optometry practi
 - Destination display fixed: Badges now show proper labels (e.g., "Zeiss Surfacing") instead of IDs (e.g., "destination_1758834102413")
 - Job edit form now saves destination IDs consistently instead of mixing IDs and labels
 
+**Important Jobs Feature (November 2025):**
+- Users can flag jobs as important using star button in jobs table with optimistic UI updates
+- Important Jobs page is now the default landing page (/) showing flagged jobs with AI-generated summaries
+- AI summary service analyzes job data, status history, and comments to provide contextual insights
+- Each job card displays expanded comments view for better context
+- Star button shows filled yellow star for flagged jobs, outline for unflagged
+- Sidebar shows "Important" nav item with badge count of flagged jobs
+- OpenAI integration configured via Replit AI Integrations (billed to credits, no API key required)
+- Backend endpoints: POST/DELETE /api/jobs/:jobId/flag, GET /api/jobs/flagged, POST /api/jobs/:jobId/summary
+- Database: Added job_flags table with unique constraint on (user_id, job_id)
+
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.
