@@ -6,6 +6,7 @@ import { insertJobSchema, insertJobCommentSchema, insertNotificationRuleSchema, 
 import { sendSMS } from "./twilioClient";
 import { requireAdmin } from "./middleware";
 import { notifyJobStatusChange, notifyNewComment, notifyOverdueJob } from "./notification-service";
+import { generateJobSummary } from "./ai-summary-service";
 
 export function registerRoutes(app: Express): { server: Server; sessionMiddleware: any } {
   // Setup authentication
@@ -246,6 +247,87 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
       res.json(commentRead);
     } catch (error: any) {
       res.status(400).json({ error: error.message });
+    }
+  });
+
+  // Job flag routes
+  app.post("/api/jobs/:jobId/flag", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+
+    try {
+      const job = await storage.getJob(req.params.jobId);
+      if (!job || job.officeId !== req.user.officeId) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+
+      const flag = await storage.flagJob(req.user.id, req.params.jobId);
+      res.status(201).json(flag);
+    } catch (error: any) {
+      res.status(400).json({ error: error.message });
+    }
+  });
+
+  app.delete("/api/jobs/:jobId/flag", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+
+    try {
+      const job = await storage.getJob(req.params.jobId);
+      if (!job || job.officeId !== req.user.officeId) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+
+      await storage.unflagJob(req.user.id, req.params.jobId);
+      res.status(204).send();
+    } catch (error: any) {
+      res.status(400).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/jobs/flagged", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user.officeId) return res.status(400).json({ error: "No office associated" });
+
+    try {
+      const flaggedJobs = await storage.getFlaggedJobsByOffice(req.user.officeId);
+      res.json(flaggedJobs);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/jobs/:jobId/flagged-by", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+
+    try {
+      const job = await storage.getJob(req.params.jobId);
+      if (!job || job.officeId !== req.user.officeId) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+
+      const flaggedBy = await storage.getJobFlaggedBy(req.params.jobId);
+      res.json(flaggedBy);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // AI summary route
+  app.post("/api/jobs/:jobId/summary", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+
+    try {
+      const job = await storage.getJob(req.params.jobId);
+      if (!job || job.officeId !== req.user.officeId) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+
+      const office = await storage.getOffice(job.officeId);
+      const summary = await generateJobSummary(req.params.jobId, office?.settings || {});
+      
+      res.json({ summary });
+    } catch (error: any) {
+      console.error("Error generating summary:", error);
+      res.status(500).json({ error: error.message });
     }
   });
 

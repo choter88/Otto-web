@@ -7,6 +7,7 @@ import {
   invitations,
   jobComments,
   commentReads,
+  jobFlags,
   notificationRules,
   notifications,
   smsOptIns,
@@ -25,6 +26,8 @@ import {
   type JobCommentWithAuthor,
   type CommentRead,
   type InsertCommentRead,
+  type JobFlag,
+  type InsertJobFlag,
   type NotificationRule,
   type InsertNotificationRule,
   type Invitation,
@@ -77,6 +80,12 @@ export interface IStorage {
   getUnreadCommentJobIds(userId: string, officeId: string): Promise<string[]>;
   updateCommentRead(userId: string, jobId: string): Promise<CommentRead>;
   getJobCommentCounts(officeId: string): Promise<Record<string, number>>;
+
+  // Job flags
+  flagJob(userId: string, jobId: string): Promise<JobFlag>;
+  unflagJob(userId: string, jobId: string): Promise<void>;
+  getFlaggedJobsByOffice(officeId: string): Promise<any[]>;
+  getJobFlaggedBy(jobId: string): Promise<{ id: string; userId: string; firstName: string; lastName: string }[]>;
 
   // Join requests
   getJoinRequestsByOffice(officeId: string): Promise<any[]>;
@@ -547,6 +556,74 @@ export class DatabaseStorage implements IStorage {
       acc[jobId] = count;
       return acc;
     }, {} as Record<string, number>);
+  }
+
+  async flagJob(userId: string, jobId: string): Promise<JobFlag> {
+    const [flag] = await db
+      .insert(jobFlags)
+      .values({ userId, jobId })
+      .onConflictDoNothing()
+      .returning();
+    return flag;
+  }
+
+  async unflagJob(userId: string, jobId: string): Promise<void> {
+    await db
+      .delete(jobFlags)
+      .where(and(
+        eq(jobFlags.userId, userId),
+        eq(jobFlags.jobId, jobId)
+      ));
+  }
+
+  async getFlaggedJobsByOffice(officeId: string): Promise<any[]> {
+    const flaggedJobs = await db
+      .select({
+        id: jobs.id,
+        orderId: jobs.orderId,
+        patientFirstInitial: jobs.patientFirstInitial,
+        patientLastName: jobs.patientLastName,
+        phone: jobs.phone,
+        jobType: jobs.jobType,
+        status: jobs.status,
+        orderDestination: jobs.orderDestination,
+        officeId: jobs.officeId,
+        createdBy: jobs.createdBy,
+        statusChangedAt: jobs.statusChangedAt,
+        customColumnValues: jobs.customColumnValues,
+        isRedoJob: jobs.isRedoJob,
+        originalJobId: jobs.originalJobId,
+        notes: jobs.notes,
+        createdAt: jobs.createdAt,
+        updatedAt: jobs.updatedAt,
+        flaggedBy: {
+          id: jobFlags.userId,
+          firstName: users.firstName,
+          lastName: users.lastName,
+        }
+      })
+      .from(jobs)
+      .innerJoin(jobFlags, eq(jobFlags.jobId, jobs.id))
+      .innerJoin(users, eq(users.id, jobFlags.userId))
+      .where(eq(jobs.officeId, officeId))
+      .orderBy(desc(jobFlags.createdAt));
+    
+    return flaggedJobs;
+  }
+
+  async getJobFlaggedBy(jobId: string): Promise<{ id: string; userId: string; firstName: string; lastName: string }[]> {
+    const flaggedBy = await db
+      .select({
+        id: jobFlags.id,
+        userId: jobFlags.userId,
+        firstName: users.firstName,
+        lastName: users.lastName,
+      })
+      .from(jobFlags)
+      .innerJoin(users, eq(users.id, jobFlags.userId))
+      .where(eq(jobFlags.jobId, jobId));
+    
+    return flaggedBy;
   }
 
   async getJoinRequestsByOffice(officeId: string): Promise<any[]> {
