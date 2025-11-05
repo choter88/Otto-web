@@ -124,6 +124,14 @@ export const commentReads = pgTable("comment_reads", {
   lastReadAt: timestamp("last_read_at").defaultNow().notNull(),
 });
 
+// Job flags table (for marking jobs as important)
+export const jobFlags = pgTable("job_flags", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid("user_id").references(() => users.id).notNull(),
+  jobId: uuid("job_id").references(() => jobs.id, { onDelete: 'cascade' }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 // Job status history table
 export const jobStatusHistory = pgTable("job_status_history", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -306,6 +314,11 @@ export const insertCommentReadSchema = createInsertSchema(commentReads).omit({
   lastReadAt: true,
 });
 
+export const insertJobFlagSchema = createInsertSchema(jobFlags).omit({
+  id: true,
+  createdAt: true,
+});
+
 export const insertNotificationRuleSchema = createInsertSchema(notificationRules).omit({
   id: true,
   createdAt: true,
@@ -355,6 +368,8 @@ export type JobComment = typeof jobComments.$inferSelect;
 export type InsertJobComment = z.infer<typeof insertJobCommentSchema>;
 export type CommentRead = typeof commentReads.$inferSelect;
 export type InsertCommentRead = z.infer<typeof insertCommentReadSchema>;
+export type JobFlag = typeof jobFlags.$inferSelect;
+export type InsertJobFlag = z.infer<typeof insertJobFlagSchema>;
 export type NotificationRule = typeof notificationRules.$inferSelect;
 export type InsertNotificationRule = z.infer<typeof insertNotificationRuleSchema>;
 export type Invitation = typeof invitations.$inferSelect;
