@@ -138,6 +138,8 @@ Created: ${new Date(job.createdAt).toLocaleDateString()}
 
 export async function checkAndRegenerateSummary(jobId: string): Promise<void> {
   try {
+    console.log(`[AI Summary] Checking if summary needs regeneration for job ${jobId}`);
+    
     // Get all flag records for this job
     const flags = await db
       .select({
@@ -148,9 +150,11 @@ export async function checkAndRegenerateSummary(jobId: string): Promise<void> {
       .where(eq(jobFlags.jobId, jobId));
 
     if (flags.length === 0) {
-      // Job is not flagged, no need to regenerate
+      console.log(`[AI Summary] Job ${jobId} is not flagged, skipping regeneration`);
       return;
     }
+    
+    console.log(`[AI Summary] Found ${flags.length} flag(s) for job ${jobId}`);
 
     // Get the latest status change timestamp
     const latestStatusChange = await db
@@ -191,13 +195,17 @@ export async function checkAndRegenerateSummary(jobId: string): Promise<void> {
       const needsRegeneration = !flag.summaryGeneratedAt || 
         (mostRecentActivity && new Date(flag.summaryGeneratedAt) < mostRecentActivity);
 
+      console.log(`[AI Summary] Flag for user ${flag.userId}: summaryGeneratedAt=${flag.summaryGeneratedAt}, mostRecentActivity=${mostRecentActivity}, needsRegeneration=${needsRegeneration}`);
+
       if (needsRegeneration) {
+        console.log(`[AI Summary] Regenerating summary for user ${flag.userId} on job ${jobId}`);
         const summary = await generateJobSummary(jobId, office?.settings || {});
         await storage.updateJobFlagSummary(flag.userId, jobId, summary);
+        console.log(`[AI Summary] Summary regenerated successfully for user ${flag.userId}`);
       }
     }
   } catch (error) {
-    console.error("Error checking/regenerating summary:", error);
+    console.error("[AI Summary] Error checking/regenerating summary:", error);
     // Don't throw - summary regeneration is not critical for the main operation
   }
 }
