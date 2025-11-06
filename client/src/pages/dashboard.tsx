@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
-import { Redirect, useLocation } from "wouter";
+import { Redirect, useLocation, useRoute } from "wouter";
 import Sidebar from "@/components/sidebar";
 import JobsTable from "@/components/jobs-table";
 import PastJobs from "@/components/past-jobs";
@@ -19,16 +19,44 @@ import type { Job, ArchivedJob, Office } from "@shared/schema";
 export default function Dashboard() {
   const { user } = useAuth();
   const [location, setLocation] = useLocation();
-  const [activeTab, setActiveTab] = useState("all");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Derive tab from URL - check if we're on a specific tab route
+  const [, importantParams] = useRoute("/important");
+  const [, dashboardParams] = useRoute("/dashboard/:tab?");
+  
+  // Determine initial tab from URL or default to "important"
+  const getInitialTab = () => {
+    if (importantParams) return "important";
+    if (dashboardParams && dashboardParams.tab) return dashboardParams.tab;
+    return "important";
+  };
+
+  const [activeTab, setActiveTab] = useState(getInitialTab);
+
+  // Sync activeTab with URL changes and redirect /important to /
+  useEffect(() => {
+    // Redirect /important to / for canonical URL
+    if (location === "/important") {
+      setLocation("/");
+      return;
+    }
+    
+    const newTab = getInitialTab();
+    if (newTab !== activeTab) {
+      setActiveTab(newTab);
+    }
+  }, [location]);
 
   const handleTabChange = (tab: string) => {
+    setActiveTab(tab);
+    // Update URL to reflect tab change
     if (tab === "important") {
-      setLocation("/important");
+      setLocation("/");
     } else {
-      setActiveTab(tab);
+      setLocation(`/dashboard/${tab}`);
     }
   };
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   // Redirect to office setup if no office
   if (user && !user.officeId) {
@@ -59,6 +87,8 @@ export default function Dashboard() {
 
   const renderTabContent = () => {
     switch (activeTab) {
+      case "important":
+        return <ImportantJobs />;
       case "all":
         return <JobsTable jobs={jobs} loading={jobsLoading} />;
       case "past":
@@ -72,7 +102,7 @@ export default function Dashboard() {
       case "settings":
         return <NotificationRules />;
       default:
-        return <JobsTable jobs={jobs} loading={jobsLoading} />;
+        return <ImportantJobs />;
     }
   };
 
@@ -85,6 +115,7 @@ export default function Dashboard() {
         <header className="bg-card border-b border-border px-6 py-4 flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold text-foreground" data-testid="text-dashboard-title">
+              {activeTab === "important" && "Important Jobs"}
               {activeTab === "all" && "All Jobs"}
               {activeTab === "past" && "Past Jobs"}
               {activeTab === "overdue" && "Overdue Jobs"}
@@ -93,6 +124,7 @@ export default function Dashboard() {
               {activeTab === "settings" && "Settings"}
             </h1>
             <p className="text-sm text-muted-foreground">
+              {activeTab === "important" && "Jobs flagged by you or your team with AI summaries"}
               {activeTab === "all" && "Manage your jobs and orders"}
               {activeTab === "past" && "View archived completed and cancelled jobs"}
               {activeTab === "overdue" && "Jobs that need immediate attention"}

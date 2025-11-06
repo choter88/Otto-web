@@ -7,7 +7,6 @@ import { AuthProvider } from "@/hooks/use-auth";
 import { ProtectedRoute } from "@/lib/protected-route";
 import { RoleProtectedRoute } from "@/lib/role-protected-route";
 import Dashboard from "@/pages/dashboard";
-import ImportantJobs from "@/pages/important-jobs";
 import Admin from "@/pages/admin";
 import AuthPage from "@/pages/auth-page";
 import OfficeSetup from "@/pages/office-setup";
@@ -18,9 +17,9 @@ import NotFound from "@/pages/not-found";
 function Router() {
   return (
     <Switch>
-      <ProtectedRoute path="/" component={ImportantJobs} />
-      <ProtectedRoute path="/important" component={ImportantJobs} />
-      <ProtectedRoute path="/dashboard" component={Dashboard} />
+      <ProtectedRoute path="/" component={Dashboard} />
+      <ProtectedRoute path="/dashboard/:tab?" component={Dashboard} />
+      <ProtectedRoute path="/important" component={Dashboard} />
       <RoleProtectedRoute path="/admin" component={Admin} requiredRole="super_admin" />
       <ProtectedRoute path="/office-setup" component={OfficeSetup} />
       <Route path="/auth" component={AuthPage} />

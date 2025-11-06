@@ -60,7 +60,7 @@ export default function ImportantJobs() {
     select: (data: any) => data?.officeId ? { officeId: data.officeId } : null,
   });
 
-  const { data: office } = useQuery({
+  const { data: office } = useQuery<any>({
     queryKey: ["/api/offices", officeData?.officeId],
     enabled: !!officeData?.officeId,
   });
@@ -136,33 +136,25 @@ export default function ImportantJobs() {
 
   if (isLoading) {
     return (
-      <div className="container mx-auto p-6 space-y-4" data-testid="page-important-jobs">
-        <div className="flex items-center justify-between">
-          <h1 className="text-3xl font-bold">Important Jobs</h1>
-        </div>
-        <div className="space-y-4">
-          {[1, 2, 3].map((i) => (
-            <Card key={i}>
-              <CardHeader>
-                <Skeleton className="h-6 w-48" />
-                <Skeleton className="h-4 w-64" />
-              </CardHeader>
-              <CardContent>
-                <Skeleton className="h-20 w-full" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+      <div className="space-y-4" data-testid="page-important-jobs">
+        {[1, 2, 3].map((i) => (
+          <Card key={i}>
+            <CardHeader>
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="h-4 w-64" />
+            </CardHeader>
+            <CardContent>
+              <Skeleton className="h-20 w-full" />
+            </CardContent>
+          </Card>
+        ))}
       </div>
     );
   }
 
   if (!flaggedJobs || flaggedJobs.length === 0) {
     return (
-      <div className="container mx-auto p-6" data-testid="page-important-jobs">
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-3xl font-bold">Important Jobs</h1>
-        </div>
+      <div data-testid="page-important-jobs">
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
             <Star className="h-12 w-12 text-muted-foreground mb-4" />
@@ -177,32 +169,21 @@ export default function ImportantJobs() {
   }
 
   return (
-    <div className="container mx-auto p-6 space-y-4" data-testid="page-important-jobs">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">Important Jobs</h1>
-          <p className="text-muted-foreground mt-1">
-            Jobs flagged by you or your team ({flaggedJobs.length} total)
-          </p>
-        </div>
-      </div>
-
-      <div className="space-y-4">
-        {flaggedJobs.map((job) => (
-          <JobCard
-            key={job.id}
-            job={job}
-            isExpanded={expandedJobs.has(job.id)}
-            summary={summaries[job.id]}
-            isLoadingSummary={loadingSummaries.has(job.id)}
-            onToggleExpand={() => toggleExpand(job.id)}
-            onUnflag={() => unflagMutation.mutate(job.id)}
-            getStatusLabel={getStatusLabel}
-            getJobTypeLabel={getJobTypeLabel}
-            getDestinationLabel={getDestinationLabel}
-          />
-        ))}
-      </div>
+    <div className="space-y-4" data-testid="page-important-jobs">
+      {flaggedJobs.map((job) => (
+        <JobCard
+          key={job.id}
+          job={job}
+          isExpanded={expandedJobs.has(job.id)}
+          summary={summaries[job.id]}
+          isLoadingSummary={loadingSummaries.has(job.id)}
+          onToggleExpand={() => toggleExpand(job.id)}
+          onUnflag={() => unflagMutation.mutate(job.id)}
+          getStatusLabel={getStatusLabel}
+          getJobTypeLabel={getJobTypeLabel}
+          getDestinationLabel={getDestinationLabel}
+        />
+      ))}
     </div>
   );
 }
