@@ -28,13 +28,13 @@ interface FlaggedJob {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
-  summary?: string;
-  summaryGeneratedAt?: string;
-  flaggedBy: {
+  summary?: string | null;
+  summaryGeneratedAt?: string | null;
+  flaggedBy?: {
     id: string;
     firstName: string;
     lastName: string;
-  };
+  } | null;
 }
 
 export default function ImportantJobs() {
@@ -44,6 +44,12 @@ export default function ImportantJobs() {
 
   const { data: flaggedJobs, isLoading } = useQuery<FlaggedJob[]>({
     queryKey: ["/api/jobs/flagged"],
+    refetchInterval: (query) => {
+      // Poll every 3 seconds if there are jobs without summaries
+      const jobs = query.state.data;
+      const hasJobsWithoutSummaries = jobs?.some(job => !job.summary);
+      return hasJobsWithoutSummaries ? 3000 : false;
+    },
   });
 
   const { data: officeData } = useQuery({
@@ -211,29 +217,42 @@ function JobCard({
             </Button>
           </div>
         </div>
-        <div className="flex items-center gap-2 text-sm text-muted-foreground mt-2">
-          <span>
-            Flagged by: {job.flaggedBy.firstName} {job.flaggedBy.lastName}
-          </span>
-        </div>
+        {job.flaggedBy && (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground mt-2">
+            <span>
+              Flagged by: {job.flaggedBy.firstName} {job.flaggedBy.lastName}
+            </span>
+          </div>
+        )}
       </CardHeader>
 
       <CardContent className="space-y-4">
-        {/* AI Summary - Always visible if available */}
-        {job.summary && (
-          <div className="bg-muted/50 rounded-lg p-4" data-testid={`summary-${job.id}`}>
-            <div className="flex items-center gap-2 mb-2">
-              <Sparkles className="h-4 w-4 text-primary" />
-              <span className="font-semibold text-sm">AI Summary</span>
-            </div>
-            <p className="text-sm leading-relaxed">{job.summary}</p>
-            {job.summaryGeneratedAt && (
-              <p className="text-xs text-muted-foreground mt-2">
-                Generated {format(new Date(job.summaryGeneratedAt), "MMM d, h:mm a")}
-              </p>
-            )}
+        {/* AI Summary - Show loading state if generating, otherwise show summary */}
+        <div className="bg-muted/50 rounded-lg p-4" data-testid={`summary-${job.id}`}>
+          <div className="flex items-center gap-2 mb-2">
+            <Sparkles className="h-4 w-4 text-primary" />
+            <span className="font-semibold text-sm">AI Summary</span>
           </div>
-        )}
+          {job.summary ? (
+            <>
+              <p className="text-sm leading-relaxed">{job.summary}</p>
+              {job.summaryGeneratedAt && (
+                <p className="text-xs text-muted-foreground mt-2">
+                  Generated {format(new Date(job.summaryGeneratedAt), "MMM d, h:mm a")}
+                </p>
+              )}
+            </>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <div className="animate-spin rounded-full h-3 w-3 border-2 border-primary border-t-transparent" />
+                <span>Generating AI summary...</span>
+              </div>
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-5/6" />
+            </div>
+          )}
+        </div>
 
         {/* Show Comments Button */}
         <Button

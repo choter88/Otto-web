@@ -264,11 +264,24 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
         return res.status(403).json({ error: "Access denied" });
       }
 
-      // Generate AI summary when flagging
-      const office = await storage.getOffice(job.officeId);
-      const summary = await generateJobSummary(req.params.jobId, office?.settings || {});
-
-      const flag = await storage.flagJob(req.user.id, req.params.jobId, summary);
+      // Create flag immediately without waiting for summary
+      const flag = await storage.flagJob(req.user.id, req.params.jobId);
+      
+      // Generate AI summary asynchronously in the background
+      (async () => {
+        try {
+          console.log(`[AI Summary] Starting async summary generation for job ${req.params.jobId}`);
+          const office = await storage.getOffice(job.officeId);
+          const summary = await generateJobSummary(req.params.jobId, office?.settings || {});
+          await storage.updateJobFlagSummary(req.user.id, req.params.jobId, summary);
+          console.log(`[AI Summary] Async summary generation completed for job ${req.params.jobId}`);
+          
+          // TODO: Broadcast via WebSocket that summary is ready
+        } catch (error) {
+          console.error(`[AI Summary] Error generating async summary for job ${req.params.jobId}:`, error);
+        }
+      })();
+      
       res.status(201).json(flag);
     } catch (error: any) {
       console.error("Error flagging job:", error);
