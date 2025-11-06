@@ -129,6 +129,8 @@ export const jobFlags = pgTable("job_flags", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
   userId: uuid("user_id").references(() => users.id).notNull(),
   jobId: uuid("job_id").references(() => jobs.id, { onDelete: 'cascade' }).notNull(),
+  summary: text("summary"),
+  summaryGeneratedAt: timestamp("summary_generated_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

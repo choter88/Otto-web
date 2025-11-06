@@ -6,7 +6,7 @@ import { insertJobSchema, insertJobCommentSchema, insertNotificationRuleSchema, 
 import { sendSMS } from "./twilioClient";
 import { requireAdmin } from "./middleware";
 import { notifyJobStatusChange, notifyNewComment, notifyOverdueJob } from "./notification-service";
-import { generateJobSummary } from "./ai-summary-service";
+import { generateJobSummary, checkAndRegenerateSummary } from "./ai-summary-service";
 
 export function registerRoutes(app: Express): { server: Server; sessionMiddleware: any } {
   // Setup authentication
@@ -54,6 +54,8 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
       
       if (oldJob && req.body.status && oldJob.status !== req.body.status) {
         await notifyJobStatusChange(job, oldJob.status, req.user, storage);
+        // Regenerate AI summary for flagged jobs when status changes
+        await checkAndRegenerateSummary(req.params.id);
       }
       
       res.json(job);
@@ -174,6 +176,8 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
       const job = await storage.getJob(req.params.jobId);
       if (job) {
         await notifyNewComment(job, comment, req.user, storage);
+        // Regenerate AI summary for flagged jobs when new comment is added
+        await checkAndRegenerateSummary(req.params.jobId);
       }
       
       res.status(201).json(comment);
@@ -260,9 +264,14 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
         return res.status(403).json({ error: "Access denied" });
       }
 
-      const flag = await storage.flagJob(req.user.id, req.params.jobId);
+      // Generate AI summary when flagging
+      const office = await storage.getOffice(job.officeId);
+      const summary = await generateJobSummary(req.params.jobId, office?.settings || {});
+
+      const flag = await storage.flagJob(req.user.id, req.params.jobId, summary);
       res.status(201).json(flag);
     } catch (error: any) {
+      console.error("Error flagging job:", error);
       res.status(400).json({ error: error.message });
     }
   });

@@ -4,10 +4,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Star, MessageSquare, AlertTriangle, Loader2, Sparkles } from "lucide-react";
+import { Star, MessageSquare, Sparkles } from "lucide-react";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import {format} from "date-fns";
+import { format } from "date-fns";
+import CommentsSidebar from "@/components/comments-sidebar";
 
 interface FlaggedJob {
   id: string;
@@ -27,6 +28,8 @@ interface FlaggedJob {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
+  summary?: string;
+  summaryGeneratedAt?: string;
   flaggedBy: {
     id: string;
     firstName: string;
@@ -34,22 +37,10 @@ interface FlaggedJob {
   };
 }
 
-interface JobComment {
-  id: string;
-  content: string;
-  isOverdueComment: boolean;
-  createdAt: string;
-  author: {
-    firstName: string;
-    lastName: string;
-  };
-}
-
 export default function ImportantJobs() {
   const { toast } = useToast();
-  const [expandedJobs, setExpandedJobs] = useState<Set<string>>(new Set());
-  const [summaries, setSummaries] = useState<Record<string, string>>({});
-  const [loadingSummaries, setLoadingSummaries] = useState<Set<string>>(new Set());
+  const [commentsSidebarOpen, setCommentsSidebarOpen] = useState(false);
+  const [selectedJobForComments, setSelectedJobForComments] = useState<FlaggedJob | undefined>();
 
   const { data: flaggedJobs, isLoading } = useQuery<FlaggedJob[]>({
     queryKey: ["/api/jobs/flagged"],
@@ -85,38 +76,9 @@ export default function ImportantJobs() {
     },
   });
 
-  const toggleExpand = (jobId: string) => {
-    setExpandedJobs((prev) => {
-      const newSet = new Set(prev);
-      if (newSet.has(jobId)) {
-        newSet.delete(jobId);
-      } else {
-        newSet.add(jobId);
-        // Load summary and comments if not already loaded
-        if (!summaries[jobId]) {
-          loadSummary(jobId);
-        }
-      }
-      return newSet;
-    });
-  };
-
-  const loadSummary = async (jobId: string) => {
-    setLoadingSummaries((prev) => new Set(prev).add(jobId));
-    try {
-      const response = await apiRequest("POST", `/api/jobs/${jobId}/summary`, {});
-      const data = await response.json();
-      setSummaries((prev) => ({ ...prev, [jobId]: data.summary }));
-    } catch (error) {
-      console.error("Failed to load summary:", error);
-      setSummaries((prev) => ({ ...prev, [jobId]: "Unable to generate summary." }));
-    } finally {
-      setLoadingSummaries((prev) => {
-        const newSet = new Set(prev);
-        newSet.delete(jobId);
-        return newSet;
-      });
-    }
+  const handleOpenComments = (job: FlaggedJob) => {
+    setSelectedJobForComments(job);
+    setCommentsSidebarOpen(true);
   };
 
   const getStatusLabel = (statusId: string) => {
@@ -169,31 +131,36 @@ export default function ImportantJobs() {
   }
 
   return (
-    <div className="space-y-4" data-testid="page-important-jobs">
-      {flaggedJobs.map((job) => (
-        <JobCard
-          key={job.id}
-          job={job}
-          isExpanded={expandedJobs.has(job.id)}
-          summary={summaries[job.id]}
-          isLoadingSummary={loadingSummaries.has(job.id)}
-          onToggleExpand={() => toggleExpand(job.id)}
-          onUnflag={() => unflagMutation.mutate(job.id)}
-          getStatusLabel={getStatusLabel}
-          getJobTypeLabel={getJobTypeLabel}
-          getDestinationLabel={getDestinationLabel}
+    <>
+      <div className="space-y-4" data-testid="page-important-jobs">
+        {flaggedJobs.map((job) => (
+          <JobCard
+            key={job.id}
+            job={job}
+            onOpenComments={() => handleOpenComments(job)}
+            onUnflag={() => unflagMutation.mutate(job.id)}
+            getStatusLabel={getStatusLabel}
+            getJobTypeLabel={getJobTypeLabel}
+            getDestinationLabel={getDestinationLabel}
+          />
+        ))}
+      </div>
+
+      {/* Comments Sidebar */}
+      {selectedJobForComments && (
+        <CommentsSidebar
+          open={commentsSidebarOpen}
+          onOpenChange={setCommentsSidebarOpen}
+          job={selectedJobForComments as any}
         />
-      ))}
-    </div>
+      )}
+    </>
   );
 }
 
 interface JobCardProps {
   job: FlaggedJob;
-  isExpanded: boolean;
-  summary?: string;
-  isLoadingSummary: boolean;
-  onToggleExpand: () => void;
+  onOpenComments: () => void;
   onUnflag: () => void;
   getStatusLabel: (statusId: string) => string;
   getJobTypeLabel: (jobTypeId: string) => string;
@@ -202,20 +169,12 @@ interface JobCardProps {
 
 function JobCard({
   job,
-  isExpanded,
-  summary,
-  isLoadingSummary,
-  onToggleExpand,
+  onOpenComments,
   onUnflag,
   getStatusLabel,
   getJobTypeLabel,
   getDestinationLabel,
 }: JobCardProps) {
-  const { data: comments } = useQuery<JobComment[]>({
-    queryKey: ["/api/jobs", job.id, "comments"],
-    enabled: isExpanded,
-  });
-
   const patientName = `${job.patientFirstInitial}. ${job.patientLastName}`;
   const statusLabel = getStatusLabel(job.status);
   const jobTypeLabel = getJobTypeLabel(job.jobType);
@@ -260,83 +219,33 @@ function JobCard({
       </CardHeader>
 
       <CardContent className="space-y-4">
-        {isExpanded ? (
-          <>
-            {isLoadingSummary ? (
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Generating AI summary...</span>
-              </div>
-            ) : summary ? (
-              <div className="bg-muted/50 rounded-lg p-4" data-testid={`summary-${job.id}`}>
-                <div className="flex items-center gap-2 mb-2">
-                  <Sparkles className="h-4 w-4 text-primary" />
-                  <span className="font-semibold text-sm">AI Summary</span>
-                </div>
-                <p className="text-sm leading-relaxed">{summary}</p>
-              </div>
-            ) : null}
-
-            {comments && comments.length > 0 && (
-              <div className="space-y-3">
-                <div className="flex items-center gap-2">
-                  <MessageSquare className="h-4 w-4" />
-                  <span className="font-semibold text-sm">
-                    Comments ({comments.length})
-                  </span>
-                </div>
-                <div className="space-y-2">
-                  {comments.map((comment) => (
-                    <div
-                      key={comment.id}
-                      className="border rounded-lg p-3 text-sm"
-                      data-testid={`comment-${comment.id}`}
-                    >
-                      <div className="flex items-start justify-between gap-2 mb-1">
-                        <span className="font-medium">
-                          {comment.author.firstName} {comment.author.lastName}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          {comment.isOverdueComment && (
-                            <Badge variant="destructive" className="text-xs">
-                              <AlertTriangle className="h-3 w-3 mr-1" />
-                              OVERDUE
-                            </Badge>
-                          )}
-                          <span className="text-xs text-muted-foreground">
-                            {format(new Date(comment.createdAt), "MMM d, h:mm a")}
-                          </span>
-                        </div>
-                      </div>
-                      <p className="text-muted-foreground">{comment.content}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
+        {/* AI Summary - Always visible if available */}
+        {job.summary && (
+          <div className="bg-muted/50 rounded-lg p-4" data-testid={`summary-${job.id}`}>
+            <div className="flex items-center gap-2 mb-2">
+              <Sparkles className="h-4 w-4 text-primary" />
+              <span className="font-semibold text-sm">AI Summary</span>
+            </div>
+            <p className="text-sm leading-relaxed">{job.summary}</p>
+            {job.summaryGeneratedAt && (
+              <p className="text-xs text-muted-foreground mt-2">
+                Generated {format(new Date(job.summaryGeneratedAt), "MMM d, h:mm a")}
+              </p>
             )}
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onToggleExpand}
-              className="w-full"
-              data-testid={`button-collapse-${job.id}`}
-            >
-              Show Less
-            </Button>
-          </>
-        ) : (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onToggleExpand}
-            className="w-full"
-            data-testid={`button-expand-${job.id}`}
-          >
-            <Sparkles className="h-4 w-4 mr-2" />
-            Show AI Summary & Comments
-          </Button>
+          </div>
         )}
+
+        {/* Show Comments Button */}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onOpenComments}
+          className="w-full"
+          data-testid={`button-show-comments-${job.id}`}
+        >
+          <MessageSquare className="h-4 w-4 mr-2" />
+          Show Comments
+        </Button>
       </CardContent>
     </Card>
   );

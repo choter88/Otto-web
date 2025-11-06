@@ -2,8 +2,8 @@ import OpenAI from "openai";
 import type { Job, JobCommentWithAuthor } from "@shared/schema";
 import { storage } from "./storage";
 import { db } from "./db";
-import { jobStatusHistory, users } from "@shared/schema";
-import { eq } from "drizzle-orm";
+import { jobStatusHistory, users, jobFlags, jobComments } from "@shared/schema";
+import { eq, and, or, desc } from "drizzle-orm";
 
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
@@ -134,4 +134,70 @@ Created: ${new Date(job.createdAt).toLocaleDateString()}
   }
 
   return context;
+}
+
+export async function checkAndRegenerateSummary(jobId: string): Promise<void> {
+  try {
+    // Get all flag records for this job
+    const flags = await db
+      .select({
+        userId: jobFlags.userId,
+        summaryGeneratedAt: jobFlags.summaryGeneratedAt,
+      })
+      .from(jobFlags)
+      .where(eq(jobFlags.jobId, jobId));
+
+    if (flags.length === 0) {
+      // Job is not flagged, no need to regenerate
+      return;
+    }
+
+    // Get the latest status change timestamp
+    const latestStatusChange = await db
+      .select({ changedAt: jobStatusHistory.changedAt })
+      .from(jobStatusHistory)
+      .where(eq(jobStatusHistory.jobId, jobId))
+      .orderBy(desc(jobStatusHistory.changedAt))
+      .limit(1);
+
+    // Get the latest comment timestamp
+    const latestComment = await db
+      .select({ createdAt: jobComments.createdAt })
+      .from(jobComments)
+      .where(eq(jobComments.jobId, jobId))
+      .orderBy(desc(jobComments.createdAt))
+      .limit(1);
+
+    // Find the most recent activity timestamp
+    let mostRecentActivity: Date | null = null;
+    if (latestStatusChange[0]) {
+      mostRecentActivity = new Date(latestStatusChange[0].changedAt);
+    }
+    if (latestComment[0]) {
+      const commentDate = new Date(latestComment[0].createdAt);
+      if (!mostRecentActivity || commentDate > mostRecentActivity) {
+        mostRecentActivity = commentDate;
+      }
+    }
+
+    // Get job to get office settings
+    const job = await storage.getJob(jobId);
+    if (!job) return;
+
+    const office = await storage.getOffice(job.officeId);
+
+    // Regenerate summary for each user who flagged this job if needed
+    for (const flag of flags) {
+      const needsRegeneration = !flag.summaryGeneratedAt || 
+        (mostRecentActivity && new Date(flag.summaryGeneratedAt) < mostRecentActivity);
+
+      if (needsRegeneration) {
+        const summary = await generateJobSummary(jobId, office?.settings || {});
+        await storage.updateJobFlagSummary(flag.userId, jobId, summary);
+      }
+    }
+  } catch (error) {
+    console.error("Error checking/regenerating summary:", error);
+    // Don't throw - summary regeneration is not critical for the main operation
+  }
 }
