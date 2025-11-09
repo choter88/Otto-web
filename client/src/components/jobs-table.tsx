@@ -592,7 +592,10 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
                     data-testid="checkbox-select-all"
                   />
                 </TableHead>
-                <TableHead className="w-12"></TableHead>
+                <TableHead className="w-12" aria-label="Important">
+                  <Star className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                  <span className="sr-only">Important</span>
+                </TableHead>
                 <TableHead className="cursor-pointer hover:text-primary" onClick={() => handleSort("patientLastName")}>
                   <div className="flex items-center gap-1">
                     Patient
@@ -655,10 +658,13 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredJobs.map((job) => (
+              {filteredJobs.map((job, index) => (
                 <TableRow 
                   key={job.id} 
-                  className="table-row-hover cursor-pointer"
+                  className={cn(
+                    "table-row-hover cursor-pointer transition-colors",
+                    index % 2 === 0 ? "bg-muted/30" : "bg-background"
+                  )}
                   onClick={() => handleEditJob(job)}
                   data-testid={`row-job-${job.id}`}
                 >

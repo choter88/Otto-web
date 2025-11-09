@@ -79,7 +79,11 @@
   }
 
   .table-row-hover:hover {
-    @apply bg-muted transition-colors duration-150;
+    @apply bg-accent transition-colors duration-150;
+  }
+  
+  .table-row-hover {
+    border-bottom: 1px solid hsl(var(--border) / 0.4);
   }
 
   .status-badge {
