@@ -64,7 +64,7 @@ export interface IStorage {
   getJobsByOffice(officeId: string): Promise<Job[]>;
   getJob(id: string): Promise<Job | undefined>;
   createJob(job: InsertJob): Promise<Job>;
-  updateJob(id: string, updates: Partial<Job>): Promise<Job>;
+  updateJob(id: string, updates: Partial<Job>, userId: string): Promise<Job>;
   deleteJob(id: string): Promise<void>;
   archiveJob(job: Job): Promise<ArchivedJob>;
   getArchivedJobsByOffice(officeId: string): Promise<ArchivedJob[]>;
@@ -287,7 +287,7 @@ export class DatabaseStorage implements IStorage {
     return job;
   }
 
-  async updateJob(id: string, updates: Partial<Job>): Promise<Job> {
+  async updateJob(id: string, updates: Partial<Job>, userId: string): Promise<Job> {
     const oldJob = await this.getJob(id);
     if (!oldJob) throw new Error('Job not found');
 
@@ -307,7 +307,7 @@ export class DatabaseStorage implements IStorage {
         jobId: job.id,
         oldStatus: oldJob.status,
         newStatus: job.status,
-        changedBy: job.createdBy // Should be passed from the API
+        changedBy: userId
       });
 
       // Archive if completed or cancelled

@@ -50,7 +50,7 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
       console.log("PUT /api/jobs/:id - Request body:", JSON.stringify(req.body, null, 2));
       
       const oldJob = await storage.getJob(req.params.id);
-      const job = await storage.updateJob(req.params.id, req.body);
+      const job = await storage.updateJob(req.params.id, req.body, req.user.id);
       
       if (oldJob && req.body.status && oldJob.status !== req.body.status) {
         await notifyJobStatusChange(job, oldJob.status, req.user, storage);
