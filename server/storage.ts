@@ -309,15 +309,6 @@ export class DatabaseStorage implements IStorage {
         newStatus: job.status,
         changedBy: userId
       });
-
-      // Archive if completed or cancelled
-      if (updates.status === 'completed' || updates.status === 'cancelled') {
-        console.log(`Archiving job ${id} with status ${updates.status}`);
-        await this.archiveJob(job);
-        console.log(`Deleting job ${id} from jobs table`);
-        await this.deleteJob(id);
-        console.log(`Job ${id} archived and deleted successfully`);
-      }
     }
 
     return job;
