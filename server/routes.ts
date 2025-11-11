@@ -48,14 +48,40 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
     
     try {
       console.log("PUT /api/jobs/:id - Request body:", JSON.stringify(req.body, null, 2));
+      console.log("PUT /api/jobs/:id - User:", req.user.id, req.user.email);
       
       const oldJob = await storage.getJob(req.params.id);
+      console.log("PUT /api/jobs/:id - Old job status:", oldJob?.status);
+      
       const job = await storage.updateJob(req.params.id, req.body, req.user.id);
+      console.log("PUT /api/jobs/:id - Updated job status:", job.status);
+      
+      console.log("PUT /api/jobs/:id - Checking notification conditions:");
+      console.log("  - oldJob exists:", !!oldJob);
+      console.log("  - req.body.status exists:", !!req.body.status);
+      console.log("  - oldJob.status !== req.body.status:", oldJob?.status !== req.body.status);
       
       if (oldJob && req.body.status && oldJob.status !== req.body.status) {
+        console.log("PUT /api/jobs/:id - Sending notifications...");
+        // Send notifications while job still exists in database (fixes FK violation)
         await notifyJobStatusChange(job, oldJob.status, req.user, storage);
-        // Regenerate AI summary for flagged jobs when status changes
+        console.log("PUT /api/jobs/:id - Notifications sent successfully");
+        
+        console.log("PUT /api/jobs/:id - Regenerating AI summary...");
+        // Regenerate AI summary BEFORE archiving (while job still exists)
         await checkAndRegenerateSummary(req.params.id);
+        console.log("PUT /api/jobs/:id - AI summary regenerated");
+        
+        // Archive and delete AFTER notifications if status is terminal
+        if (req.body.status === 'completed' || req.body.status === 'cancelled') {
+          console.log(`Archiving job ${req.params.id} with status ${req.body.status}`);
+          await storage.archiveJob(job);
+          console.log(`Deleting job ${req.params.id} from jobs table`);
+          await storage.deleteJob(req.params.id);
+          console.log(`Job ${req.params.id} archived and deleted successfully`);
+        }
+      } else {
+        console.log("PUT /api/jobs/:id - Skipping notifications (condition not met)");
       }
       
       res.json(job);

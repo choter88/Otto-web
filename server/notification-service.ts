@@ -9,13 +9,25 @@ export async function notifyJobStatusChange(
   storage: IStorage
 ): Promise<void> {
   try {
+    console.log(`[notifyJobStatusChange] Starting notification for job ${job.id} (${job.orderId})`);
+    console.log(`[notifyJobStatusChange] Status change: ${oldStatus} → ${job.status}`);
+    console.log(`[notifyJobStatusChange] Changed by: ${changedBy.email}`);
+    
     const officeUsers = await storage.getUsersInOffice(job.officeId);
+    console.log(`[notifyJobStatusChange] Found ${officeUsers.length} users in office`);
     
     const recipients = officeUsers.filter(user => user.id !== changedBy.id);
+    console.log(`[notifyJobStatusChange] Sending to ${recipients.length} recipients (excluding ${changedBy.email})`);
+    
+    if (recipients.length === 0) {
+      console.log(`[notifyJobStatusChange] No recipients to notify, skipping`);
+      return;
+    }
     
     const notifications = await Promise.all(
-      recipients.map(user => 
-        storage.createNotification({
+      recipients.map(async (user) => {
+        console.log(`[notifyJobStatusChange] Creating notification for user ${user.email}`);
+        return storage.createNotification({
           userId: user.id,
           type: "status_change",
           title: `Job ${job.orderId} status changed`,
@@ -28,9 +40,11 @@ export async function notifyJobStatusChange(
             newStatus: job.status,
             orderId: job.orderId
           }
-        })
-      )
+        });
+      })
     );
+    
+    console.log(`[notifyJobStatusChange] Created ${notifications.length} notifications successfully`);
     
     notifications.forEach(notification => {
       try {
@@ -42,8 +56,12 @@ export async function notifyJobStatusChange(
         console.error(`Failed to broadcast notification to user ${notification.userId}:`, error);
       }
     });
+    
+    console.log(`[notifyJobStatusChange] Notification process completed`);
   } catch (error) {
     console.error("Error sending job status change notifications:", error);
+    // Re-throw the error so the route handler knows notification failed
+    throw error;
   }
 }
 
