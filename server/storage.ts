@@ -67,7 +67,7 @@ export interface IStorage {
   updateJob(id: string, updates: Partial<Job>, userId: string): Promise<Job>;
   deleteJob(id: string): Promise<void>;
   archiveJob(job: Job): Promise<ArchivedJob>;
-  getArchivedJobsByOffice(officeId: string): Promise<ArchivedJob[]>;
+  getArchivedJobsByOffice(officeId: string, startDate?: string, endDate?: string, name?: string): Promise<ArchivedJob[]>;
   restoreArchivedJob(id: string, newStatus?: string): Promise<Job>;
 
   // Job comments
@@ -357,11 +357,36 @@ export class DatabaseStorage implements IStorage {
     return archived;
   }
 
-  async getArchivedJobsByOffice(officeId: string): Promise<ArchivedJob[]> {
+  async getArchivedJobsByOffice(
+    officeId: string, 
+    startDate?: string, 
+    endDate?: string, 
+    name?: string
+  ): Promise<ArchivedJob[]> {
+    const conditions = [eq(archivedJobs.officeId, officeId)];
+    
+    // Add date range filtering
+    if (startDate) {
+      conditions.push(gte(archivedJobs.archivedAt, new Date(startDate)));
+    }
+    if (endDate) {
+      // Add 1 day to include the entire end date
+      const endDateTime = new Date(endDate);
+      endDateTime.setDate(endDateTime.getDate() + 1);
+      conditions.push(lte(archivedJobs.archivedAt, endDateTime));
+    }
+    
+    // Add name filtering
+    if (name && name.trim()) {
+      conditions.push(
+        sql`LOWER(${archivedJobs.patientLastName}) LIKE LOWER(${'%' + name + '%'})`
+      );
+    }
+    
     return db
       .select()
       .from(archivedJobs)
-      .where(eq(archivedJobs.officeId, officeId))
+      .where(and(...conditions))
       .orderBy(desc(archivedJobs.archivedAt));
   }
 

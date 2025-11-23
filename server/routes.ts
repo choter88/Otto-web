@@ -140,7 +140,13 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
     if (!req.user.officeId) return res.status(400).json({ error: "No office associated" });
 
     try {
-      const jobs = await storage.getArchivedJobsByOffice(req.user.officeId);
+      const { startDate, endDate, name } = req.query;
+      const jobs = await storage.getArchivedJobsByOffice(
+        req.user.officeId,
+        startDate as string | undefined,
+        endDate as string | undefined,
+        name as string | undefined
+      );
       res.json(jobs);
     } catch (error: any) {
       res.status(500).json({ error: error.message });

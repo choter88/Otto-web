@@ -69,11 +69,6 @@ export default function Dashboard() {
     enabled: !!user?.officeId,
   });
 
-  const { data: archivedJobs = [], refetch: refetchArchived } = useQuery<ArchivedJob[]>({
-    queryKey: ["/api/jobs/archived"],
-    enabled: !!user?.officeId,
-    refetchOnMount: true,
-  });
 
   const { data: overdueJobs = [] } = useQuery<any[]>({
     queryKey: ["/api/jobs/overdue"],
@@ -92,7 +87,7 @@ export default function Dashboard() {
       case "all":
         return <JobsTable jobs={jobs} loading={jobsLoading} />;
       case "past":
-        return <PastJobs jobs={archivedJobs} />;
+        return <PastJobs />;
       case "overdue":
         return <OverdueJobs jobs={overdueJobs} />;
       case "analytics":

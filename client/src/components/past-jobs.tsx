@@ -8,23 +8,96 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
-import { Undo, RotateCcw, CheckCircle, XCircle } from "lucide-react";
-import { format } from "date-fns";
-import { useState } from "react";
+import { Undo, RotateCcw, CheckCircle, XCircle, Search, Calendar } from "lucide-react";
+import { format, startOfMonth, startOfQuarter, startOfYear, subMonths } from "date-fns";
+import { useState, useMemo } from "react";
 import type { ArchivedJob, Office } from "@shared/schema";
 import { useQuery } from "@tanstack/react-query";
 import { getDefaultStatusColor, getDefaultJobTypeColor, getDefaultDestinationColor, getColorForBadge } from "@/lib/default-colors";
 
-interface PastJobsProps {
-  jobs: ArchivedJob[];
-  searchQuery?: string;
+interface DateRangePreset {
+  id: string;
+  label: string;
+  startDate: Date;
+  endDate: Date;
 }
 
-export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
+export default function PastJobs() {
   const { user } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState("all");
+  const [nameSearch, setNameSearch] = useState("");
+  const [dateRangePreset, setDateRangePreset] = useState("month");
+  
+  // Calculate date range presets
+  const dateRangePresets = useMemo<DateRangePreset[]>(() => {
+    const now = new Date();
+    return [
+      {
+        id: "month",
+        label: "This Month",
+        startDate: startOfMonth(now),
+        endDate: now
+      },
+      {
+        id: "quarter",
+        label: "This Quarter",
+        startDate: startOfQuarter(now),
+        endDate: now
+      },
+      {
+        id: "trailing12",
+        label: "Trailing 12 Months",
+        startDate: subMonths(now, 12),
+        endDate: now
+      },
+      {
+        id: "ytd",
+        label: "Year to Date",
+        startDate: startOfYear(now),
+        endDate: now
+      },
+      {
+        id: "all",
+        label: "All Time",
+        startDate: new Date(2020, 0, 1), // Far back date
+        endDate: now
+      }
+    ];
+  }, []);
+  
+  const currentPreset = dateRangePresets.find(p => p.id === dateRangePreset) || dateRangePresets[0];
+  
+  // Fetch archived jobs with filters
+  const { data: jobs = [], isLoading } = useQuery<ArchivedJob[]>({
+    queryKey: [
+      "/api/jobs/archived",
+      dateRangePreset === 'all' ? 'all-time' : currentPreset.startDate.toISOString(),
+      dateRangePreset === 'all' ? 'all-time' : currentPreset.endDate.toISOString(),
+      nameSearch
+    ],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      
+      // Only add date filters if not "All Time"
+      if (dateRangePreset !== 'all') {
+        params.append('startDate', currentPreset.startDate.toISOString().split('T')[0]);
+        params.append('endDate', currentPreset.endDate.toISOString().split('T')[0]);
+      }
+      
+      if (nameSearch.trim()) {
+        params.append('name', nameSearch.trim());
+      }
+      
+      const res = await fetch(`/api/jobs/archived?${params.toString()}`, {
+        credentials: 'include'
+      });
+      
+      if (!res.ok) throw new Error('Failed to fetch archived jobs');
+      return res.json();
+    }
+  });
 
   const { data: office } = useQuery<Office>({
     queryKey: ["/api/offices", user?.officeId],
@@ -84,14 +157,12 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
   });
 
   const filteredJobs = jobs.filter(job => {
-    const matchesSearch = searchQuery === "" || 
-      `${job.patientFirstInitial}. ${job.patientLastName}`.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      job.patientLastName.toLowerCase().includes(searchQuery.toLowerCase());
-    
     const matchesStatus = statusFilter === "all" || job.finalStatus === statusFilter;
-    
-    return matchesSearch && matchesStatus;
+    return matchesStatus;
   });
+  
+  // Calculate total completed jobs (completed status only) in date range
+  const totalCompleted = jobs.filter(job => job.finalStatus === "completed").length;
 
   const handleRestoreJob = (job: ArchivedJob) => {
     restoreJobMutation.mutate(job.id);
@@ -157,37 +228,56 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
     return { background: 'hsl(0 0% 90% / 0.15)', text: 'hsl(0 0% 40%)' };
   };
 
-  if (filteredJobs.length === 0) {
-    return (
-      <Card>
-        <CardContent className="p-8 text-center">
-          <div className="space-y-4">
-            <div className="inline-flex items-center justify-center w-16 h-16 bg-muted rounded-full">
-              <span className="text-2xl">📋</span>
-            </div>
-            <h3 className="text-lg font-semibold">No Past Jobs</h3>
-            <p className="text-muted-foreground">
-              Completed and cancelled jobs will appear here for easy access and reference.
-            </p>
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
-
   return (
     <Card data-testid="card-past-jobs">
       {/* Header */}
-      <div className="flex items-center justify-between p-6 pb-4 border-b border-border">
-        <div>
-          <h2 className="text-lg font-semibold">Past Jobs</h2>
-          <p className="text-sm text-muted-foreground mt-1">
-            View archived completed and cancelled jobs
-          </p>
+      <div className="p-6 pb-4 border-b border-border">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="text-lg font-semibold">Past Jobs</h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              View archived completed and cancelled jobs
+            </p>
+          </div>
+          <div className="flex items-center gap-4">
+            <div className="text-sm">
+              <span className="text-muted-foreground">Total Completed: </span>
+              <span className="font-semibold text-lg text-primary" data-testid="text-total-completed">
+                {totalCompleted}
+              </span>
+            </div>
+          </div>
         </div>
-        <div className="flex gap-2">
+        
+        {/* Filters */}
+        <div className="flex flex-wrap gap-3">
+          <div className="relative flex-1 min-w-[200px] max-w-xs">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Search by patient name..."
+              value={nameSearch}
+              onChange={(e) => setNameSearch(e.target.value)}
+              className="pl-9"
+              data-testid="input-name-search"
+            />
+          </div>
+          
+          <Select value={dateRangePreset} onValueChange={setDateRangePreset}>
+            <SelectTrigger className="w-[200px]" data-testid="select-date-range">
+              <Calendar className="mr-2 h-4 w-4" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {dateRangePresets.map(preset => (
+                <SelectItem key={preset.id} value={preset.id}>
+                  {preset.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          
           <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-auto" data-testid="select-past-status-filter">
+            <SelectTrigger className="w-[160px]" data-testid="select-past-status-filter">
               <SelectValue placeholder="All Statuses" />
             </SelectTrigger>
             <SelectContent>
@@ -199,9 +289,32 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
         </div>
       </div>
 
+      {/* Loading State */}
+      {isLoading && (
+        <CardContent className="p-8 text-center">
+          <p className="text-muted-foreground">Loading past jobs...</p>
+        </CardContent>
+      )}
+
+      {/* Empty State */}
+      {!isLoading && filteredJobs.length === 0 && (
+        <CardContent className="p-8 text-center">
+          <div className="space-y-4">
+            <div className="inline-flex items-center justify-center w-16 h-16 bg-muted rounded-full">
+              <span className="text-2xl">📋</span>
+            </div>
+            <h3 className="text-lg font-semibold">No Past Jobs</h3>
+            <p className="text-muted-foreground">
+              No jobs found for the selected date range and filters.
+            </p>
+          </div>
+        </CardContent>
+      )}
+
       {/* Past Jobs Table */}
-      <div className="overflow-x-auto">
-        <Table>
+      {!isLoading && filteredJobs.length > 0 && (
+        <div className="overflow-x-auto">
+          <Table>
           <TableHeader>
             <TableRow>
               <TableHead>Order ID</TableHead>
@@ -311,13 +424,21 @@ export default function PastJobs({ jobs, searchQuery = "" }: PastJobsProps) {
           </TableBody>
         </Table>
       </div>
+      )}
 
-      {/* Pagination */}
-      <div className="flex items-center justify-between p-6 pt-4 border-t border-border">
-        <p className="text-sm text-muted-foreground">
-          Showing {filteredJobs.length} archived jobs
-        </p>
-      </div>
+      {/* Footer */}
+      {!isLoading && filteredJobs.length > 0 && (
+        <div className="flex items-center justify-between p-6 pt-4 border-t border-border">
+          <p className="text-sm text-muted-foreground">
+            Showing {filteredJobs.length} archived {filteredJobs.length === 1 ? 'job' : 'jobs'}
+            {dateRangePreset !== 'all' && (
+              <span className="ml-1">
+                ({format(currentPreset.startDate, 'MMM d')} - {format(currentPreset.endDate, 'MMM d, yyyy')})
+              </span>
+            )}
+          </p>
+        </div>
+      )}
     </Card>
   );
 }
