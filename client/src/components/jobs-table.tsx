@@ -592,9 +592,8 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
                     data-testid="checkbox-select-all"
                   />
                 </TableHead>
-                <TableHead className="w-12" aria-label="Important">
-                  <Star className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                  <span className="sr-only">Important</span>
+                <TableHead className="w-12">
+                  Important
                 </TableHead>
                 <TableHead className="cursor-pointer hover:text-primary" onClick={() => handleSort("patientLastName")}>
                   <div className="flex items-center gap-1">
@@ -748,7 +747,7 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
                         <Badge 
                           className="status-badge border-0"
                           style={{
-                            backgroundColor: getStatusBadgeColor(job.status).background,
+                            backgroundColor: 'transparent',
                             color: getStatusBadgeColor(job.status).text
                           }}
                         >
