@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { Bell, CheckCheck, MessageCircle, AlertTriangle, TrendingUp, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -9,108 +9,32 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { formatDistanceToNow } from "date-fns";
 import { useLocation } from "wouter";
-import { queryClient, apiRequest } from "@/lib/queryClient";
 import type { Notification } from "@shared/schema";
 
 export default function NotificationBell() {
   const [, setLocation] = useLocation();
   const [isOpen, setIsOpen] = useState(false);
-  const wsRef = useRef<WebSocket | null>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
+  // WebSocket connections and real-time notifications are turned off
+  // To re-enable, uncomment the code below and in server/index.ts
+  
+  const notifications: Notification[] = [];
+  const notificationsLoading = false;
+  const unreadCount = 0;
 
-  // Queries - using hierarchical keys for proper invalidation
-  const { data: notifications = [], isLoading: notificationsLoading } = useQuery<Notification[]>({
-    queryKey: ["/api/notifications", { unreadOnly: true, limit: 10 }],
-    enabled: true,
-  });
-
-  const { data: unreadData } = useQuery<{ count: number }>({
-    queryKey: ["/api/notifications", "unread-count"],
-    enabled: true,
-  });
-
-  const unreadCount = unreadData?.count ?? 0;
-
-  // Mutations
   const markAsReadMutation = useMutation({
-    mutationFn: async (notificationId: string) => {
-      await apiRequest("PATCH", `/api/notifications/${notificationId}/read`);
+    mutationFn: async (_notificationId: string) => {
+      // Disabled
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
-    },
+    onSuccess: () => {},
   });
 
   const markAllAsReadMutation = useMutation({
     mutationFn: async () => {
-      await apiRequest("PATCH", "/api/notifications/read-all");
+      // Disabled
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
-    },
+    onSuccess: () => {},
   });
-
-  // WebSocket connection
-  useEffect(() => {
-    const connectWebSocket = () => {
-      const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${location.host}/notifications-ws`;
-      
-      try {
-        const ws = new WebSocket(wsUrl);
-        wsRef.current = ws;
-
-        ws.onopen = () => {
-          console.log("NotificationBell WebSocket connected");
-          if (reconnectTimeoutRef.current) {
-            clearTimeout(reconnectTimeoutRef.current);
-            reconnectTimeoutRef.current = null;
-          }
-        };
-
-        ws.onmessage = (event) => {
-          try {
-            const data = JSON.parse(event.data);
-            
-            if (data.type === 'notification') {
-              // Invalidate queries to fetch new notifications (hierarchical key invalidates all)
-              queryClient.invalidateQueries({ queryKey: ["/api/notifications"] });
-            }
-          } catch (error) {
-            console.error("Error parsing WebSocket message:", error);
-          }
-        };
-
-        ws.onerror = (error) => {
-          console.error("WebSocket error:", error);
-        };
-
-        ws.onclose = () => {
-          console.log("WebSocket disconnected, attempting to reconnect...");
-          wsRef.current = null;
-          
-          // Reconnect after 3 seconds
-          reconnectTimeoutRef.current = setTimeout(() => {
-            connectWebSocket();
-          }, 3000);
-        };
-      } catch (error) {
-        console.error("Failed to create WebSocket connection:", error);
-      }
-    };
-
-    connectWebSocket();
-
-    // Cleanup
-    return () => {
-      if (reconnectTimeoutRef.current) {
-        clearTimeout(reconnectTimeoutRef.current);
-      }
-      if (wsRef.current) {
-        wsRef.current.close();
-      }
-    };
-  }, []);
 
   const getNotificationIcon = (type: string) => {
     switch (type) {

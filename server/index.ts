@@ -1,8 +1,9 @@
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
-import { setupWebSocket } from "./websocket";
-import { startBackgroundJobs } from "./background-jobs";
+// NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
+// import { setupWebSocket } from "./websocket";
+// import { startBackgroundJobs } from "./background-jobs";
 
 const app = express();
 
@@ -49,9 +50,10 @@ app.use((req, res, next) => {
 });
 
 (async () => {
-  const { server, sessionMiddleware } = await registerRoutes(app);
+  const { server, sessionMiddleware: _sessionMiddleware } = await registerRoutes(app);
   
-  setupWebSocket(server, sessionMiddleware);
+  // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
+  // setupWebSocket(server, sessionMiddleware);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
@@ -81,6 +83,8 @@ app.use((req, res, next) => {
     reusePort: true,
   }, () => {
     log(`serving on port ${port}`);
-    startBackgroundJobs();
+    // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
+    // Background jobs (overdue detection, analytics) are disabled
+    // startBackgroundJobs();
   });
 })();

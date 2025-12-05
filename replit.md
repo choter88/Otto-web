@@ -48,6 +48,12 @@ Otto Tracker is a comprehensive job/order management system for optometry practi
 - Backend endpoints: POST/DELETE /api/jobs/:jobId/flag, GET /api/jobs/flagged, POST /api/jobs/:jobId/summary
 - Database: Added job_flags table with unique constraint on (user_id, job_id)
 
+**Cost Optimization (December 2025):**
+- NOTIFICATION SYSTEM DISABLED to reduce compute credits usage
+- WebSocket connections for real-time notifications turned off (was keeping server active continuously)
+- Background scheduled jobs disabled (overdue detection at midnight, analytics aggregation at 1 AM)
+- To re-enable: uncomment code in server/index.ts and client/src/components/notification-bell.tsx
+
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.
