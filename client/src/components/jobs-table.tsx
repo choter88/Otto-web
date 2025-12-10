@@ -67,7 +67,13 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
     enabled: !!user?.id,
   });
 
+  const { data: overdueJobs = [] } = useQuery<any[]>({
+    queryKey: ["/api/jobs/overdue"],
+    enabled: !!user?.officeId,
+  });
+
   const flaggedJobIds = useMemo(() => flaggedJobs.map((job: any) => job.id), [flaggedJobs]);
+  const overdueJobIds = useMemo(() => new Set(overdueJobs.map((job: any) => job.id)), [overdueJobs]);
 
   const updateJobMutation = useMutation({
     mutationFn: async ({ id, updates }: { id: string; updates: Partial<Job> }) => {
@@ -241,7 +247,10 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
         return true;
       });
       
-      return matchesSearch && matchesStatus && matchesType && matchesDestination && matchesCustomColumns;
+      // Overdue filter
+      const matchesOverdue = !overdueOnly || overdueJobIds.has(job.id);
+      
+      return matchesSearch && matchesStatus && matchesType && matchesDestination && matchesCustomColumns && matchesOverdue;
     }).sort((a, b) => {
       // Check if sorting by custom column
       if (sortBy.startsWith('custom-')) {
@@ -298,7 +307,7 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
         return aValue < bValue ? 1 : -1;
       }
     });
-  }, [jobs, searchQuery, statusFilter, typeFilter, destinationFilter, customColumnFilters, sortBy, sortOrder, customColumns]);
+  }, [jobs, searchQuery, statusFilter, typeFilter, destinationFilter, customColumnFilters, sortBy, sortOrder, customColumns, overdueOnly, overdueJobIds]);
 
   // Memoize event handlers
   const handleStatusChange = useCallback((jobId: string, newStatus: string) => {
