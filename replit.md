@@ -54,6 +54,12 @@ Otto Tracker is a comprehensive job/order management system for optometry practi
 - Background scheduled jobs disabled (overdue detection at midnight, analytics aggregation at 1 AM)
 - To re-enable: uncomment code in server/index.ts and client/src/components/notification-bell.tsx
 
+**Security Fix (December 2025):**
+- Fixed cross-session data leakage where new users could see cached job data from previous sessions
+- Root cause: React Query cache persisted between login/logout cycles, showing stale data to new users
+- Fix: Added queryClient.clear() in onMutate handlers for login, register, and logout mutations
+- Cache is now purged immediately when auth actions begin (not after network response) to prevent any stale data exposure
+
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.
