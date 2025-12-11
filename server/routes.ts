@@ -7,6 +7,7 @@ import { sendSMS } from "./twilioClient";
 import { requireAdmin } from "./middleware";
 import { notifyJobStatusChange, notifyNewComment, notifyOverdueJob } from "./notification-service";
 import { generateJobSummary, checkAndRegenerateSummary } from "./ai-summary-service";
+import { getRecentErrors, getErrorStats, clearErrors } from "./error-logger";
 
 export function registerRoutes(app: Express): { server: Server; sessionMiddleware: any } {
   // Setup authentication
@@ -806,6 +807,35 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
       res.status(201).json(log);
     } catch (error: any) {
       res.status(400).json({ error: error.message });
+    }
+  });
+
+  // Error log routes (admin only)
+  app.get("/api/admin/errors", requireAdmin, async (req, res) => {
+    try {
+      const limit = req.query.limit ? parseInt(req.query.limit as string) : 100;
+      const errors = getRecentErrors(limit);
+      res.json(errors);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.get("/api/admin/errors/stats", requireAdmin, async (req, res) => {
+    try {
+      const stats = getErrorStats();
+      res.json(stats);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.delete("/api/admin/errors", requireAdmin, async (req, res) => {
+    try {
+      clearErrors();
+      res.json({ message: "Error logs cleared" });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
     }
   });
 

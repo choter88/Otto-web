@@ -1,6 +1,7 @@
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
+import { logError } from "./error-logger";
 // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
 // import { setupWebSocket } from "./websocket";
 // import { startBackgroundJobs } from "./background-jobs";
@@ -43,11 +44,40 @@ app.use((req, res, next) => {
       }
 
       log(logLine);
+
+      // Log errors (4xx and 5xx) to persistent file
+      if (res.statusCode >= 400) {
+        const user = (req as any).user;
+        logError({
+          timestamp: new Date().toISOString(),
+          method: req.method,
+          path: path,
+          statusCode: res.statusCode,
+          errorMessage: capturedJsonResponse?.message || capturedJsonResponse?.error || 'Unknown error',
+          userId: user?.id,
+          officeId: user?.officeId,
+          requestBody: req.method !== 'GET' ? sanitizeBody(req.body) : undefined,
+          duration,
+        });
+      }
     }
   });
 
   next();
 });
+
+// Sanitize request body to remove sensitive data before logging
+function sanitizeBody(body: any): any {
+  if (!body) return undefined;
+  const sanitized = { ...body };
+  const sensitiveKeys = ['password', 'token', 'secret', 'apiKey', 'authorization'];
+  for (const key of sensitiveKeys) {
+    if (key in sanitized) {
+      sanitized[key] = '[REDACTED]';
+    }
+  }
+  return sanitized;
+}
 
 (async () => {
   const { server, sessionMiddleware: _sessionMiddleware } = await registerRoutes(app);
