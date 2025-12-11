@@ -60,6 +60,13 @@ Otto Tracker is a comprehensive job/order management system for optometry practi
 - Fix: Added queryClient.clear() in onMutate handlers for login, register, and logout mutations
 - Cache is now purged immediately when auth actions begin (not after network response) to prevent any stale data exposure
 
+**Error Logging (December 2025):**
+- Added file-based error logging to /tmp/error_log.json (no external costs)
+- Captures all 4xx/5xx API responses with: timestamp, method, path, status, error message, userId, officeId, duration
+- Rotates to keep last 1000 entries to prevent disk bloat
+- Request bodies are deep-sanitized to redact passwords/tokens/secrets
+- Admin endpoints: GET /api/admin/errors, GET /api/admin/errors/stats, DELETE /api/admin/errors
+
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.
