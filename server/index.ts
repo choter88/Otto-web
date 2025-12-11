@@ -66,14 +66,25 @@ app.use((req, res, next) => {
   next();
 });
 
-// Sanitize request body to remove sensitive data before logging
-function sanitizeBody(body: any): any {
-  if (!body) return undefined;
-  const sanitized = { ...body };
-  const sensitiveKeys = ['password', 'token', 'secret', 'apiKey', 'authorization'];
-  for (const key of sensitiveKeys) {
-    if (key in sanitized) {
+// Sanitize request body to remove sensitive data before logging (deep redaction)
+function sanitizeBody(body: any, depth = 0): any {
+  if (!body || depth > 10) return undefined;
+  if (typeof body !== 'object') return body;
+  if (Array.isArray(body)) {
+    return body.map(item => sanitizeBody(item, depth + 1));
+  }
+  
+  const sensitiveKeys = ['password', 'token', 'secret', 'apikey', 'authorization', 'credentials', 'key'];
+  const sanitized: any = {};
+  
+  for (const [key, value] of Object.entries(body)) {
+    const lowerKey = key.toLowerCase();
+    if (sensitiveKeys.some(sk => lowerKey.includes(sk))) {
       sanitized[key] = '[REDACTED]';
+    } else if (typeof value === 'object' && value !== null) {
+      sanitized[key] = sanitizeBody(value, depth + 1);
+    } else {
+      sanitized[key] = value;
     }
   }
   return sanitized;
