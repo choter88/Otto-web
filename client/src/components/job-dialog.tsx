@@ -19,8 +19,9 @@ import { cn } from "@/lib/utils";
 import type { Job, Office, ArchivedJob } from "@shared/schema";
 
 const jobSchema = z.object({
-  patientFirstInitial: z.string().min(1, "First initial is required").max(1, "Only one character allowed"),
-  patientLastName: z.string().min(1, "Last name is required"),
+  patientFirstInitial: z.string().max(1, "Only one character allowed").optional().or(z.literal("")),
+  patientLastName: z.string().optional().or(z.literal("")),
+  trayNumber: z.string().optional().or(z.literal("")),
   phone: z.string().optional().or(z.literal("")).refine(
     (val) => !val || val.replace(/\D/g, '').length >= 10,
     { message: "Phone number must be at least 10 digits when provided" }
@@ -73,6 +74,7 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
   const defaultValues = useMemo(() => ({
     patientFirstInitial: job?.patientFirstInitial || "",
     patientLastName: job?.patientLastName || "",
+    trayNumber: job?.trayNumber || "",
     phone: job?.phone || "",
     jobType: job?.jobType || undefined,
     status: job?.status || "job_created",
@@ -94,6 +96,7 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
       form.reset({
         patientFirstInitial: job?.patientFirstInitial || "",
         patientLastName: job?.patientLastName || "",
+        trayNumber: job?.trayNumber || "",
         phone: job?.phone || "",
         jobType: job?.jobType || undefined,
         status: job?.status || "job_created",
@@ -109,13 +112,20 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
   const isRedoJob = form.watch("isRedoJob");
   const selectedOriginalJobId = form.watch("originalJobId");
 
+  // Get identifier mode from office settings
+  const jobIdentifierModeForMutation = (office?.settings as any)?.jobIdentifierMode || "patientName";
+  const useTrayNumberForMutation = jobIdentifierModeForMutation === "trayNumber";
+
   const createJobMutation = useMutation({
     mutationFn: async (data: JobFormData) => {
       const { createdAt, ...rest } = data;
       const formattedData = {
         ...rest,
         phone: data.phone ? data.phone.replace(/\D/g, '') : '', // Remove formatting
-        patientFirstInitial: data.patientFirstInitial.toUpperCase(),
+        // When using tray number mode, set placeholder values for patient name fields
+        patientFirstInitial: useTrayNumberForMutation ? "T" : (data.patientFirstInitial || "").toUpperCase(),
+        patientLastName: useTrayNumberForMutation ? (data.trayNumber || "Tray") : (data.patientLastName || ""),
+        trayNumber: data.trayNumber || null,
         customColumnValues,
         originalJobId: data.originalJobId || null,
       };
@@ -145,7 +155,7 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
             ...j, 
             ...data,
             phone: data.phone ? data.phone.replace(/\D/g, '') : '',
-            patientFirstInitial: data.patientFirstInitial.toUpperCase(),
+            patientFirstInitial: (data.patientFirstInitial || "").toUpperCase(),
             customColumnValues: {
               ...(j.customColumnValues || {}),
               ...customColumnValues
@@ -163,7 +173,7 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
           officeId: user?.officeId || '',
           ...data,
           phone: data.phone ? data.phone.replace(/\D/g, '') : '',
-          patientFirstInitial: data.patientFirstInitial.toUpperCase(),
+          patientFirstInitial: (data.patientFirstInitial || "").toUpperCase(),
           customColumnValues,
           originalJobId: data.originalJobId || null,
           createdAt: new Date(data.createdAt),
@@ -200,6 +210,26 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
   });
 
   const onSubmit = (data: JobFormData) => {
+    // Validate based on identifier mode
+    if (useTrayNumberForMutation) {
+      if (!data.trayNumber || data.trayNumber.trim() === "") {
+        toast({
+          title: "Validation Error",
+          description: "Tray number is required",
+          variant: "destructive",
+        });
+        return;
+      }
+    } else {
+      if (!data.patientFirstInitial || !data.patientLastName) {
+        toast({
+          title: "Validation Error",
+          description: "Patient first initial and last name are required",
+          variant: "destructive",
+        });
+        return;
+      }
+    }
     createJobMutation.mutate(data);
   };
 
@@ -226,6 +256,8 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
   const customStatuses = (office?.settings as any)?.customStatuses || [];
   const customOrderDestinations = (office?.settings as any)?.customOrderDestinations || [];
   const customColumns = ((office?.settings as any)?.customColumns || []).filter((col: any) => col.active);
+  const jobIdentifierMode = (office?.settings as any)?.jobIdentifierMode || "patientName";
+  const useTrayNumber = jobIdentifierMode === "trayNumber";
 
   // Combine active and archived jobs for selection, excluding the current job being edited
   const allSelectableJobs = [
@@ -249,46 +281,63 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
           <div className="space-y-4">
             <div className="flex items-center gap-2 mb-3">
               <User className="h-5 w-5 text-primary" />
-              <h3 className="text-lg font-semibold">Patient Information</h3>
+              <h3 className="text-lg font-semibold">{useTrayNumber ? "Job Identifier" : "Patient Information"}</h3>
             </div>
 
-            <div className="grid grid-cols-3 gap-4">
+            {useTrayNumber ? (
               <div className="space-y-2">
-                <Label htmlFor="patientFirstInitial">First Initial *</Label>
+                <Label htmlFor="trayNumber">Tray Number *</Label>
                 <Input
-                  id="patientFirstInitial"
-                  maxLength={1}
-                  className="text-center uppercase"
-                  placeholder="J"
-                  {...form.register("patientFirstInitial")}
-                  onChange={(e) => {
-                    const value = e.target.value.toUpperCase();
-                    form.setValue("patientFirstInitial", value);
-                  }}
-                  data-testid="input-patient-initial"
+                  id="trayNumber"
+                  placeholder="Enter tray number"
+                  {...form.register("trayNumber")}
+                  data-testid="input-tray-number"
                 />
-                {form.formState.errors.patientFirstInitial && (
+                {form.formState.errors.trayNumber && (
                   <p className="text-sm text-destructive">
-                    {form.formState.errors.patientFirstInitial.message}
+                    {form.formState.errors.trayNumber.message}
                   </p>
                 )}
               </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="patientFirstInitial">First Initial *</Label>
+                  <Input
+                    id="patientFirstInitial"
+                    maxLength={1}
+                    className="text-center uppercase"
+                    placeholder="J"
+                    {...form.register("patientFirstInitial")}
+                    onChange={(e) => {
+                      const value = e.target.value.toUpperCase();
+                      form.setValue("patientFirstInitial", value);
+                    }}
+                    data-testid="input-patient-initial"
+                  />
+                  {form.formState.errors.patientFirstInitial && (
+                    <p className="text-sm text-destructive">
+                      {form.formState.errors.patientFirstInitial.message}
+                    </p>
+                  )}
+                </div>
 
-              <div className="col-span-2 space-y-2">
-                <Label htmlFor="patientLastName">Last Name *</Label>
-                <Input
-                  id="patientLastName"
-                  placeholder="Doe"
-                  {...form.register("patientLastName")}
-                  data-testid="input-patient-lastname"
-                />
-                {form.formState.errors.patientLastName && (
-                  <p className="text-sm text-destructive">
-                    {form.formState.errors.patientLastName.message}
-                  </p>
-                )}
+                <div className="col-span-2 space-y-2">
+                  <Label htmlFor="patientLastName">Last Name *</Label>
+                  <Input
+                    id="patientLastName"
+                    placeholder="Doe"
+                    {...form.register("patientLastName")}
+                    data-testid="input-patient-lastname"
+                  />
+                  {form.formState.errors.patientLastName && (
+                    <p className="text-sm text-destructive">
+                      {form.formState.errors.patientLastName.message}
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="phone">Phone Number</Label>
