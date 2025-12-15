@@ -63,6 +63,7 @@ export interface IStorage {
   // Job operations
   getJobsByOffice(officeId: string): Promise<Job[]>;
   getJob(id: string): Promise<Job | undefined>;
+  getJobByTrayNumber(officeId: string, trayNumber: string, excludeJobId?: string): Promise<Job | undefined>;
   createJob(job: InsertJob): Promise<Job>;
   updateJob(id: string, updates: Partial<Job>, userId: string): Promise<Job>;
   deleteJob(id: string): Promise<void>;
@@ -253,6 +254,27 @@ export class DatabaseStorage implements IStorage {
 
   async getJob(id: string): Promise<Job | undefined> {
     const [job] = await db.select().from(jobs).where(eq(jobs.id, id));
+    return job || undefined;
+  }
+
+  async getJobByTrayNumber(officeId: string, trayNumber: string, excludeJobId?: string): Promise<Job | undefined> {
+    const conditions = [
+      eq(jobs.officeId, officeId),
+      eq(jobs.trayNumber, trayNumber)
+    ];
+    
+    if (excludeJobId) {
+      const [job] = await db
+        .select()
+        .from(jobs)
+        .where(and(...conditions, sql`${jobs.id} != ${excludeJobId}`));
+      return job || undefined;
+    }
+    
+    const [job] = await db
+      .select()
+      .from(jobs)
+      .where(and(...conditions));
     return job || undefined;
   }
 

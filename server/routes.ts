@@ -26,6 +26,29 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
     }
   });
 
+  // Check for duplicate tray number
+  app.get("/api/jobs/check-tray-number", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
+    if (!req.user.officeId) return res.status(400).json({ error: "No office associated" });
+    
+    try {
+      const { trayNumber, excludeJobId } = req.query;
+      if (!trayNumber || typeof trayNumber !== 'string') {
+        return res.status(400).json({ error: "Tray number is required" });
+      }
+      
+      const existingJob = await storage.getJobByTrayNumber(
+        req.user.officeId, 
+        trayNumber,
+        typeof excludeJobId === 'string' ? excludeJobId : undefined
+      );
+      
+      res.json({ exists: !!existingJob, jobId: existingJob?.id });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
   app.post("/api/jobs", async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
     if (!req.user.officeId) return res.status(400).json({ error: "No office associated" });
@@ -40,6 +63,16 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
       if (jobIdentifierMode === "trayNumber") {
         if (!req.body.trayNumber || req.body.trayNumber.trim() === "") {
           return res.status(400).json({ error: "Tray number is required when using tray identifier mode" });
+        }
+        
+        // Check for duplicate tray number
+        const existingJob = await storage.getJobByTrayNumber(req.user.officeId, req.body.trayNumber.trim());
+        if (existingJob) {
+          return res.status(409).json({ 
+            error: "Duplicate tray number", 
+            message: "A job with this tray number already exists. Please check for accuracy.",
+            existingJobId: existingJob.id 
+          });
         }
       } else {
         if (!req.body.patientFirstInitial || !req.body.patientLastName) {
@@ -69,6 +102,24 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
       
       const oldJob = await storage.getJob(req.params.id);
       console.log("PUT /api/jobs/:id - Old job status:", oldJob?.status);
+      
+      // Check for duplicate tray number if tray number is being updated
+      if (req.body.trayNumber && oldJob) {
+        const office = await storage.getOffice(oldJob.officeId);
+        const officeSettings = (office?.settings || {}) as Record<string, any>;
+        const jobIdentifierMode = officeSettings.jobIdentifierMode || "patientName";
+        
+        if (jobIdentifierMode === "trayNumber" && req.body.trayNumber !== oldJob.trayNumber) {
+          const existingJob = await storage.getJobByTrayNumber(oldJob.officeId, req.body.trayNumber.trim(), req.params.id);
+          if (existingJob) {
+            return res.status(409).json({ 
+              error: "Duplicate tray number", 
+              message: "A job with this tray number already exists. Please check for accuracy.",
+              existingJobId: existingJob.id 
+            });
+          }
+        }
+      }
       
       const job = await storage.updateJob(req.params.id, req.body, req.user.id);
       console.log("PUT /api/jobs/:id - Updated job status:", job.status);

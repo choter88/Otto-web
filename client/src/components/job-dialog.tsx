@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,7 +15,7 @@ import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, User, Briefcase, Save, Check, ChevronsUpDown } from "lucide-react";
+import { Loader2, User, Briefcase, Save, Check, ChevronsUpDown, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Job, Office, ArchivedJob } from "@shared/schema";
 
@@ -65,6 +66,8 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
 
   const [customColumnValues, setCustomColumnValues] = useState<Record<string, any>>(job?.customColumnValues || {});
   const [originalJobOpen, setOriginalJobOpen] = useState(false);
+  const [duplicateTrayModalOpen, setDuplicateTrayModalOpen] = useState(false);
+  const [duplicateTrayNumber, setDuplicateTrayNumber] = useState("");
 
   useEffect(() => {
     setCustomColumnValues(job?.customColumnValues || {});
@@ -187,8 +190,16 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
       
       return { previousJobs };
     },
-    onError: (error: Error, variables, context) => {
+    onError: (error: Error & { status?: number; existingJobId?: string }, variables, context) => {
       queryClient.setQueryData(["/api/jobs"], context?.previousJobs);
+      
+      // Check if this is a duplicate tray number error
+      if (error.message?.includes("Duplicate tray number") || error.message?.includes("A job with this tray number already exists")) {
+        setDuplicateTrayNumber(variables.trayNumber || "");
+        setDuplicateTrayModalOpen(true);
+        return;
+      }
+      
       toast({
         title: "Error",
         description: error.message,
@@ -686,6 +697,30 @@ export default function JobDialog({ open, onOpenChange, job }: JobDialogProps) {
           </div>
         </form>
       </DialogContent>
+
+      {/* Duplicate Tray Number Alert Dialog */}
+      <AlertDialog open={duplicateTrayModalOpen} onOpenChange={setDuplicateTrayModalOpen}>
+        <AlertDialogContent data-testid="dialog-duplicate-tray">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-yellow-500" />
+              Duplicate Tray Number
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-base">
+              A job with tray number <span className="font-semibold">"{duplicateTrayNumber}"</span> already exists.
+              Please check for accuracy and enter a different tray number.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogAction 
+              onClick={() => setDuplicateTrayModalOpen(false)}
+              data-testid="button-close-duplicate-modal"
+            >
+              OK, I'll check
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   );
 }

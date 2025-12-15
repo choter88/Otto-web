@@ -76,6 +76,7 @@ Otto Tracker is a comprehensive job/order management system for optometry practi
 - Frontend: JobDialog conditionally shows tray number or patient name fields based on office setting
 - Jobs table: Column header changes to "Tray #", search filters by tray number, placeholder updates
 - Backend: Server-side validation enforces tray number required when in tray mode
+- Duplicate tray number prevention: Backend returns 409 error if tray number already exists; frontend shows alert modal
 - Setting stored in office.settings.jobIdentifierMode ("patientName" or "trayNumber")
 
 ## User Preferences
