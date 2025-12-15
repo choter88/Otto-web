@@ -222,13 +222,21 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
   const customJobTypes = useMemo(() => office?.settings?.customJobTypes || [], [office?.settings?.customJobTypes]);
   const customOrderDestinations = useMemo(() => office?.settings?.customOrderDestinations || [], [office?.settings?.customOrderDestinations]);
   const customColumns = useMemo(() => (office?.settings?.customColumns || []).filter((col: any) => col.active), [office?.settings?.customColumns]);
+  
+  // Get identifier mode from office settings
+  const jobIdentifierMode = useMemo(() => office?.settings?.jobIdentifierMode || "patientName", [office?.settings?.jobIdentifierMode]);
+  const useTrayNumber = jobIdentifierMode === "trayNumber";
 
   // Memoize filtered and sorted jobs
   const filteredJobs = useMemo(() => {
     return jobs.filter(job => {
+      // Search by tray number or patient name based on identifier mode
       const matchesSearch = searchQuery === "" || 
-        `${job.patientFirstInitial}. ${job.patientLastName}`.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        job.patientLastName.toLowerCase().includes(searchQuery.toLowerCase());
+        (useTrayNumber 
+          ? (job.trayNumber || "").toLowerCase().includes(searchQuery.toLowerCase())
+          : `${job.patientFirstInitial}. ${job.patientLastName}`.toLowerCase().includes(searchQuery.toLowerCase()) ||
+            job.patientLastName.toLowerCase().includes(searchQuery.toLowerCase())
+        );
       
       const matchesStatus = statusFilter === "all" || job.status === statusFilter;
       const matchesType = typeFilter === "all" || job.jobType === typeFilter;
@@ -290,9 +298,9 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
       }
       
       // Handle string sorting with case-insensitive comparison
-      if (sortBy === 'patientLastName' || sortBy === 'jobType' || sortBy === 'status' || sortBy === 'orderDestination') {
-        const aValue = (a[sortBy as keyof Job] as string).toLowerCase();
-        const bValue = (b[sortBy as keyof Job] as string).toLowerCase();
+      if (sortBy === 'patientLastName' || sortBy === 'trayNumber' || sortBy === 'jobType' || sortBy === 'status' || sortBy === 'orderDestination') {
+        const aValue = ((a[sortBy as keyof Job] as string) || "").toLowerCase();
+        const bValue = ((b[sortBy as keyof Job] as string) || "").toLowerCase();
         return sortOrder === 'asc' 
           ? aValue.localeCompare(bValue)
           : bValue.localeCompare(aValue);
@@ -464,7 +472,7 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search patients"
+                placeholder={useTrayNumber ? "Search trays" : "Search patients"}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-10 w-64"
@@ -604,10 +612,10 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
                 <TableHead className="w-12">
                   Important
                 </TableHead>
-                <TableHead className="cursor-pointer hover:text-primary" onClick={() => handleSort("patientLastName")}>
+                <TableHead className="cursor-pointer hover:text-primary" onClick={() => handleSort(useTrayNumber ? "trayNumber" : "patientLastName")}>
                   <div className="flex items-center gap-1">
-                    Patient
-                    {sortBy === "patientLastName" && (
+                    {useTrayNumber ? "Tray #" : "Patient"}
+                    {(sortBy === "patientLastName" || sortBy === "trayNumber") && (
                       sortOrder === "asc" ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />
                     )}
                   </div>
@@ -707,7 +715,7 @@ export default function JobsTable({ jobs, loading }: JobsTableProps) {
                   <TableCell>
                     <div className="flex items-center gap-2">
                       <span className="font-medium">
-                        {job.patientFirstInitial}. {job.patientLastName}
+                        {useTrayNumber ? (job.trayNumber || "—") : `${job.patientFirstInitial}. ${job.patientLastName}`}
                       </span>
                       {job.isRedoJob && (
                         <Badge 
