@@ -79,6 +79,11 @@ Otto Tracker is a comprehensive job/order management system for optometry practi
 - Duplicate tray number prevention: Backend returns 409 error if tray number already exists; frontend shows alert modal
 - Setting stored in office.settings.jobIdentifierMode ("patientName" or "trayNumber")
 
+**HIPAA Compliance Features (December 2025):**
+- PHI Access Audit Logging: All access to patient data is logged to phi_access_logs table including user, action, entity, IP address, and timestamp
+- Session Timeout: 15-minute inactivity timeout with rolling sessions (activity extends session), frontend warning 2 minutes before expiry
+- Password Complexity: Minimum 12 characters, requires uppercase, lowercase, number, and special character; validated on both frontend and backend
+
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.

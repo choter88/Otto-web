@@ -15,6 +15,29 @@ declare global {
 
 const scryptAsync = promisify(scrypt);
 
+// HIPAA-compliant password complexity requirements
+export function validatePasswordComplexity(password: string): { valid: boolean; errors: string[] } {
+  const errors: string[] = [];
+  
+  if (password.length < 12) {
+    errors.push("Password must be at least 12 characters long");
+  }
+  if (!/[A-Z]/.test(password)) {
+    errors.push("Password must contain at least one uppercase letter");
+  }
+  if (!/[a-z]/.test(password)) {
+    errors.push("Password must contain at least one lowercase letter");
+  }
+  if (!/[0-9]/.test(password)) {
+    errors.push("Password must contain at least one number");
+  }
+  if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password)) {
+    errors.push("Password must contain at least one special character (!@#$%^&*()_+-=[]{}|;':\",./<>?)");
+  }
+  
+  return { valid: errors.length === 0, errors };
+}
+
 async function hashPassword(password: string) {
   const salt = randomBytes(16).toString("hex");
   const buf = (await scryptAsync(password, salt, 64)) as Buffer;
@@ -29,14 +52,18 @@ async function comparePasswords(supplied: string, stored: string) {
 }
 
 export function setupAuth(app: Express) {
+  // HIPAA-compliant session timeout: 15 minutes of inactivity
+  const SESSION_TIMEOUT_MS = 1000 * 60 * 15; // 15 minutes
+  
   const sessionSettings: session.SessionOptions = {
     secret: process.env.SESSION_SECRET!,
-    resave: false,
+    resave: true, // Required for rolling sessions
     saveUninitialized: false,
     store: storage.sessionStore,
+    rolling: true, // Reset session expiry on every request (activity extends session)
     cookie: {
       httpOnly: true,
-      maxAge: 1000 * 60 * 60 * 24 * 7, // 7 days
+      maxAge: SESSION_TIMEOUT_MS,
       sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',
     },
@@ -77,6 +104,15 @@ export function setupAuth(app: Express) {
 
   app.post("/api/register", async (req, res, next) => {
     const { inviteToken, ...userData } = req.body;
+    
+    // Validate password complexity
+    const passwordValidation = validatePasswordComplexity(userData.password);
+    if (!passwordValidation.valid) {
+      return res.status(400).json({ 
+        error: "Password does not meet complexity requirements",
+        details: passwordValidation.errors 
+      });
+    }
     
     const existingUser = await storage.getUserByEmail(userData.email);
     if (existingUser) {

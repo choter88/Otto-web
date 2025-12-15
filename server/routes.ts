@@ -1,4 +1,4 @@
-import type { Express } from "express";
+import type { Express, Request } from "express";
 import { createServer, type Server } from "http";
 import { setupAuth } from "./auth";
 import { storage } from "./storage";
@@ -8,6 +8,38 @@ import { requireAdmin } from "./middleware";
 import { notifyJobStatusChange, notifyNewComment, notifyOverdueJob } from "./notification-service";
 import { generateJobSummary, checkAndRegenerateSummary } from "./ai-summary-service";
 import { getRecentErrors, getErrorStats, clearErrors } from "./error-logger";
+
+// PHI access logging helper for HIPAA compliance
+async function logPhiAccess(
+  req: Request,
+  action: 'view' | 'create' | 'update' | 'delete' | 'export',
+  entityType: 'job' | 'comment' | 'archived_job' | 'patient_list',
+  entityId: string,
+  orderId?: string,
+  details?: Record<string, any>
+) {
+  if (!req.user) return;
+  
+  try {
+    const ipAddress = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
+    const userAgent = req.headers['user-agent'] || 'unknown';
+    
+    await storage.createPhiAccessLog({
+      userId: req.user.id,
+      officeId: req.user.officeId || null,
+      action,
+      entityType,
+      entityId,
+      orderId: orderId || null,
+      ipAddress,
+      userAgent,
+      details: details || null,
+    });
+  } catch (error) {
+    console.error('Failed to log PHI access:', error);
+    // Don't throw - logging failure shouldn't break the request
+  }
+}
 
 export function registerRoutes(app: Express): { server: Server; sessionMiddleware: any } {
   // Setup authentication
@@ -20,6 +52,10 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
 
     try {
       const jobs = await storage.getJobsByOffice(req.user.officeId);
+      
+      // Log PHI access for viewing patient list
+      await logPhiAccess(req, 'view', 'patient_list', req.user.officeId, undefined, { jobCount: jobs.length });
+      
       res.json(jobs);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -87,6 +123,13 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
       });
       
       const job = await storage.createJob(jobData);
+      
+      // Log PHI access for creating patient record
+      await logPhiAccess(req, 'create', 'job', job.id, job.orderId, { 
+        jobType: job.jobType,
+        patientId: job.trayNumber || `${job.patientFirstInitial}. ${job.patientLastName}`
+      });
+      
       res.status(201).json(job);
     } catch (error: any) {
       res.status(400).json({ error: error.message });
@@ -123,6 +166,12 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
       
       const job = await storage.updateJob(req.params.id, req.body, req.user.id);
       console.log("PUT /api/jobs/:id - Updated job status:", job.status);
+      
+      // Log PHI access for updating patient record
+      await logPhiAccess(req, 'update', 'job', job.id, job.orderId, { 
+        updatedFields: Object.keys(req.body),
+        patientId: job.trayNumber || `${job.patientFirstInitial}. ${job.patientLastName}`
+      });
       
       console.log("PUT /api/jobs/:id - Checking notification conditions:");
       console.log("  - oldJob exists:", !!oldJob);
@@ -163,6 +212,9 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
     
     try {
+      // Log PHI access before deletion
+      await logPhiAccess(req, 'delete', 'job', req.params.id);
+      
       await storage.deleteJob(req.params.id);
       res.status(204).send();
     } catch (error: any) {
@@ -215,6 +267,13 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
         endDate as string | undefined,
         name as string | undefined
       );
+      
+      // Log PHI access for viewing archived patient records
+      await logPhiAccess(req, 'view', 'archived_job', req.user.officeId, undefined, { 
+        jobCount: jobs.length,
+        filters: { startDate, endDate, name }
+      });
+      
       res.json(jobs);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -255,6 +314,11 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
     
     try {
       const comments = await storage.getJobComments(req.params.jobId);
+      
+      // Log PHI access for viewing comments
+      const job = await storage.getJob(req.params.jobId);
+      await logPhiAccess(req, 'view', 'comment', req.params.jobId, job?.orderId, { commentCount: comments.length });
+      
       res.json(comments);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -275,6 +339,9 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
       
       const job = await storage.getJob(req.params.jobId);
       if (job) {
+        // Log PHI access for creating comment
+        await logPhiAccess(req, 'create', 'comment', comment.id, job.orderId, { jobId: req.params.jobId });
+        
         await notifyNewComment(job, comment, req.user, storage);
         // Regenerate AI summary for flagged jobs when new comment is added
         await checkAndRegenerateSummary(req.params.jobId);
@@ -307,6 +374,11 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
       }
       
       const updatedComment = await storage.updateJobComment(req.params.id, { content: content.trim() });
+      
+      // Log PHI access for updating comment
+      const job = await storage.getJob(req.body.jobId);
+      await logPhiAccess(req, 'update', 'comment', req.params.id, job?.orderId, { jobId: req.body.jobId });
+      
       res.json(updatedComment);
     } catch (error: any) {
       res.status(400).json({ error: error.message });

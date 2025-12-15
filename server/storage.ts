@@ -14,6 +14,7 @@ import {
   smsLogs,
   jobStatusHistory,
   adminAuditLogs,
+  phiAccessLogs,
   type User,
   type InsertUser,
   type Office,
@@ -38,6 +39,8 @@ import {
   type InsertAdminAuditLog,
   type Notification,
   type InsertNotification,
+  type PhiAccessLog,
+  type InsertPhiAccessLog,
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, asc, sql, gte, lte, isNull } from "drizzle-orm";
@@ -146,6 +149,10 @@ export interface IStorage {
   toggleOfficeStatus(officeId: string, enabled: boolean): Promise<Office>;
   createAuditLog(log: InsertAdminAuditLog): Promise<AdminAuditLog>;
   getAdminActivity(limit?: number): Promise<AdminAuditLog[]>;
+
+  // PHI access logging for HIPAA compliance
+  createPhiAccessLog(log: InsertPhiAccessLog): Promise<PhiAccessLog>;
+  getPhiAccessLogs(options?: { userId?: string; officeId?: string; entityType?: string; startDate?: Date; endDate?: Date; limit?: number }): Promise<PhiAccessLog[]>;
 
   sessionStore: any;
 }
@@ -1152,6 +1159,45 @@ export class DatabaseStorage implements IStorage {
       .from(adminAuditLogs)
       .orderBy(desc(adminAuditLogs.createdAt))
       .limit(limit);
+  }
+
+  async createPhiAccessLog(log: InsertPhiAccessLog): Promise<PhiAccessLog> {
+    const [accessLog] = await db
+      .insert(phiAccessLogs)
+      .values(log)
+      .returning();
+    return accessLog;
+  }
+
+  async getPhiAccessLogs(options?: { userId?: string; officeId?: string; entityType?: string; startDate?: Date; endDate?: Date; limit?: number }): Promise<PhiAccessLog[]> {
+    const conditions = [];
+    
+    if (options?.userId) {
+      conditions.push(eq(phiAccessLogs.userId, options.userId));
+    }
+    if (options?.officeId) {
+      conditions.push(eq(phiAccessLogs.officeId, options.officeId));
+    }
+    if (options?.entityType) {
+      conditions.push(eq(phiAccessLogs.entityType, options.entityType));
+    }
+    if (options?.startDate) {
+      conditions.push(gte(phiAccessLogs.createdAt, options.startDate));
+    }
+    if (options?.endDate) {
+      conditions.push(lte(phiAccessLogs.createdAt, options.endDate));
+    }
+
+    const query = db
+      .select()
+      .from(phiAccessLogs)
+      .orderBy(desc(phiAccessLogs.createdAt))
+      .limit(options?.limit || 1000);
+
+    if (conditions.length > 0) {
+      return query.where(and(...conditions));
+    }
+    return query;
   }
 }
 

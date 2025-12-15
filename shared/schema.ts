@@ -238,6 +238,21 @@ export const platformAnalytics = pgTable("platform_analytics", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+// PHI access logs table for HIPAA compliance
+export const phiAccessLogs = pgTable("phi_access_logs", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid("user_id").references(() => users.id).notNull(),
+  officeId: uuid("office_id").references(() => offices.id),
+  action: varchar("action", { length: 50 }).notNull(),
+  entityType: varchar("entity_type", { length: 50 }).notNull(),
+  entityId: varchar("entity_id", { length: 100 }).notNull(),
+  orderId: varchar("order_id", { length: 50 }),
+  ipAddress: varchar("ip_address", { length: 45 }),
+  userAgent: text("user_agent"),
+  details: jsonb("details"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 // Relations
 export const userRelations = relations(users, ({ one, many }) => ({
   office: one(offices, {
@@ -360,6 +375,11 @@ export const insertPlatformAnalyticsSchema = createInsertSchema(platformAnalytic
   createdAt: true,
 });
 
+export const insertPhiAccessLogSchema = createInsertSchema(phiAccessLogs).omit({
+  id: true,
+  createdAt: true,
+});
+
 // Type exports
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;
@@ -389,6 +409,8 @@ export type InsertJobAnalytics = z.infer<typeof insertJobAnalyticsSchema>;
 export type PlatformAnalytics = typeof platformAnalytics.$inferSelect;
 export type InsertPlatformAnalytics = z.infer<typeof insertPlatformAnalyticsSchema>;
 export type JoinRequest = typeof joinRequests.$inferSelect;
+export type PhiAccessLog = typeof phiAccessLogs.$inferSelect;
+export type InsertPhiAccessLog = z.infer<typeof insertPhiAccessLogSchema>;
 
 // Custom type for join request with requester details (returned by API)
 export type JoinRequestWithRequester = {
