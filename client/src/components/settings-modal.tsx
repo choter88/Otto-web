@@ -136,7 +136,7 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
   const { user } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState("statuses");
+  const [activeTab, setActiveTab] = useState("general");
 
   const { data: office, isLoading } = useQuery<Office>({
     queryKey: ["/api/offices", user?.officeId],
@@ -171,6 +171,7 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
   const [customOrderDestinations, setCustomOrderDestinations] = useState<any[]>([]);
   const [customColumns, setCustomColumns] = useState<any[]>([]);
   const [smsSettings, setSmsSettings] = useState<any>({});
+  const [jobIdentifierMode, setJobIdentifierMode] = useState<"patientName" | "trayNumber">("patientName");
   const [activeId, setActiveId] = useState<string | null>(null);
 
   // Drag and drop sensors
@@ -218,6 +219,7 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
         smsEnabled: settings.smsEnabled || false,
         smsTemplates: settings.smsTemplates || {},
       });
+      setJobIdentifierMode(settings.jobIdentifierMode || "patientName");
     }
   }, [office]);
 
@@ -228,6 +230,7 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
       customJobTypes,
       customOrderDestinations,
       customColumns,
+      jobIdentifierMode,
       ...smsSettings,
     };
 
@@ -437,6 +440,14 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
         <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col overflow-hidden">
           <TabsList className="border-b border-border justify-start bg-transparent p-0 h-auto">
             <TabsTrigger 
+              value="general" 
+              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
+              data-testid="tab-general"
+            >
+              <Settings className="mr-2 h-4 w-4" />
+              General
+            </TabsTrigger>
+            <TabsTrigger 
               value="statuses" 
               className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
               data-testid="tab-statuses"
@@ -487,6 +498,47 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
           </TabsList>
 
           <div className="flex-1 overflow-y-auto">
+            <TabsContent value="general" className="p-6 mt-0">
+              <div className="space-y-6">
+                <div>
+                  <h3 className="text-lg font-semibold mb-2">General Settings</h3>
+                  <p className="text-sm text-muted-foreground mb-6">
+                    Configure how jobs are identified and displayed in your practice.
+                  </p>
+                </div>
+
+                <div className="bg-card border border-border rounded-lg p-6">
+                  <div className="flex items-start justify-between">
+                    <div className="space-y-1">
+                      <Label className="text-base font-medium">Job Identifier Mode</Label>
+                      <p className="text-sm text-muted-foreground">
+                        Choose how jobs are identified in your practice.
+                      </p>
+                    </div>
+                    <Select 
+                      value={jobIdentifierMode} 
+                      onValueChange={(value: "patientName" | "trayNumber") => setJobIdentifierMode(value)}
+                    >
+                      <SelectTrigger className="w-48" data-testid="select-identifier-mode">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="patientName">Patient Name</SelectItem>
+                        <SelectItem value="trayNumber">Tray Number</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="mt-4 p-4 bg-muted rounded-lg">
+                    <p className="text-sm text-muted-foreground">
+                      {jobIdentifierMode === "patientName" 
+                        ? "Jobs will be identified by patient first initial and last name (e.g., \"J. Smith\")."
+                        : "Jobs will be identified by a manually-entered tray number. Patient name fields will not be required."}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </TabsContent>
+
             <TabsContent value="statuses" className="p-6 mt-0">
               {renderCustomItemList(
                 customStatuses,

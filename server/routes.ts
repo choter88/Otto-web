@@ -31,6 +31,22 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
     if (!req.user.officeId) return res.status(400).json({ error: "No office associated" });
     
     try {
+      // Get office settings to check identifier mode
+      const office = await storage.getOffice(req.user.officeId);
+      const officeSettings = (office?.settings || {}) as Record<string, any>;
+      const jobIdentifierMode = officeSettings.jobIdentifierMode || "patientName";
+      
+      // Validate based on identifier mode
+      if (jobIdentifierMode === "trayNumber") {
+        if (!req.body.trayNumber || req.body.trayNumber.trim() === "") {
+          return res.status(400).json({ error: "Tray number is required when using tray identifier mode" });
+        }
+      } else {
+        if (!req.body.patientFirstInitial || !req.body.patientLastName) {
+          return res.status(400).json({ error: "Patient first initial and last name are required" });
+        }
+      }
+      
       const jobData = insertJobSchema.parse({
         ...req.body,
         officeId: req.user.officeId,
