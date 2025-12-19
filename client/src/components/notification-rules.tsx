@@ -17,9 +17,9 @@ import { Plus, Trash2, Save, AlertTriangle, MessageSquare, Bell } from "lucide-r
 import type { NotificationRule } from "@shared/schema";
 
 const notificationRuleSchema = z.object({
-  status: z.enum(["job_created", "ordered", "in_progress", "quality_check", "ready_for_pickup"], {
+  status: z.string({
     required_error: "Please select a status",
-  }),
+  }).min(1, "Please select a status"),
   maxDays: z.number().min(1, "Must be at least 1 day").max(365, "Cannot exceed 365 days"),
   enabled: z.boolean(),
   smsEnabled: z.boolean(),

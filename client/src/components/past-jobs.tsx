@@ -228,6 +228,18 @@ export default function PastJobs() {
     return { background: 'hsl(0 0% 90% / 0.15)', text: 'hsl(0 0% 40%)' };
   };
 
+  const getDestinationLabel = (destination: string) => {
+    const customOrderDestinations = (office?.settings as any)?.customOrderDestinations || [];
+    const customDestination = customOrderDestinations.find((d: any) => d.id === destination);
+    if (customDestination) {
+      return customDestination.label;
+    }
+    // Format default destination IDs for display
+    return destination.replace(/_/g, ' ').split(' ').map((word: string) => 
+      word.charAt(0).toUpperCase() + word.slice(1)
+    ).join(' ');
+  };
+
   return (
     <Card data-testid="card-past-jobs">
       {/* Header */}
@@ -363,7 +375,7 @@ export default function PastJobs() {
                       color: getDestinationBadgeColor(job.orderDestination).text
                     }}
                   >
-                    {job.orderDestination}
+                    {getDestinationLabel(job.orderDestination)}
                   </Badge>
                 </TableCell>
                 <TableCell>
