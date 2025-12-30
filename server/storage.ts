@@ -286,34 +286,77 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createJob(insertJob: InsertJob): Promise<Job> {
-    // Generate order ID
-    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const count = await db
-      .select({ count: sql`count(*)` })
-      .from(jobs)
-      .where(sql`date(created_at) = current_date`);
-    
-    const orderNumber = String(Number(count[0]?.count || 0) + 1).padStart(4, '0');
-    const orderId = `ORD-${today}-${orderNumber}`;
+    // Helper to extract order number from orderId (handles any digit length)
+    const extractOrderNum = (orderId: string | null): number => {
+      if (!orderId) return 0;
+      const parts = orderId.split('-');
+      const numStr = parts[parts.length - 1]; // Get last segment after final dash
+      const num = parseInt(numStr, 10);
+      return isNaN(num) ? 0 : num;
+    };
 
-    const [job] = await db
-      .insert(jobs)
-      .values({ 
-        ...insertJob, 
-        orderId,
-        statusChangedAt: (insertJob as any).statusChangedAt || new Date()
-      })
-      .returning();
-    
-    // Log initial status
-    await db.insert(jobStatusHistory).values({
-      jobId: job.id,
-      oldStatus: null,
-      newStatus: job.status,
-      changedBy: job.createdBy
-    });
+    // Retry loop to handle concurrent job creation race conditions
+    const maxRetries = 5;
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      try {
+        // Generate order ID by finding max order number for today across both active and archived jobs
+        const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const orderIdPrefix = `ORD-${today}-`;
+        
+        // Find the maximum order number from both jobs and archived_jobs tables for today
+        // Use CAST to order by numeric suffix (handles >9999 orders correctly)
+        const maxActiveResult = await db
+          .select({ orderId: jobs.orderId })
+          .from(jobs)
+          .where(sql`${jobs.orderId} LIKE ${orderIdPrefix + '%'}`)
+          .orderBy(sql`CAST(SPLIT_PART(${jobs.orderId}, '-', 3) AS INTEGER) DESC`)
+          .limit(1);
+        
+        const maxArchivedResult = await db
+          .select({ orderId: archivedJobs.orderId })
+          .from(archivedJobs)
+          .where(sql`${archivedJobs.orderId} LIKE ${orderIdPrefix + '%'}`)
+          .orderBy(sql`CAST(SPLIT_PART(${archivedJobs.orderId}, '-', 3) AS INTEGER) DESC`)
+          .limit(1);
+        
+        // Extract order numbers and find the max
+        const maxActiveNum = extractOrderNum(maxActiveResult[0]?.orderId || null);
+        const maxArchivedNum = extractOrderNum(maxArchivedResult[0]?.orderId || null);
+        const maxOrderNum = Math.max(maxActiveNum, maxArchivedNum);
+        
+        const orderNumber = String(maxOrderNum + 1).padStart(4, '0');
+        const orderId = `ORD-${today}-${orderNumber}`;
 
-    return job;
+        const [job] = await db
+          .insert(jobs)
+          .values({ 
+            ...insertJob, 
+            orderId,
+            statusChangedAt: (insertJob as any).statusChangedAt || new Date()
+          })
+          .returning();
+        
+        // Log initial status
+        await db.insert(jobStatusHistory).values({
+          jobId: job.id,
+          oldStatus: null,
+          newStatus: job.status,
+          changedBy: job.createdBy
+        });
+
+        return job;
+      } catch (error: any) {
+        // If it's a unique constraint violation on orderId, retry
+        if (error.message?.includes('jobs_order_id_unique') && attempt < maxRetries - 1) {
+          // Small random delay to reduce collision probability
+          await new Promise(resolve => setTimeout(resolve, Math.random() * 100));
+          continue;
+        }
+        throw error;
+      }
+    }
+    
+    throw new Error('Failed to create job after multiple attempts due to order ID conflicts');
   }
 
   async updateJob(id: string, updates: Partial<Job>, userId: string): Promise<Job> {

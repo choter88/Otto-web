@@ -84,6 +84,11 @@ Otto Tracker is a comprehensive job/order management system for optometry practi
 - Session Timeout: 15-minute inactivity timeout with rolling sessions (activity extends session), frontend warning 2 minutes before expiry
 - Password Complexity: Minimum 12 characters, requires uppercase, lowercase, number, and special character; validated on both frontend and backend
 
+**Bug Fixes (December 2025):**
+- Notification rules now support custom statuses: Changed validation from hardcoded enum to accept any office-configured status
+- Past Jobs destination display: Now shows friendly labels instead of IDs (matches All Jobs table behavior)
+- Order ID generation: Fixed duplicate orderId errors by querying max from both jobs AND archived_jobs tables, using numeric ordering (not string), and adding retry loop for concurrent creation
+
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.
