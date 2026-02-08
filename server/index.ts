@@ -57,7 +57,7 @@ app.use((req, res, next) => {
           errorMessage: capturedJsonResponse?.message || capturedJsonResponse?.error || 'Unknown error',
           userId: user?.id,
           officeId: user?.officeId,
-          requestBody: req.method !== 'GET' ? sanitizeBody(req.body) : undefined,
+          requestBody: req.method !== 'GET' && !path.startsWith('/license/') ? sanitizeBody(req.body) : undefined,
           duration,
         });
       }

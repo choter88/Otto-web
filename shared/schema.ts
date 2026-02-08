@@ -269,6 +269,7 @@ export const portalOffices = pgTable("portal_offices", {
   name: varchar("name", { length: 255 }).notNull(),
   address: text("address").notNull(),
   phone: varchar("phone", { length: 30 }).notNull(),
+  email: varchar("email", { length: 255 }),
   status: varchar("status", { length: 20 }).default("ACTIVE").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
@@ -293,11 +294,12 @@ export const portalHosts = pgTable("portal_hosts", {
   officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: 'cascade' }).notNull(),
   installationId: varchar("installation_id", { length: 255 }).notNull(),
   hostFingerprint256: varchar("host_fingerprint256", { length: 255 }).notNull(),
-  hostToken: varchar("host_token", { length: 128 }).notNull().unique(),
+  hostTokenHash: varchar("host_token_hash", { length: 255 }).notNull(),
   appVersion: varchar("app_version", { length: 50 }),
   activatedAt: timestamp("activated_at").defaultNow().notNull(),
   lastCheckinAt: timestamp("last_checkin_at"),
   deactivatedAt: timestamp("deactivated_at"),
+  lastSeenIp: varchar("last_seen_ip", { length: 45 }),
 });
 
 // Portal relations

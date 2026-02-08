@@ -8,14 +8,23 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { Copy, LogOut, Plus, Building2, RefreshCw, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle } from "lucide-react";
+import { Copy, LogOut, Plus, Building2, RefreshCw, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle, UserPlus, Trash2, RotateCcw, Users } from "lucide-react";
 
 type PortalOffice = {
   id: string;
   name: string;
   address: string;
   phone: string;
+  email: string | null;
   status: string;
+  createdAt: string;
+};
+
+type OfficeAdmin = {
+  id: string;
+  userId: string;
+  email: string;
+  role: string;
   createdAt: string;
 };
 
@@ -28,7 +37,10 @@ type OfficeDetail = {
     activatedAt: string;
     lastCheckinAt: string | null;
     appVersion: string | null;
+    lastSeenIp: string | null;
   } | null;
+  admins: OfficeAdmin[];
+  currentAdminRole: string;
 };
 
 async function portalFetch(url: string, options?: RequestInit) {
@@ -68,6 +80,7 @@ function CreateOfficeForm({ onCreated }: { onCreated: () => void }) {
   const [state, setState] = useState("");
   const [zip, setZip] = useState("");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const { toast } = useToast();
 
   function buildAddress(): string {
@@ -92,6 +105,7 @@ function CreateOfficeForm({ onCreated }: { onCreated: () => void }) {
           name: name.trim(),
           address: buildAddress(),
           phone: phone.trim(),
+          email: email.trim() || undefined,
         }),
       });
       if (!res.ok) {
@@ -102,13 +116,8 @@ function CreateOfficeForm({ onCreated }: { onCreated: () => void }) {
     },
     onSuccess: () => {
       toast({ title: "Office created successfully" });
-      setName("");
-      setStreet("");
-      setSuite("");
-      setCity("");
-      setState("");
-      setZip("");
-      setPhone("");
+      setName(""); setStreet(""); setSuite(""); setCity("");
+      setState(""); setZip(""); setPhone(""); setEmail("");
       onCreated();
     },
     onError: (error: any) => {
@@ -221,6 +230,18 @@ function CreateOfficeForm({ onCreated }: { onCreated: () => void }) {
             />
           </div>
 
+          <div className="space-y-1.5">
+            <Label htmlFor="office-email">Office Email</Label>
+            <Input
+              id="office-email"
+              type="email"
+              placeholder="contact@eyecare.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              data-testid="input-office-email"
+            />
+          </div>
+
           <Button
             type="submit"
             disabled={createMutation.isPending || !isFormValid}
@@ -231,6 +252,133 @@ function CreateOfficeForm({ onCreated }: { onCreated: () => void }) {
         </form>
       </CardContent>
     </Card>
+  );
+}
+
+function AdminsSection({ officeId, admins, isOwner }: { officeId: string; admins: OfficeAdmin[]; isOwner: boolean }) {
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newAdminEmail, setNewAdminEmail] = useState("");
+  const { toast } = useToast();
+
+  const addAdminMutation = useMutation({
+    mutationFn: async () => {
+      const res = await portalFetch(`/portal/api/offices/${officeId}/admins`, {
+        method: "POST",
+        body: JSON.stringify({ email: newAdminEmail.trim() }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Failed to add admin");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      toast({ title: "Admin added" });
+      setNewAdminEmail("");
+      setShowAddForm(false);
+      queryClient.invalidateQueries({ queryKey: ["/portal/api/offices", officeId] });
+    },
+    onError: (error: any) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+
+  const removeAdminMutation = useMutation({
+    mutationFn: async (adminId: string) => {
+      const res = await portalFetch(`/portal/api/offices/${officeId}/admins/${adminId}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Failed to remove admin");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      toast({ title: "Admin removed" });
+      queryClient.invalidateQueries({ queryKey: ["/portal/api/offices", officeId] });
+    },
+    onError: (error: any) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+
+  return (
+    <div>
+      <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
+        <Users className="h-4 w-4" />
+        Admins
+      </h4>
+      <div className="space-y-2 text-sm">
+        {admins.map((admin) => (
+          <div key={admin.id} className="flex items-center justify-between" data-testid={`admin-row-${admin.id}`}>
+            <div className="flex items-center gap-2">
+              <span>{admin.email}</span>
+              <span className="text-xs bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 rounded">{admin.role}</span>
+            </div>
+            {isOwner && admin.role !== "owner" && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 w-7 p-0 text-red-500 hover:text-red-700"
+                onClick={() => {
+                  if (confirm(`Remove ${admin.email} as admin?`)) {
+                    removeAdminMutation.mutate(admin.id);
+                  }
+                }}
+                disabled={removeAdminMutation.isPending}
+                data-testid={`button-remove-admin-${admin.id}`}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            )}
+          </div>
+        ))}
+      </div>
+      {isOwner && (
+        <div className="mt-3">
+          {showAddForm ? (
+            <div className="flex items-center gap-2">
+              <Input
+                type="email"
+                placeholder="admin@example.com"
+                value={newAdminEmail}
+                onChange={(e) => setNewAdminEmail(e.target.value)}
+                className="h-8 text-sm"
+                data-testid="input-add-admin-email"
+              />
+              <Button
+                size="sm"
+                className="h-8"
+                onClick={() => addAdminMutation.mutate()}
+                disabled={!newAdminEmail.trim() || addAdminMutation.isPending}
+                data-testid="button-add-admin-submit"
+              >
+                Add
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8"
+                onClick={() => { setShowAddForm(false); setNewAdminEmail(""); }}
+              >
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowAddForm(true)}
+              data-testid="button-add-admin"
+            >
+              <UserPlus className="h-3.5 w-3.5 mr-1" />
+              Add Admin
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -271,6 +419,24 @@ function OfficeCard({ officeId }: { officeId: string }) {
     },
   });
 
+  const regenerateCodeMutation = useMutation({
+    mutationFn: async () => {
+      const res = await portalFetch(`/portal/api/offices/${officeId}/regenerate-code`, { method: "POST" });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Failed to regenerate code");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/portal/api/offices", officeId] });
+      toast({ title: "Activation code regenerated", description: "The old code will no longer work. Share the new code with the desktop app." });
+    },
+    onError: (error: any) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+
   if (detailQuery.isLoading) {
     return (
       <Card className="animate-pulse">
@@ -284,8 +450,9 @@ function OfficeCard({ officeId }: { officeId: string }) {
 
   if (!detailQuery.data) return null;
 
-  const { office, activationCode, host } = detailQuery.data;
+  const { office, activationCode, host, admins, currentAdminRole } = detailQuery.data;
   const isActive = office.status === "ACTIVE";
+  const isOwner = currentAdminRole === "owner";
 
   function copyActivationCode() {
     if (activationCode) {
@@ -329,7 +496,10 @@ function OfficeCard({ officeId }: { officeId: string }) {
             {office.status}
           </span>
         </div>
-        <CardDescription>{office.address} &middot; {office.phone}</CardDescription>
+        <CardDescription>
+          {office.address} &middot; {office.phone}
+          {office.email && <> &middot; {office.email}</>}
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         <div>
@@ -342,6 +512,21 @@ function OfficeCard({ officeId }: { officeId: string }) {
               <Button variant="outline" size="icon" onClick={copyActivationCode} data-testid={`button-copy-code-${officeId}`}>
                 <Copy className="h-4 w-4" />
               </Button>
+              {isOwner && (
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={() => {
+                    if (confirm("Regenerate activation code? The current code will stop working.")) {
+                      regenerateCodeMutation.mutate();
+                    }
+                  }}
+                  disabled={regenerateCodeMutation.isPending}
+                  data-testid={`button-regenerate-code-${officeId}`}
+                >
+                  <RotateCcw className="h-4 w-4" />
+                </Button>
+              )}
             </div>
           ) : (
             <p className="text-sm text-gray-500">No activation code available</p>
@@ -393,6 +578,12 @@ function OfficeCard({ officeId }: { officeId: string }) {
                   <span>{host.appVersion}</span>
                 </div>
               )}
+              {host.lastSeenIp && (
+                <div className="flex justify-between">
+                  <span className="text-gray-600 dark:text-gray-400">Last Seen IP</span>
+                  <span className="font-mono text-xs">{host.lastSeenIp}</span>
+                </div>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -416,6 +607,8 @@ function OfficeCard({ officeId }: { officeId: string }) {
             </p>
           )}
         </div>
+
+        <AdminsSection officeId={officeId} admins={admins || []} isOwner={isOwner} />
 
         <div className="pt-2 border-t">
           <Button

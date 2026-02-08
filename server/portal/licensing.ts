@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { randomBytes } from "crypto";
+import { randomBytes, createHash, timingSafeEqual } from "crypto";
 import { z } from "zod";
 import { db } from "../db";
 import { portalActivationCodes, portalOffices, portalHosts } from "@shared/schema";
@@ -23,6 +23,17 @@ const checkinSchema = z.object({
 
 function generateHostToken(): string {
   return randomBytes(48).toString("base64url");
+}
+
+function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function constantTimeCompare(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  const bufA = Buffer.from(a, "hex");
+  const bufB = Buffer.from(b, "hex");
+  return timingSafeEqual(bufA, bufB);
 }
 
 function getNextCheckinDueAt(): number {
@@ -55,13 +66,18 @@ setInterval(() => {
 export function createLicensingRouter(): Router {
   const router = Router();
 
+  router.use((_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
+
   router.post("/activate", async (req, res) => {
     try {
       const data = activateSchema.parse(req.body);
 
       const rateLimitKey = `activate:${data.installationId}:${req.ip}`;
       if (rateLimit(rateLimitKey, 10, 60000)) {
-        return res.status(429).json({ error: "Too many requests", errorCode: "RATE_LIMITED" });
+        return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
       }
 
       const [codeRecord] = await db.select()
@@ -70,7 +86,7 @@ export function createLicensingRouter(): Router {
         .limit(1);
 
       if (!codeRecord) {
-        return res.status(400).json({ error: "Invalid activation code", errorCode: "INVALID_CODE" });
+        return res.status(400).json({ error: "Invalid activation code", code: "INVALID_CODE" });
       }
 
       const [office] = await db.select()
@@ -78,7 +94,7 @@ export function createLicensingRouter(): Router {
         .where(eq(portalOffices.id, codeRecord.officeId));
 
       if (!office || office.status !== "ACTIVE") {
-        return res.status(400).json({ error: "Office is disabled", errorCode: "OFFICE_DISABLED" });
+        return res.status(400).json({ error: "Office is disabled", code: "OFFICE_DISABLED" });
       }
 
       const [existingHost] = await db.select()
@@ -89,55 +105,60 @@ export function createLicensingRouter(): Router {
         if (existingHost.installationId !== data.installationId || existingHost.hostFingerprint256 !== data.hostFingerprint256) {
           return res.status(409).json({
             error: "Another Host is already activated for this office. Use 'Replace Host' in the portal to deactivate the existing Host first.",
-            errorCode: "HOST_ALREADY_ACTIVATED",
+            code: "HOST_ALREADY_ACTIVATED",
+            message: "Host already activated for this office",
           });
         }
 
+        const newToken = generateHostToken();
+        const newTokenHash = hashToken(newToken);
         const now = new Date();
+        const clientIp = req.ip || req.socket.remoteAddress || null;
+
         await db.update(portalHosts)
           .set({
+            hostTokenHash: newTokenHash,
             lastCheckinAt: now,
             appVersion: data.appVersion || existingHost.appVersion,
+            lastSeenIp: clientIp,
           })
           .where(eq(portalHosts.id, existingHost.id));
 
         return res.json({
-          ok: true,
-          officeId: office.id,
-          officeName: office.name,
-          status: office.status,
-          hostToken: existingHost.hostToken,
+          hostToken: newToken,
           serverTime: Date.now(),
           nextCheckinDueAt: getNextCheckinDueAt(),
+          status: office.status,
         });
       }
 
       const hostToken = generateHostToken();
+      const hostTokenHash = hashToken(hostToken);
       const now = new Date();
+      const clientIp = req.ip || req.socket.remoteAddress || null;
+
       await db.insert(portalHosts).values({
         officeId: office.id,
         installationId: data.installationId,
         hostFingerprint256: data.hostFingerprint256,
-        hostToken,
+        hostTokenHash,
         appVersion: data.appVersion || null,
         activatedAt: now,
         lastCheckinAt: now,
+        lastSeenIp: clientIp,
       });
 
       res.json({
-        ok: true,
-        officeId: office.id,
-        officeName: office.name,
-        status: office.status,
         hostToken,
         serverTime: Date.now(),
         nextCheckinDueAt: getNextCheckinDueAt(),
+        status: office.status,
       });
     } catch (error: any) {
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ error: error.errors[0].message, errorCode: "VALIDATION_ERROR" });
+        return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
       }
-      res.status(500).json({ error: "Internal server error", errorCode: "INTERNAL_ERROR" });
+      res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
     }
   });
 
@@ -147,48 +168,60 @@ export function createLicensingRouter(): Router {
 
       const rateLimitKey = `checkin:${data.hostToken.slice(0, 8)}:${req.ip}`;
       if (rateLimit(rateLimitKey, 30, 60000)) {
-        return res.status(429).json({ error: "Too many requests", errorCode: "RATE_LIMITED" });
+        return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
       }
 
-      const [host] = await db.select()
+      const incomingHash = hashToken(data.hostToken);
+
+      const activeHosts = await db.select()
         .from(portalHosts)
-        .where(and(eq(portalHosts.hostToken, data.hostToken), isNull(portalHosts.deactivatedAt)));
+        .where(isNull(portalHosts.deactivatedAt));
 
-      if (!host) {
-        return res.status(401).json({ error: "Invalid or deactivated host token", errorCode: "INVALID_HOST_TOKEN" });
+      let matchedHost = null;
+      for (const host of activeHosts) {
+        if (constantTimeCompare(host.hostTokenHash, incomingHash)) {
+          matchedHost = host;
+          break;
+        }
       }
 
-      if (host.installationId !== data.installationId || host.hostFingerprint256 !== data.hostFingerprint256) {
-        return res.status(401).json({ error: "Host identity mismatch", errorCode: "HOST_MISMATCH" });
+      if (!matchedHost) {
+        return res.status(401).json({ error: "Invalid or deactivated host token", code: "INVALID_HOST_TOKEN" });
+      }
+
+      if (matchedHost.installationId !== data.installationId || matchedHost.hostFingerprint256 !== data.hostFingerprint256) {
+        return res.status(401).json({ error: "Host identity mismatch", code: "HOST_MISMATCH" });
       }
 
       const [office] = await db.select()
         .from(portalOffices)
-        .where(eq(portalOffices.id, host.officeId));
+        .where(eq(portalOffices.id, matchedHost.officeId));
 
       if (!office) {
-        return res.status(400).json({ error: "Office not found", errorCode: "OFFICE_NOT_FOUND" });
+        return res.status(400).json({ error: "Office not found", code: "OFFICE_NOT_FOUND" });
       }
 
       const now = new Date();
+      const clientIp = req.ip || req.socket.remoteAddress || null;
+
       await db.update(portalHosts)
         .set({
           lastCheckinAt: now,
-          appVersion: data.appVersion || host.appVersion,
+          appVersion: data.appVersion || matchedHost.appVersion,
+          lastSeenIp: clientIp,
         })
-        .where(eq(portalHosts.id, host.id));
+        .where(eq(portalHosts.id, matchedHost.id));
 
       res.json({
-        ok: true,
-        status: office.status,
         serverTime: Date.now(),
         nextCheckinDueAt: getNextCheckinDueAt(),
+        status: office.status,
       });
     } catch (error: any) {
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ error: error.errors[0].message, errorCode: "VALIDATION_ERROR" });
+        return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
       }
-      res.status(500).json({ error: "Internal server error", errorCode: "INTERNAL_ERROR" });
+      res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
     }
   });
 

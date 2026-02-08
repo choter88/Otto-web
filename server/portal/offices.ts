@@ -2,7 +2,7 @@ import { Router } from "express";
 import { randomBytes } from "crypto";
 import { z } from "zod";
 import { db } from "../db";
-import { portalOffices, portalOfficeAdmins, portalActivationCodes, portalHosts } from "@shared/schema";
+import { portalOffices, portalOfficeAdmins, portalActivationCodes, portalHosts, portalUsers } from "@shared/schema";
 import { eq, and, isNull, desc } from "drizzle-orm";
 import { portalAuthMiddleware } from "./auth";
 
@@ -12,6 +12,11 @@ const createOfficeSchema = z.object({
   phone: z.string().refine((val) => val.replace(/\D/g, "").length === 10, {
     message: "Valid 10-digit US phone number is required",
   }),
+  email: z.string().email("Valid email is required").optional(),
+});
+
+const addAdminSchema = z.object({
+  email: z.string().email("Valid email is required"),
 });
 
 function generateActivationCode(): string {
@@ -32,6 +37,7 @@ export function createPortalOfficesRouter(): Router {
         name: data.name,
         address: data.address,
         phone: data.phone,
+        email: data.email || null,
       }).returning();
 
       await db.insert(portalOfficeAdmins).values({
@@ -106,6 +112,17 @@ export function createPortalOfficesRouter(): Router {
         .from(portalHosts)
         .where(and(eq(portalHosts.officeId, officeId), isNull(portalHosts.deactivatedAt)));
 
+      const admins = await db.select({
+        id: portalOfficeAdmins.id,
+        role: portalOfficeAdmins.role,
+        userId: portalOfficeAdmins.userId,
+        email: portalUsers.email,
+        createdAt: portalOfficeAdmins.createdAt,
+      })
+        .from(portalOfficeAdmins)
+        .innerJoin(portalUsers, eq(portalOfficeAdmins.userId, portalUsers.id))
+        .where(eq(portalOfficeAdmins.officeId, officeId));
+
       res.json({
         office,
         activationCode: activationCode?.code || null,
@@ -115,7 +132,10 @@ export function createPortalOfficesRouter(): Router {
           activatedAt: activeHost.activatedAt,
           lastCheckinAt: activeHost.lastCheckinAt,
           appVersion: activeHost.appVersion,
+          lastSeenIp: activeHost.lastSeenIp,
         } : null,
+        admins,
+        currentAdminRole: admin.role,
       });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -164,6 +184,114 @@ export function createPortalOfficesRouter(): Router {
         .where(and(eq(portalHosts.officeId, officeId), isNull(portalHosts.deactivatedAt)));
 
       res.json({ ok: true, message: "Host deactivated. A new Host can now activate using the activation code." });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  router.post("/:officeId/regenerate-code", async (req, res) => {
+    try {
+      const userId = req.session.portalUserId!;
+      const { officeId } = req.params;
+
+      const [admin] = await db.select()
+        .from(portalOfficeAdmins)
+        .where(and(eq(portalOfficeAdmins.officeId, officeId), eq(portalOfficeAdmins.userId, userId)));
+
+      if (!admin || admin.role !== "owner") {
+        return res.status(403).json({ error: "Only the office owner can regenerate activation codes" });
+      }
+
+      const code = generateActivationCode();
+      await db.insert(portalActivationCodes).values({
+        officeId,
+        code,
+      });
+
+      res.json({ ok: true, code });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  router.post("/:officeId/admins", async (req, res) => {
+    try {
+      const userId = req.session.portalUserId!;
+      const { officeId } = req.params;
+
+      const [admin] = await db.select()
+        .from(portalOfficeAdmins)
+        .where(and(eq(portalOfficeAdmins.officeId, officeId), eq(portalOfficeAdmins.userId, userId)));
+
+      if (!admin || admin.role !== "owner") {
+        return res.status(403).json({ error: "Only the office owner can add admins" });
+      }
+
+      const data = addAdminSchema.parse(req.body);
+
+      const [targetUser] = await db.select()
+        .from(portalUsers)
+        .where(eq(portalUsers.email, data.email.toLowerCase()))
+        .limit(1);
+
+      if (!targetUser) {
+        return res.status(404).json({ error: "No portal account found for that email. They need to sign up at /portal first." });
+      }
+
+      const [existingAdmin] = await db.select()
+        .from(portalOfficeAdmins)
+        .where(and(
+          eq(portalOfficeAdmins.officeId, officeId),
+          eq(portalOfficeAdmins.userId, targetUser.id),
+        ));
+
+      if (existingAdmin) {
+        return res.status(400).json({ error: "User is already an admin for this office" });
+      }
+
+      const [newAdmin] = await db.insert(portalOfficeAdmins).values({
+        officeId,
+        userId: targetUser.id,
+        role: "admin",
+      }).returning();
+
+      res.status(201).json({ id: newAdmin.id, email: targetUser.email, role: newAdmin.role });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  router.delete("/:officeId/admins/:adminId", async (req, res) => {
+    try {
+      const userId = req.session.portalUserId!;
+      const { officeId, adminId } = req.params;
+
+      const [admin] = await db.select()
+        .from(portalOfficeAdmins)
+        .where(and(eq(portalOfficeAdmins.officeId, officeId), eq(portalOfficeAdmins.userId, userId)));
+
+      if (!admin || admin.role !== "owner") {
+        return res.status(403).json({ error: "Only the office owner can remove admins" });
+      }
+
+      const [targetAdmin] = await db.select()
+        .from(portalOfficeAdmins)
+        .where(eq(portalOfficeAdmins.id, adminId));
+
+      if (!targetAdmin || targetAdmin.officeId !== officeId) {
+        return res.status(404).json({ error: "Admin not found" });
+      }
+
+      if (targetAdmin.role === "owner") {
+        return res.status(400).json({ error: "Cannot remove the office owner" });
+      }
+
+      await db.delete(portalOfficeAdmins).where(eq(portalOfficeAdmins.id, adminId));
+
+      res.json({ ok: true });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
