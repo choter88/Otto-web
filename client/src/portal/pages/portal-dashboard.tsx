@@ -4,6 +4,8 @@ import { queryClient } from "@/lib/queryClient";
 import { usePortalAuth } from "../hooks/use-portal-auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { Copy, LogOut, Plus, Building2, RefreshCw, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle } from "lucide-react";
@@ -38,17 +40,59 @@ async function portalFetch(url: string, options?: RequestInit) {
   return res;
 }
 
+const US_STATES = [
+  "AL","AK","AZ","AR","CA","CO","CT","DE","FL","GA",
+  "HI","ID","IL","IN","IA","KS","KY","LA","ME","MD",
+  "MA","MI","MN","MS","MO","MT","NE","NV","NH","NJ",
+  "NM","NY","NC","ND","OH","OK","OR","PA","RI","SC",
+  "SD","TN","TX","UT","VT","VA","WA","WV","WI","WY","DC",
+];
+
+function autoCapitalize(value: string): string {
+  return value.replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+function formatUSPhone(value: string): string {
+  const digits = value.replace(/\D/g, "");
+  if (digits.length === 0) return "";
+  if (digits.length <= 3) return `(${digits}`;
+  if (digits.length <= 6) return `(${digits.slice(0, 3)}) ${digits.slice(3)}`;
+  return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6, 10)}`;
+}
+
 function CreateOfficeForm({ onCreated }: { onCreated: () => void }) {
   const [name, setName] = useState("");
-  const [address, setAddress] = useState("");
+  const [street, setStreet] = useState("");
+  const [suite, setSuite] = useState("");
+  const [city, setCity] = useState("");
+  const [state, setState] = useState("");
+  const [zip, setZip] = useState("");
   const [phone, setPhone] = useState("");
   const { toast } = useToast();
+
+  function buildAddress(): string {
+    let addr = street;
+    if (suite.trim()) addr += `, ${suite.trim()}`;
+    addr += `, ${city}, ${state} ${zip}`;
+    return addr;
+  }
+
+  const isFormValid = name.trim().length >= 2 &&
+    street.trim().length >= 3 &&
+    city.trim().length >= 2 &&
+    state.length === 2 &&
+    /^\d{5}(-\d{4})?$/.test(zip.trim()) &&
+    phone.replace(/\D/g, "").length === 10;
 
   const createMutation = useMutation({
     mutationFn: async () => {
       const res = await portalFetch("/portal/api/offices", {
         method: "POST",
-        body: JSON.stringify({ name, address, phone }),
+        body: JSON.stringify({
+          name: name.trim(),
+          address: buildAddress(),
+          phone: phone.trim(),
+        }),
       });
       if (!res.ok) {
         const data = await res.json();
@@ -59,7 +103,11 @@ function CreateOfficeForm({ onCreated }: { onCreated: () => void }) {
     onSuccess: () => {
       toast({ title: "Office created successfully" });
       setName("");
-      setAddress("");
+      setStreet("");
+      setSuite("");
+      setCity("");
+      setState("");
+      setZip("");
       setPhone("");
       onCreated();
     },
@@ -79,31 +127,105 @@ function CreateOfficeForm({ onCreated }: { onCreated: () => void }) {
       </CardHeader>
       <CardContent>
         <form
-          onSubmit={(e) => { e.preventDefault(); createMutation.mutate(); }}
-          className="space-y-3"
+          onSubmit={(e) => { e.preventDefault(); if (isFormValid) createMutation.mutate(); }}
+          className="space-y-4"
         >
-          <Input
-            placeholder="Office Name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            required
-            data-testid="input-office-name"
-          />
-          <Input
-            placeholder="Address"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            required
-            data-testid="input-office-address"
-          />
-          <Input
-            placeholder="Phone Number"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            required
-            data-testid="input-office-phone"
-          />
-          <Button type="submit" disabled={createMutation.isPending} data-testid="button-create-office">
+          <div className="space-y-1.5">
+            <Label htmlFor="office-name">Office Name *</Label>
+            <Input
+              id="office-name"
+              placeholder="Eye Care Associates"
+              value={name}
+              onChange={(e) => setName(autoCapitalize(e.target.value))}
+              required
+              data-testid="input-office-name"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="office-street">Street Address *</Label>
+            <Input
+              id="office-street"
+              placeholder="123 Main Street"
+              value={street}
+              onChange={(e) => setStreet(autoCapitalize(e.target.value))}
+              required
+              data-testid="input-office-street"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="office-suite">Suite / Unit</Label>
+            <Input
+              id="office-suite"
+              placeholder="Suite 200"
+              value={suite}
+              onChange={(e) => setSuite(autoCapitalize(e.target.value))}
+              data-testid="input-office-suite"
+            />
+          </div>
+
+          <div className="grid grid-cols-6 gap-3">
+            <div className="col-span-3 space-y-1.5">
+              <Label htmlFor="office-city">City *</Label>
+              <Input
+                id="office-city"
+                placeholder="Springfield"
+                value={city}
+                onChange={(e) => setCity(autoCapitalize(e.target.value))}
+                required
+                data-testid="input-office-city"
+              />
+            </div>
+
+            <div className="col-span-1 space-y-1.5">
+              <Label htmlFor="office-state">State *</Label>
+              <Select value={state} onValueChange={setState}>
+                <SelectTrigger id="office-state" data-testid="select-office-state">
+                  <SelectValue placeholder="--" />
+                </SelectTrigger>
+                <SelectContent>
+                  {US_STATES.map((s) => (
+                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="col-span-2 space-y-1.5">
+              <Label htmlFor="office-zip">ZIP Code *</Label>
+              <Input
+                id="office-zip"
+                placeholder="62701"
+                value={zip}
+                onChange={(e) => {
+                  const v = e.target.value.replace(/[^\d-]/g, "");
+                  if (v.length <= 10) setZip(v);
+                }}
+                required
+                maxLength={10}
+                data-testid="input-office-zip"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="office-phone">Phone Number *</Label>
+            <Input
+              id="office-phone"
+              placeholder="(555) 123-4567"
+              value={phone}
+              onChange={(e) => setPhone(formatUSPhone(e.target.value))}
+              required
+              data-testid="input-office-phone"
+            />
+          </div>
+
+          <Button
+            type="submit"
+            disabled={createMutation.isPending || !isFormValid}
+            data-testid="button-create-office"
+          >
             {createMutation.isPending ? "Creating..." : "Create Office"}
           </Button>
         </form>

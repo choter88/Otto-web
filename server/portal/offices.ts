@@ -7,9 +7,11 @@ import { eq, and, isNull, desc } from "drizzle-orm";
 import { portalAuthMiddleware } from "./auth";
 
 const createOfficeSchema = z.object({
-  name: z.string().min(1, "Office name is required"),
-  address: z.string().min(1, "Address is required"),
-  phone: z.string().min(1, "Phone number is required"),
+  name: z.string().min(2, "Full office name is required"),
+  address: z.string().min(10, "Full address is required"),
+  phone: z.string().refine((val) => val.replace(/\D/g, "").length === 10, {
+    message: "Valid 10-digit US phone number is required",
+  }),
 });
 
 function generateActivationCode(): string {
