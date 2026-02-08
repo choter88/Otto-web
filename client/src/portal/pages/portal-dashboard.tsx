@@ -1,0 +1,389 @@
+import { useState } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { queryClient } from "@/lib/queryClient";
+import { usePortalAuth } from "../hooks/use-portal-auth";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useToast } from "@/hooks/use-toast";
+import { Copy, LogOut, Plus, Building2, RefreshCw, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle } from "lucide-react";
+
+type PortalOffice = {
+  id: string;
+  name: string;
+  address: string;
+  phone: string;
+  status: string;
+  createdAt: string;
+};
+
+type OfficeDetail = {
+  office: PortalOffice;
+  activationCode: string | null;
+  host: {
+    installationId: string;
+    hostFingerprint256: string;
+    activatedAt: string;
+    lastCheckinAt: string | null;
+    appVersion: string | null;
+  } | null;
+};
+
+async function portalFetch(url: string, options?: RequestInit) {
+  const res = await fetch(url, {
+    ...options,
+    credentials: "include",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+  });
+  return res;
+}
+
+function CreateOfficeForm({ onCreated }: { onCreated: () => void }) {
+  const [name, setName] = useState("");
+  const [address, setAddress] = useState("");
+  const [phone, setPhone] = useState("");
+  const { toast } = useToast();
+
+  const createMutation = useMutation({
+    mutationFn: async () => {
+      const res = await portalFetch("/portal/api/offices", {
+        method: "POST",
+        body: JSON.stringify({ name, address, phone }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Failed to create office");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      toast({ title: "Office created successfully" });
+      setName("");
+      setAddress("");
+      setPhone("");
+      onCreated();
+    },
+    onError: (error: any) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Plus className="h-5 w-5" />
+          Create Office
+        </CardTitle>
+        <CardDescription>Register a new optometry office</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form
+          onSubmit={(e) => { e.preventDefault(); createMutation.mutate(); }}
+          className="space-y-3"
+        >
+          <Input
+            placeholder="Office Name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+            data-testid="input-office-name"
+          />
+          <Input
+            placeholder="Address"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            required
+            data-testid="input-office-address"
+          />
+          <Input
+            placeholder="Phone Number"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            required
+            data-testid="input-office-phone"
+          />
+          <Button type="submit" disabled={createMutation.isPending} data-testid="button-create-office">
+            {createMutation.isPending ? "Creating..." : "Create Office"}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+function OfficeCard({ officeId }: { officeId: string }) {
+  const { toast } = useToast();
+
+  const detailQuery = useQuery<OfficeDetail>({
+    queryKey: ["/portal/api/offices", officeId],
+    queryFn: async () => {
+      const res = await portalFetch(`/portal/api/offices/${officeId}`);
+      if (!res.ok) throw new Error("Failed to load office");
+      return res.json();
+    },
+  });
+
+  const toggleMutation = useMutation({
+    mutationFn: async () => {
+      const res = await portalFetch(`/portal/api/offices/${officeId}/toggle-status`, { method: "POST" });
+      if (!res.ok) throw new Error("Failed to toggle status");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/portal/api/offices", officeId] });
+      queryClient.invalidateQueries({ queryKey: ["/portal/api/offices"] });
+      toast({ title: "Office status updated" });
+    },
+  });
+
+  const replaceHostMutation = useMutation({
+    mutationFn: async () => {
+      const res = await portalFetch(`/portal/api/offices/${officeId}/replace-host`, { method: "POST" });
+      if (!res.ok) throw new Error("Failed to replace host");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/portal/api/offices", officeId] });
+      toast({ title: "Host deactivated", description: "A new Host can now activate using the activation code." });
+    },
+  });
+
+  if (detailQuery.isLoading) {
+    return (
+      <Card className="animate-pulse">
+        <CardContent className="p-6">
+          <div className="h-6 bg-gray-200 dark:bg-gray-700 rounded w-1/3 mb-4" />
+          <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-2/3" />
+        </CardContent>
+      </Card>
+    );
+  }
+
+  if (!detailQuery.data) return null;
+
+  const { office, activationCode, host } = detailQuery.data;
+  const isActive = office.status === "ACTIVE";
+
+  function copyActivationCode() {
+    if (activationCode) {
+      navigator.clipboard.writeText(activationCode).then(() => {
+        toast({ title: "Copied!", description: "Activation code copied to clipboard" });
+      }).catch(() => {
+        toast({ title: "Activation Code", description: activationCode });
+      });
+    }
+  }
+
+  function formatDate(dateStr: string | null) {
+    if (!dateStr) return "Never";
+    return new Date(dateStr).toLocaleString();
+  }
+
+  function getCheckinStatus(lastCheckinAt: string | null) {
+    if (!lastCheckinAt) return { label: "Never checked in", color: "text-gray-500", icon: Clock };
+    const lastCheckin = new Date(lastCheckinAt).getTime();
+    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    if (lastCheckin > sevenDaysAgo) {
+      return { label: "Healthy", color: "text-green-600", icon: CheckCircle2 };
+    }
+    return { label: "Overdue", color: "text-red-600", icon: AlertTriangle };
+  }
+
+  return (
+    <Card data-testid={`card-office-${officeId}`}>
+      <CardHeader>
+        <div className="flex items-center justify-between">
+          <CardTitle className="flex items-center gap-2">
+            <Building2 className="h-5 w-5" />
+            {office.name}
+          </CardTitle>
+          <span
+            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+              isActive ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200" : "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200"
+            }`}
+            data-testid={`status-office-${officeId}`}
+          >
+            {office.status}
+          </span>
+        </div>
+        <CardDescription>{office.address} &middot; {office.phone}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-6">
+        <div>
+          <h4 className="text-sm font-semibold mb-2">Activation Code</h4>
+          {activationCode ? (
+            <div className="flex items-center gap-2">
+              <code className="flex-1 bg-gray-100 dark:bg-gray-800 px-3 py-2 rounded text-sm font-mono break-all" data-testid={`text-activation-code-${officeId}`}>
+                {activationCode}
+              </code>
+              <Button variant="outline" size="icon" onClick={copyActivationCode} data-testid={`button-copy-code-${officeId}`}>
+                <Copy className="h-4 w-4" />
+              </Button>
+            </div>
+          ) : (
+            <p className="text-sm text-gray-500">No activation code available</p>
+          )}
+          <p className="text-xs text-gray-500 mt-1">
+            Enter this code in the Otto desktop app's Host setup screen to activate.
+          </p>
+        </div>
+
+        <div>
+          <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
+            <Monitor className="h-4 w-4" />
+            Host Status
+          </h4>
+          {host ? (
+            <div className="space-y-2 text-sm">
+              <div className="flex justify-between">
+                <span className="text-gray-600 dark:text-gray-400">Status</span>
+                {(() => {
+                  const status = getCheckinStatus(host.lastCheckinAt);
+                  const Icon = status.icon;
+                  return (
+                    <span className={`flex items-center gap-1 ${status.color}`} data-testid={`text-host-status-${officeId}`}>
+                      <Icon className="h-3.5 w-3.5" />
+                      {status.label}
+                    </span>
+                  );
+                })()}
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-600 dark:text-gray-400">Installation ID</span>
+                <span className="font-mono text-xs">{host.installationId.slice(0, 12)}...</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-600 dark:text-gray-400">Fingerprint</span>
+                <span className="font-mono text-xs">{host.hostFingerprint256.slice(0, 12)}...</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-600 dark:text-gray-400">Activated</span>
+                <span>{formatDate(host.activatedAt)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-600 dark:text-gray-400">Last Check-in</span>
+                <span data-testid={`text-last-checkin-${officeId}`}>{formatDate(host.lastCheckinAt)}</span>
+              </div>
+              {host.appVersion && (
+                <div className="flex justify-between">
+                  <span className="text-gray-600 dark:text-gray-400">App Version</span>
+                  <span>{host.appVersion}</span>
+                </div>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={() => {
+                  if (confirm("This will deactivate the current Host. The desktop app will need to re-activate with a new installation. Continue?")) {
+                    replaceHostMutation.mutate();
+                  }
+                }}
+                disabled={replaceHostMutation.isPending}
+                data-testid={`button-replace-host-${officeId}`}
+              >
+                <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                {replaceHostMutation.isPending ? "Replacing..." : "Replace Host"}
+              </Button>
+            </div>
+          ) : (
+            <p className="text-sm text-gray-500 flex items-center gap-1" data-testid={`text-no-host-${officeId}`}>
+              <XCircle className="h-4 w-4" />
+              Not Activated — Enter the activation code in the desktop app to connect.
+            </p>
+          )}
+        </div>
+
+        <div className="pt-2 border-t">
+          <Button
+            variant={isActive ? "destructive" : "default"}
+            size="sm"
+            onClick={() => {
+              const action = isActive ? "disable" : "enable";
+              if (confirm(`Are you sure you want to ${action} this office? ${isActive ? "The desktop app will become read-only after the grace period." : ""}`)) {
+                toggleMutation.mutate();
+              }
+            }}
+            disabled={toggleMutation.isPending}
+            data-testid={`button-toggle-office-${officeId}`}
+          >
+            <Power className="h-3.5 w-3.5 mr-1" />
+            {toggleMutation.isPending ? "Updating..." : isActive ? "Disable Office" : "Enable Office"}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function PortalDashboard() {
+  const { user, logout } = usePortalAuth();
+  const [showCreate, setShowCreate] = useState(false);
+
+  const officesQuery = useQuery<PortalOffice[]>({
+    queryKey: ["/portal/api/offices"],
+    queryFn: async () => {
+      const res = await portalFetch("/portal/api/offices");
+      if (!res.ok) throw new Error("Failed to load offices");
+      return res.json();
+    },
+  });
+
+  return (
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
+      <header className="bg-white dark:bg-gray-800 border-b px-6 py-4">
+        <div className="max-w-4xl mx-auto flex items-center justify-between">
+          <h1 className="text-xl font-bold" data-testid="portal-dashboard-title">Otto Portal</h1>
+          <div className="flex items-center gap-4">
+            <span className="text-sm text-gray-600 dark:text-gray-400" data-testid="text-user-email">{user?.email}</span>
+            <Button variant="ghost" size="sm" onClick={logout} data-testid="button-logout">
+              <LogOut className="h-4 w-4 mr-1" />
+              Sign Out
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-4xl mx-auto p-6 space-y-6">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">Your Offices</h2>
+          <Button onClick={() => setShowCreate(!showCreate)} data-testid="button-show-create-office">
+            <Plus className="h-4 w-4 mr-1" />
+            {showCreate ? "Cancel" : "New Office"}
+          </Button>
+        </div>
+
+        {showCreate && (
+          <CreateOfficeForm
+            onCreated={() => {
+              setShowCreate(false);
+              queryClient.invalidateQueries({ queryKey: ["/portal/api/offices"] });
+            }}
+          />
+        )}
+
+        {officesQuery.isLoading && (
+          <div className="text-center py-8 text-gray-500">Loading offices...</div>
+        )}
+
+        {officesQuery.data && officesQuery.data.length === 0 && !showCreate && (
+          <Card>
+            <CardContent className="text-center py-12">
+              <Building2 className="h-12 w-12 mx-auto text-gray-400 mb-4" />
+              <p className="text-gray-600 dark:text-gray-400 mb-4">No offices yet. Create one to get started.</p>
+              <Button onClick={() => setShowCreate(true)} data-testid="button-create-first-office">
+                <Plus className="h-4 w-4 mr-1" />
+                Create Your First Office
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
+        {officesQuery.data?.map((office) => (
+          <OfficeCard key={office.id} officeId={office.id} />
+        ))}
+      </main>
+    </div>
+  );
+}

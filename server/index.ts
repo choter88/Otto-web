@@ -2,6 +2,7 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 import { logError } from "./error-logger";
+import { mountPortalRoutes } from "./portal";
 // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
 // import { setupWebSocket } from "./websocket";
 // import { startBackgroundJobs } from "./background-jobs";
@@ -91,6 +92,7 @@ function sanitizeBody(body: any, depth = 0): any {
 }
 
 (async () => {
+  mountPortalRoutes(app);
   const { server, sessionMiddleware: _sessionMiddleware } = await registerRoutes(app);
   
   // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS

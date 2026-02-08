@@ -14,10 +14,13 @@ import OfficeSetup from "@/pages/office-setup";
 import SMSOptIn from "@/pages/sms-opt-in";
 import AcceptInvite from "@/pages/accept-invite";
 import NotFound from "@/pages/not-found";
+import PortalApp from "@/portal/portal-app";
 
 function Router() {
   return (
     <Switch>
+      <Route path="/portal" component={PortalApp} />
+      <Route path="/portal/:rest*" component={PortalApp} />
       <ProtectedRoute path="/" component={Dashboard} />
       <ProtectedRoute path="/dashboard/:tab?" component={Dashboard} />
       <ProtectedRoute path="/important" component={Dashboard} />

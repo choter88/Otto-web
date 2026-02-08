@@ -253,6 +253,98 @@ export const phiAccessLogs = pgTable("phi_access_logs", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+// =============================================
+// PORTAL TABLES (cleanly separated from PHI app)
+// =============================================
+
+export const portalUsers = pgTable("portal_users", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  email: varchar("email", { length: 255 }).notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const portalOffices = pgTable("portal_offices", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: varchar("name", { length: 255 }).notNull(),
+  address: text("address").notNull(),
+  phone: varchar("phone", { length: 30 }).notNull(),
+  status: varchar("status", { length: 20 }).default("ACTIVE").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const portalOfficeAdmins = pgTable("portal_office_admins", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: 'cascade' }).notNull(),
+  userId: uuid("user_id").references(() => portalUsers.id, { onDelete: 'cascade' }).notNull(),
+  role: varchar("role", { length: 20 }).default("owner").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const portalActivationCodes = pgTable("portal_activation_codes", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: 'cascade' }).notNull(),
+  code: varchar("code", { length: 64 }).notNull().unique(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const portalHosts = pgTable("portal_hosts", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: 'cascade' }).notNull(),
+  installationId: varchar("installation_id", { length: 255 }).notNull(),
+  hostFingerprint256: varchar("host_fingerprint256", { length: 255 }).notNull(),
+  hostToken: varchar("host_token", { length: 128 }).notNull().unique(),
+  appVersion: varchar("app_version", { length: 50 }),
+  activatedAt: timestamp("activated_at").defaultNow().notNull(),
+  lastCheckinAt: timestamp("last_checkin_at"),
+  deactivatedAt: timestamp("deactivated_at"),
+});
+
+// Portal relations
+export const portalUserRelations = relations(portalUsers, ({ many }) => ({
+  officeAdmins: many(portalOfficeAdmins),
+}));
+
+export const portalOfficeRelations = relations(portalOffices, ({ many }) => ({
+  admins: many(portalOfficeAdmins),
+  activationCodes: many(portalActivationCodes),
+  hosts: many(portalHosts),
+}));
+
+export const portalOfficeAdminRelations = relations(portalOfficeAdmins, ({ one }) => ({
+  office: one(portalOffices, { fields: [portalOfficeAdmins.officeId], references: [portalOffices.id] }),
+  user: one(portalUsers, { fields: [portalOfficeAdmins.userId], references: [portalUsers.id] }),
+}));
+
+export const portalActivationCodeRelations = relations(portalActivationCodes, ({ one }) => ({
+  office: one(portalOffices, { fields: [portalActivationCodes.officeId], references: [portalOffices.id] }),
+}));
+
+export const portalHostRelations = relations(portalHosts, ({ one }) => ({
+  office: one(portalOffices, { fields: [portalHosts.officeId], references: [portalOffices.id] }),
+}));
+
+// Portal insert schemas
+export const insertPortalUserSchema = createInsertSchema(portalUsers).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertPortalOfficeSchema = createInsertSchema(portalOffices).omit({
+  id: true,
+  createdAt: true,
+  status: true,
+});
+
+// Portal type exports
+export type PortalUser = typeof portalUsers.$inferSelect;
+export type InsertPortalUser = z.infer<typeof insertPortalUserSchema>;
+export type PortalOffice = typeof portalOffices.$inferSelect;
+export type InsertPortalOffice = z.infer<typeof insertPortalOfficeSchema>;
+export type PortalOfficeAdmin = typeof portalOfficeAdmins.$inferSelect;
+export type PortalActivationCode = typeof portalActivationCodes.$inferSelect;
+export type PortalHost = typeof portalHosts.$inferSelect;
+
 // Relations
 export const userRelations = relations(users, ({ one, many }) => ({
   office: one(offices, {
