@@ -308,5 +308,26 @@ export function createPortalOfficesRouter(): Router {
     }
   });
 
+  router.delete("/:officeId", async (req, res) => {
+    try {
+      const userId = req.session.portalUserId!;
+      const { officeId } = req.params;
+
+      const [admin] = await db.select()
+        .from(portalOfficeAdmins)
+        .where(and(eq(portalOfficeAdmins.officeId, officeId), eq(portalOfficeAdmins.userId, userId)));
+
+      if (!admin || admin.role !== "owner") {
+        return res.status(403).json({ error: "Only the office owner can remove an office" });
+      }
+
+      await db.delete(portalOffices).where(eq(portalOffices.id, officeId));
+
+      res.json({ ok: true });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
   return router;
 }

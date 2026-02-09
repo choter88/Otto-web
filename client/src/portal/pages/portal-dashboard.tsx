@@ -419,6 +419,24 @@ function OfficeCard({ officeId }: { officeId: string }) {
     },
   });
 
+  const removeOfficeMutation = useMutation({
+    mutationFn: async () => {
+      const res = await portalFetch(`/portal/api/offices/${officeId}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Failed to remove office");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/portal/api/offices"] });
+      toast({ title: "Office removed" });
+    },
+    onError: (error: any) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+
   const regenerateCodeMutation = useMutation({
     mutationFn: async () => {
       const res = await portalFetch(`/portal/api/offices/${officeId}/regenerate-code`, { method: "POST" });
@@ -610,7 +628,7 @@ function OfficeCard({ officeId }: { officeId: string }) {
 
         <AdminsSection officeId={officeId} admins={admins || []} isOwner={isOwner} />
 
-        <div className="pt-2 border-t">
+        <div className="pt-2 border-t flex items-center gap-2">
           <Button
             variant={isActive ? "destructive" : "default"}
             size="sm"
@@ -626,6 +644,23 @@ function OfficeCard({ officeId }: { officeId: string }) {
             <Power className="h-3.5 w-3.5 mr-1" />
             {toggleMutation.isPending ? "Updating..." : isActive ? "Disable Office" : "Enable Office"}
           </Button>
+          {isOwner && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950"
+              onClick={() => {
+                if (confirm(`Permanently remove "${office.name}"? This will delete the office, its activation code, host connection, and all admin access. This cannot be undone.`)) {
+                  removeOfficeMutation.mutate();
+                }
+              }}
+              disabled={removeOfficeMutation.isPending}
+              data-testid={`button-remove-office-${officeId}`}
+            >
+              <Trash2 className="h-3.5 w-3.5 mr-1" />
+              {removeOfficeMutation.isPending ? "Removing..." : "Remove Office"}
+            </Button>
+          )}
         </div>
       </CardContent>
     </Card>
