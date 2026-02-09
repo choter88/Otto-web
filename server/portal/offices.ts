@@ -19,8 +19,19 @@ const addAdminSchema = z.object({
   email: z.string().email("Valid email is required"),
 });
 
+const ACTIVATION_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
 function generateActivationCode(): string {
-  return randomBytes(16).toString("base64url");
+  const bytes = randomBytes(16);
+  const groups: string[] = [];
+  for (let g = 0; g < 4; g++) {
+    let chunk = "";
+    for (let i = 0; i < 4; i++) {
+      chunk += ACTIVATION_CODE_ALPHABET[bytes[g * 4 + i] % ACTIVATION_CODE_ALPHABET.length];
+    }
+    groups.push(chunk);
+  }
+  return groups.join("-");
 }
 
 export function createPortalOfficesRouter(): Router {

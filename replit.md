@@ -159,3 +159,12 @@ Enables user-defined fields (text, number, date, checkbox) for jobs per office, 
 **Database:** Neon PostgreSQL (serverless with connection pooling).
 **Session Management:** PostgreSQL session store (`connect-pg-simple`).
 **Email Integration:** Planned but not yet configured.
+
+## Otto Portal (Licensing & Office Management)
+
+**Purpose:** Separate licensing portal for the Otto desktop application — no PHI data.
+**Documentation:** See `docs/portal.md` for full API reference and desktop integration guide.
+**Activation Code Format:** `XXXX-XXXX-XXXX-XXXX` (uppercase alphanumeric, excludes confusable chars 0/O/1/I/L). Case-insensitive on input. Legacy base64url codes still accepted.
+**Licensing Endpoints:** `/license/v1/activate` and `/license/v1/checkin` — stateless, JSON-only, `Cache-Control: no-store`.
+**Security:** Host tokens hashed (SHA-256) with constant-time comparison. Token rotation on re-activation. Rate limiting on all licensing endpoints.
+**Multi-Admin:** Offices support owner + multiple admin roles. Owner-only actions: regenerate code, manage admins.

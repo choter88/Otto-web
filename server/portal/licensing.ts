@@ -80,18 +80,39 @@ export function createLicensingRouter(): Router {
         return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
       }
 
-      const [codeRecord] = await db.select()
-        .from(portalActivationCodes)
-        .where(eq(portalActivationCodes.code, data.activationCode))
-        .limit(1);
+      const rawCode = data.activationCode.trim();
+      const uppercased = rawCode.toUpperCase();
+      const stripped = uppercased.replace(/-/g, "");
+      const withDashes = stripped.length === 16
+        ? `${stripped.slice(0,4)}-${stripped.slice(4,8)}-${stripped.slice(8,12)}-${stripped.slice(12,16)}`
+        : uppercased;
 
-      if (!codeRecord) {
+      const lookups = [uppercased, withDashes, rawCode];
+      const seen = new Set<string>();
+      const candidates: string[] = [];
+      for (const c of lookups) {
+        if (!seen.has(c)) { seen.add(c); candidates.push(c); }
+      }
+
+      let codeFound = null;
+      for (const candidate of candidates) {
+        const [record] = await db.select()
+          .from(portalActivationCodes)
+          .where(eq(portalActivationCodes.code, candidate))
+          .limit(1);
+        if (record) {
+          codeFound = record;
+          break;
+        }
+      }
+
+      if (!codeFound) {
         return res.status(400).json({ error: "Invalid activation code", code: "INVALID_CODE" });
       }
 
       const [office] = await db.select()
         .from(portalOffices)
-        .where(eq(portalOffices.id, codeRecord.officeId));
+        .where(eq(portalOffices.id, codeFound.officeId));
 
       if (!office || office.status !== "ACTIVE") {
         return res.status(400).json({ error: "Office is disabled", code: "OFFICE_DISABLED" });
