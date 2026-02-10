@@ -1,8 +1,10 @@
 import { PortalAuthProvider, usePortalAuth } from "./hooks/use-portal-auth";
+import { Router, Switch, Route, Redirect } from "wouter";
+import PortalLanding from "./pages/portal-landing";
 import PortalAuth from "./pages/portal-auth";
 import PortalDashboard from "./pages/portal-dashboard";
 
-function PortalContent() {
+function ProtectedDashboard() {
   const { user, isLoading } = usePortalAuth();
 
   if (isLoading) {
@@ -14,7 +16,7 @@ function PortalContent() {
   }
 
   if (!user) {
-    return <PortalAuth />;
+    return <Redirect to="/login" />;
   }
 
   return <PortalDashboard />;
@@ -23,7 +25,21 @@ function PortalContent() {
 export default function PortalApp() {
   return (
     <PortalAuthProvider>
-      <PortalContent />
+      <Router base="/portal">
+        <Switch>
+          <Route path="/" component={PortalLanding} />
+          <Route path="/login">
+            <PortalAuth mode="login" />
+          </Route>
+          <Route path="/signup">
+            <PortalAuth mode="signup" />
+          </Route>
+          <Route path="/dashboard" component={ProtectedDashboard} />
+          <Route>
+            <Redirect to="/" />
+          </Route>
+        </Switch>
+      </Router>
     </PortalAuthProvider>
   );
 }

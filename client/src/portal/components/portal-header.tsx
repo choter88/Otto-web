@@ -1,0 +1,69 @@
+import { usePortalAuth } from "../hooks/use-portal-auth";
+import { Button } from "@/components/ui/button";
+import { useLocation } from "wouter";
+import { Shield } from "lucide-react";
+
+export default function PortalHeader() {
+  const { user, logout } = usePortalAuth();
+  const [, setLocation] = useLocation();
+
+  return (
+    <header className="bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 sticky top-0 z-50" data-testid="portal-header">
+      <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
+        <button
+          onClick={() => setLocation("/")}
+          className="flex items-center gap-2 hover:opacity-80 transition-opacity"
+          data-testid="link-portal-home"
+        >
+          <Shield className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
+          <span className="text-xl font-bold text-gray-900 dark:text-white">Otto</span>
+        </button>
+
+        <nav className="flex items-center gap-3">
+          {user ? (
+            <>
+              <span className="text-sm text-gray-600 dark:text-gray-400" data-testid="text-header-user-email">
+                {user.email}
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setLocation("/dashboard")}
+                data-testid="link-header-dashboard"
+              >
+                Dashboard
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={logout}
+                data-testid="button-header-logout"
+              >
+                Sign Out
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setLocation("/login")}
+                data-testid="link-header-signin"
+              >
+                Sign In
+              </Button>
+              <Button
+                size="sm"
+                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                onClick={() => setLocation("/signup")}
+                data-testid="link-header-get-started"
+              >
+                Get Started
+              </Button>
+            </>
+          )}
+        </nav>
+      </div>
+    </header>
+  );
+}

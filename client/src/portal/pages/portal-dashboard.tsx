@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { Copy, LogOut, Plus, Building2, RefreshCw, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle, UserPlus, Trash2, RotateCcw, Users } from "lucide-react";
+import { Copy, LogOut, Plus, Building2, RefreshCw, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle, UserPlus, Trash2, RotateCcw, Users, Shield } from "lucide-react";
 
 type PortalOffice = {
   id: string;
@@ -132,7 +132,7 @@ function CreateOfficeForm({ onCreated }: { onCreated: () => void }) {
           <Plus className="h-5 w-5" />
           Create Office
         </CardTitle>
-        <CardDescription>Register a new optometry office</CardDescription>
+        <CardDescription>Register an office to manage its desktop license and activation</CardDescription>
       </CardHeader>
       <CardContent>
         <form
@@ -684,7 +684,10 @@ export default function PortalDashboard() {
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
       <header className="bg-white dark:bg-gray-800 border-b px-6 py-4">
         <div className="max-w-4xl mx-auto flex items-center justify-between">
-          <h1 className="text-xl font-bold" data-testid="portal-dashboard-title">Otto Portal</h1>
+          <div>
+            <h1 className="text-xl font-bold text-gray-900 dark:text-white" data-testid="portal-dashboard-title">Otto Portal</h1>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Office & License Management</p>
+          </div>
           <div className="flex items-center gap-4">
             <span className="text-sm text-gray-600 dark:text-gray-400" data-testid="text-user-email">{user?.email}</span>
             <Button variant="ghost" size="sm" onClick={logout} data-testid="button-logout">
@@ -694,6 +697,13 @@ export default function PortalDashboard() {
           </div>
         </div>
       </header>
+
+      <div className="bg-indigo-50 dark:bg-indigo-950 border-b border-indigo-100 dark:border-indigo-900 px-6 py-3" data-testid="trust-banner">
+        <div className="max-w-4xl mx-auto flex items-center gap-2 text-sm text-indigo-700 dark:text-indigo-300">
+          <Shield className="h-4 w-4 flex-shrink-0" />
+          <span>You're managing licenses and billing. Patient data is never stored here.</span>
+        </div>
+      </div>
 
       <main className="max-w-4xl mx-auto p-6 space-y-6">
         <div className="flex items-center justify-between">
