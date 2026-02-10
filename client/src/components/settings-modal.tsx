@@ -25,7 +25,7 @@ import {
   Columns
 } from "lucide-react";
 import NotificationRules from "./notification-rules";
-import { DEFAULT_STATUS_COLORS, DEFAULT_JOB_TYPE_COLORS, hexToHSL } from "@/lib/default-colors";
+import { DEFAULT_STATUS_COLORS, DEFAULT_JOB_TYPE_COLORS, hexToHSL, getNextAvailableColor } from "@/lib/default-colors";
 import type { Office } from "@shared/schema";
 import {
   DndContext,
@@ -238,10 +238,16 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
   };
 
   const addCustomItem = (type: 'statuses' | 'jobTypes' | 'destinations') => {
+    const existingItems = type === 'statuses' ? customStatuses
+      : type === 'jobTypes' ? customJobTypes
+      : customOrderDestinations;
+    const usedColors = existingItems.map((item: any) => item.color || item.hex || '').filter(Boolean);
+    const nextColor = getNextAvailableColor(usedColors);
     const newItem = {
       id: `custom_${Date.now()}`,
       label: `New ${type === 'statuses' ? 'Status' : type === 'jobTypes' ? 'Type' : 'Destination'}`,
-      color: "#E0E7FF",
+      color: nextColor.hex,
+      hsl: nextColor.hsl,
       order: 999,
     };
 

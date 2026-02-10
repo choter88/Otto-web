@@ -202,24 +202,24 @@ export class DatabaseStorage implements IStorage {
   async createOffice(insertOffice: InsertOffice): Promise<Office> {
     const defaultSettings = {
       customStatuses: [
-        { id: "job_created", label: "Job Created", color: "#E0E7FF", order: 1 },
-        { id: "ordered", label: "Ordered", color: "#FEF3C7", order: 2 },
-        { id: "in_progress", label: "In Progress", color: "#DBEAFE", order: 3 },
-        { id: "quality_check", label: "Quality Check", color: "#E0F2FE", order: 4 },
-        { id: "ready_for_pickup", label: "Ready for Pickup", color: "#D1FAE5", order: 5 },
-        { id: "completed", label: "Completed", color: "#BBF7D0", order: 6 },
-        { id: "cancelled", label: "Cancelled", color: "#FEE2E2", order: 7 }
+        { id: "job_created", label: "Job Created", color: "#0B6BCB", hsl: "217 91% 50%", order: 1 },
+        { id: "ordered", label: "Ordered", color: "#566585", hsl: "220 25% 45%", order: 2 },
+        { id: "in_progress", label: "In Progress", color: "#E07006", hsl: "25 95% 45%", order: 3 },
+        { id: "quality_check", label: "Quality Check", color: "#7C37BE", hsl: "270 55% 48%", order: 4 },
+        { id: "ready_for_pickup", label: "Ready for Pickup", color: "#138D3E", hsl: "142 76% 32%", order: 5 },
+        { id: "completed", label: "Completed", color: "#5038CC", hsl: "250 65% 50%", order: 6 },
+        { id: "cancelled", label: "Cancelled", color: "#D32F2F", hsl: "0 72% 48%", order: 7 }
       ],
       customJobTypes: [
-        { id: "contacts", label: "Contacts", color: "#E0E7FF", order: 1 },
-        { id: "glasses", label: "Glasses", color: "#D1FAE5", order: 2 },
-        { id: "sunglasses", label: "Sunglasses", color: "#F3E8FF", order: 3 },
-        { id: "prescription", label: "Prescription", color: "#FEF3C7", order: 4 }
+        { id: "contacts", label: "Contacts", color: "#1F7EA6", hsl: "200 70% 40%", order: 1 },
+        { id: "glasses", label: "Glasses", color: "#1766CC", hsl: "215 80% 45%", order: 2 },
+        { id: "sunglasses", label: "Sunglasses", color: "#C76B0A", hsl: "30 85% 42%", order: 3 },
+        { id: "prescription", label: "Prescription", color: "#8E3AAC", hsl: "285 50% 45%", order: 4 }
       ],
       customOrderDestinations: [
-        { id: "vision_lab", label: "Vision Lab", color: "#E0E7FF", order: 1 },
-        { id: "eyetech_labs", label: "EyeTech Labs", color: "#D1FAE5", order: 2 },
-        { id: "premium_optics", label: "Premium Optics", color: "#FEF3C7", order: 3 }
+        { id: "vision_lab", label: "Vision Lab", color: "#2952BD", hsl: "220 65% 45%", order: 1 },
+        { id: "eyetech_labs", label: "EyeTech Labs", color: "#238F6E", hsl: "160 60% 35%", order: 2 },
+        { id: "premium_optics", label: "Premium Optics", color: "#B87A14", hsl: "35 80% 40%", order: 3 }
       ],
       customColumns: [],
       smsEnabled: false,
