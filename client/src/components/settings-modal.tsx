@@ -450,85 +450,85 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-full max-w-4xl h-[80vh] overflow-hidden flex flex-col animate-fade-in">
-        <DialogHeader className="border-b border-border pb-4">
+      <DialogContent className="w-full max-w-5xl h-[85vh] overflow-hidden flex flex-col animate-fade-in p-0">
+        <DialogHeader className="border-b border-border px-6 py-4">
           <DialogTitle className="flex items-center gap-2 text-2xl">
             <Settings className="h-6 w-6" />
             Office Settings
           </DialogTitle>
         </DialogHeader>
 
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col overflow-hidden">
-          <TabsList className="border-b border-border justify-start bg-transparent p-0 h-auto">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex overflow-hidden">
+          <TabsList className="flex flex-col items-stretch justify-start bg-muted/50 border-r border-border h-full w-48 min-w-[12rem] rounded-none p-2 gap-1 overflow-y-auto shrink-0">
             <TabsTrigger 
               value="general" 
-              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
+              className="justify-start rounded-md border-0 px-3 py-2.5 data-[state=active]:bg-background data-[state=active]:shadow-sm text-sm"
               data-testid="tab-general"
             >
-              <Settings className="mr-2 h-4 w-4" />
+              <Settings className="mr-2 h-4 w-4 shrink-0" />
               General
             </TabsTrigger>
             <TabsTrigger 
               value="statuses" 
-              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
+              className="justify-start rounded-md border-0 px-3 py-2.5 data-[state=active]:bg-background data-[state=active]:shadow-sm text-sm"
               data-testid="tab-statuses"
             >
-              <ListTodo className="mr-2 h-4 w-4" />
-              Job Statuses
+              <ListTodo className="mr-2 h-4 w-4 shrink-0" />
+              Statuses
             </TabsTrigger>
             <TabsTrigger 
               value="types"
-              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
+              className="justify-start rounded-md border-0 px-3 py-2.5 data-[state=active]:bg-background data-[state=active]:shadow-sm text-sm"
               data-testid="tab-types"
             >
-              <Tag className="mr-2 h-4 w-4" />
+              <Tag className="mr-2 h-4 w-4 shrink-0" />
               Job Types
             </TabsTrigger>
             <TabsTrigger 
               value="destinations"
-              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
+              className="justify-start rounded-md border-0 px-3 py-2.5 data-[state=active]:bg-background data-[state=active]:shadow-sm text-sm"
               data-testid="tab-destinations"
             >
-              <Building className="mr-2 h-4 w-4" />
+              <Building className="mr-2 h-4 w-4 shrink-0" />
               Destinations
             </TabsTrigger>
             <TabsTrigger 
               value="customColumns"
-              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
+              className="justify-start rounded-md border-0 px-3 py-2.5 data-[state=active]:bg-background data-[state=active]:shadow-sm text-sm"
               data-testid="tab-custom-columns"
             >
-              <Columns className="mr-2 h-4 w-4" />
-              Custom Columns
+              <Columns className="mr-2 h-4 w-4 shrink-0" />
+              Columns
             </TabsTrigger>
             <TabsTrigger 
               value="notifications"
-              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
+              className="justify-start rounded-md border-0 px-3 py-2.5 data-[state=active]:bg-background data-[state=active]:shadow-sm text-sm"
               data-testid="tab-notifications"
             >
-              <Bell className="mr-2 h-4 w-4" />
+              <Bell className="mr-2 h-4 w-4 shrink-0" />
               Notifications
             </TabsTrigger>
             <TabsTrigger 
               value="sms"
-              className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
+              className="justify-start rounded-md border-0 px-3 py-2.5 data-[state=active]:bg-background data-[state=active]:shadow-sm text-sm"
               data-testid="tab-sms"
             >
-              <MessageSquare className="mr-2 h-4 w-4" />
-              SMS Settings
+              <MessageSquare className="mr-2 h-4 w-4 shrink-0" />
+              SMS
             </TabsTrigger>
             {(user?.role === "owner" || user?.role === "manager") && (
               <TabsTrigger 
                 value="export"
-                className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
+                className="justify-start rounded-md border-0 px-3 py-2.5 data-[state=active]:bg-background data-[state=active]:shadow-sm text-sm"
                 data-testid="tab-export"
               >
-                <Download className="mr-2 h-4 w-4" />
-                Export Data
+                <Download className="mr-2 h-4 w-4 shrink-0" />
+                Export
               </TabsTrigger>
             )}
           </TabsList>
 
-          <div className="flex-1 overflow-y-auto">
+          <div className="flex-1 overflow-y-auto flex flex-col">
             <TabsContent value="general" className="p-6 mt-0">
               <div className="space-y-6">
                 <div>
@@ -539,7 +539,7 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
                 </div>
 
                 <div className="bg-card border border-border rounded-lg p-6">
-                  <div className="flex items-start justify-between">
+                  <div className="space-y-3">
                     <div className="space-y-1">
                       <Label className="text-base font-medium">Job Identifier Mode</Label>
                       <p className="text-sm text-muted-foreground">
@@ -550,7 +550,7 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
                       value={jobIdentifierMode} 
                       onValueChange={(value: "patientName" | "trayNumber") => setJobIdentifierMode(value)}
                     >
-                      <SelectTrigger className="w-48" data-testid="select-identifier-mode">
+                      <SelectTrigger className="w-full max-w-xs" data-testid="select-identifier-mode">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -622,55 +622,55 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
                     >
                       <GripVertical className="h-4 w-4 text-muted-foreground cursor-move" />
                       
-                      <div className="flex-1 grid grid-cols-2 gap-3">
-                        <div>
-                          <Label htmlFor={`column-name-${column.id}`} className="text-xs text-muted-foreground mb-1">
-                            Column Name
-                          </Label>
-                          <Input
-                            id={`column-name-${column.id}`}
-                            value={column.name}
-                            onChange={(e) => updateCustomColumn(column.id, { name: e.target.value })}
-                            className="font-medium"
-                            data-testid={`input-column-name-${column.id}`}
-                          />
-                        </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap gap-3 items-end">
+                          <div className="flex-1 min-w-[120px]">
+                            <Label htmlFor={`column-name-${column.id}`} className="text-xs text-muted-foreground mb-1">
+                              Name
+                            </Label>
+                            <Input
+                              id={`column-name-${column.id}`}
+                              value={column.name}
+                              onChange={(e) => updateCustomColumn(column.id, { name: e.target.value })}
+                              className="font-medium"
+                              data-testid={`input-column-name-${column.id}`}
+                            />
+                          </div>
 
-                        <div>
-                          <Label htmlFor={`column-type-${column.id}`} className="text-xs text-muted-foreground mb-1">
-                            Column Type
-                          </Label>
-                          <Select
-                            value={column.type}
-                            onValueChange={(value) => updateCustomColumn(column.id, { type: value })}
-                          >
-                            <SelectTrigger 
-                              id={`column-type-${column.id}`}
-                              data-testid={`select-column-type-${column.id}`}
+                          <div className="w-28">
+                            <Label htmlFor={`column-type-${column.id}`} className="text-xs text-muted-foreground mb-1">
+                              Type
+                            </Label>
+                            <Select
+                              value={column.type}
+                              onValueChange={(value) => updateCustomColumn(column.id, { type: value })}
                             >
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="text">Text</SelectItem>
-                              <SelectItem value="checkbox">Checkbox</SelectItem>
-                              <SelectItem value="date">Date</SelectItem>
-                              <SelectItem value="number">Number</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </div>
+                              <SelectTrigger 
+                                id={`column-type-${column.id}`}
+                                data-testid={`select-column-type-${column.id}`}
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="text">Text</SelectItem>
+                                <SelectItem value="checkbox">Checkbox</SelectItem>
+                                <SelectItem value="date">Date</SelectItem>
+                                <SelectItem value="number">Number</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
 
-                      <div className="flex items-center gap-2">
-                        <div className="flex items-center gap-2">
-                          <Label htmlFor={`column-active-${column.id}`} className="text-sm text-muted-foreground">
-                            Active
-                          </Label>
-                          <Switch
-                            id={`column-active-${column.id}`}
-                            checked={column.active}
-                            onCheckedChange={(checked) => updateCustomColumn(column.id, { active: checked })}
-                            data-testid={`switch-column-active-${column.id}`}
-                          />
+                          <div className="flex items-center gap-2">
+                            <Label htmlFor={`column-active-${column.id}`} className="text-xs text-muted-foreground">
+                              Active
+                            </Label>
+                            <Switch
+                              id={`column-active-${column.id}`}
+                              checked={column.active}
+                              onCheckedChange={(checked) => updateCustomColumn(column.id, { active: checked })}
+                              data-testid={`switch-column-active-${column.id}`}
+                            />
+                          </div>
                         </div>
                       </div>
 
@@ -706,8 +706,8 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
                   <h3 className="text-lg font-semibold mb-4">SMS Configuration</h3>
                   
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div>
+                    <div className="flex items-start gap-4">
+                      <div className="flex-1">
                         <Label htmlFor="sms-enabled" className="text-base font-medium">
                           Enable SMS Notifications
                         </Label>
@@ -723,6 +723,7 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
                           smsEnabled: checked
                         })}
                         data-testid="switch-sms-enabled"
+                        className="shrink-0 mt-1"
                       />
                     </div>
 
@@ -849,6 +850,30 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
                 </div>
               </TabsContent>
             )}
+
+            <div className="flex gap-3 p-6 pt-4 border-t border-border mt-auto">
+              <Button
+                onClick={handleSaveSettings}
+                className="flex-1"
+                disabled={updateOfficeMutation.isPending}
+                data-testid="button-save-settings"
+              >
+                {updateOfficeMutation.isPending ? (
+                  <>
+                    <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-background border-t-primary" />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <Save className="mr-2 h-4 w-4" />
+                    Save Changes
+                  </>
+                )}
+              </Button>
+              <Button variant="outline" onClick={() => onOpenChange(false)} data-testid="button-cancel-settings">
+                Cancel
+              </Button>
+            </div>
           </div>
         </Tabs>
 
@@ -902,30 +927,6 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
           </AlertDialogContent>
         </AlertDialog>
 
-        {/* Footer */}
-        <div className="flex gap-3 pt-4 border-t border-border">
-          <Button
-            onClick={handleSaveSettings}
-            className="flex-1"
-            disabled={updateOfficeMutation.isPending}
-            data-testid="button-save-settings"
-          >
-            {updateOfficeMutation.isPending ? (
-              <>
-                <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-background border-t-primary" />
-                Saving...
-              </>
-            ) : (
-              <>
-                <Save className="mr-2 h-4 w-4" />
-                Save Changes
-              </>
-            )}
-          </Button>
-          <Button variant="outline" onClick={() => onOpenChange(false)} data-testid="button-cancel-settings">
-            Cancel
-          </Button>
-        </div>
       </DialogContent>
     </Dialog>
   );
