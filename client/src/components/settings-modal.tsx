@@ -22,8 +22,21 @@ import {
   Plus,
   Trash2,
   GripVertical,
-  Columns
+  Columns,
+  Download,
+  AlertTriangle,
+  Loader2,
 } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import NotificationRules from "./notification-rules";
 import { DEFAULT_STATUS_COLORS, DEFAULT_JOB_TYPE_COLORS, hexToHSL, getNextAvailableColor } from "@/lib/default-colors";
 import type { Office } from "@shared/schema";
@@ -137,6 +150,8 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState("general");
+  const [showExportWarning, setShowExportWarning] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
   const { data: office, isLoading } = useQuery<Office>({
     queryKey: ["/api/offices", user?.officeId],
@@ -501,6 +516,16 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
               <MessageSquare className="mr-2 h-4 w-4" />
               SMS Settings
             </TabsTrigger>
+            {(user?.role === "owner" || user?.role === "manager") && (
+              <TabsTrigger 
+                value="export"
+                className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent"
+                data-testid="tab-export"
+              >
+                <Download className="mr-2 h-4 w-4" />
+                Export Data
+              </TabsTrigger>
+            )}
           </TabsList>
 
           <div className="flex-1 overflow-y-auto">
@@ -772,8 +797,110 @@ export default function SettingsModal({ open, onOpenChange }: SettingsModalProps
                 </div>
               </div>
             </TabsContent>
+
+            {(user?.role === "owner" || user?.role === "manager") && (
+              <TabsContent value="export" className="p-6 mt-0">
+                <div className="space-y-6">
+                  <div>
+                    <h3 className="text-lg font-semibold mb-2">Export Data</h3>
+                    <p className="text-sm text-muted-foreground mb-6">
+                      Download a snapshot of your office data that can be imported into the Otto Tracker desktop app.
+                    </p>
+                  </div>
+
+                  <div className="bg-card border border-border rounded-lg p-6 space-y-4">
+                    <div className="flex items-start gap-3">
+                      <AlertTriangle className="h-5 w-5 text-amber-500 mt-0.5 flex-shrink-0" />
+                      <div className="space-y-2">
+                        <p className="text-sm font-medium">What's included in the export:</p>
+                        <ul className="text-sm text-muted-foreground space-y-1 list-disc list-inside">
+                          <li>All active jobs and past (archived) jobs</li>
+                          <li>Job comments and status history for active jobs</li>
+                          <li>Office settings, custom statuses, job types, and destinations</li>
+                          <li>Notification rules</li>
+                        </ul>
+                        <p className="text-sm text-muted-foreground mt-3">
+                          User accounts are exported as read-only identities for attribution purposes only. 
+                          No real email addresses or passwords are included.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="pt-4 border-t border-border">
+                      <Button
+                        onClick={() => setShowExportWarning(true)}
+                        disabled={isExporting}
+                        data-testid="button-export-data"
+                      >
+                        {isExporting ? (
+                          <>
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            Preparing Export...
+                          </>
+                        ) : (
+                          <>
+                            <Download className="mr-2 h-4 w-4" />
+                            Export Snapshot
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </TabsContent>
+            )}
           </div>
         </Tabs>
+
+        <AlertDialog open={showExportWarning} onOpenChange={setShowExportWarning}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-amber-500" />
+                Export Data Warning
+              </AlertDialogTitle>
+              <AlertDialogDescription className="space-y-2">
+                <span className="block">
+                  This file contains patient and job data. Please handle it securely:
+                </span>
+                <span className="block">
+                  - Store it in a safe location
+                </span>
+                <span className="block">
+                  - Delete the file after importing into the desktop app
+                </span>
+                <span className="block">
+                  - Do not share it via email or messaging
+                </span>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel data-testid="button-export-cancel">Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                data-testid="button-export-confirm"
+                onClick={() => {
+                  setIsExporting(true);
+                  const link = document.createElement("a");
+                  link.href = "/api/migration/export-snapshot";
+                  link.download = "";
+                  document.body.appendChild(link);
+                  link.click();
+                  document.body.removeChild(link);
+                  setTimeout(() => {
+                    setIsExporting(false);
+                    toast({
+                      title: "Export started",
+                      description: "Your snapshot file is being downloaded.",
+                    });
+                  }, 2000);
+                }}
+              >
+                <Download className="mr-2 h-4 w-4" />
+                Download Export
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         {/* Footer */}
         <div className="flex gap-3 pt-4 border-t border-border">

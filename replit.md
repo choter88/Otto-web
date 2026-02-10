@@ -37,6 +37,25 @@ Otto Tracker is a comprehensive job/order management system for optometry practi
 - Destination display fixed: Badges now show proper labels (e.g., "Zeiss Surfacing") instead of IDs (e.g., "destination_1758834102413")
 - Job edit form now saves destination IDs consistently instead of mixing IDs and labels
 
+**Export Data Feature (February 2026):**
+- Desktop-compatible migration snapshot export (otto-snapshot format v1)
+- GET /api/migration/export-snapshot endpoint (owner/manager only)
+- Produces JSON file importable into Otto Tracker desktop app's "Import snapshot" flow
+- Legacy identity users: synthetic emails (legacy+<id>@otto.local), no real credentials exported
+- Active vs archived job split matches desktop importer contract
+- Comments and status history only exported for active jobs (desktop limitation)
+- commentReads and jobFlags exported as empty arrays (per-user state not migrated)
+- Server-side validator mimics desktop importer's strict checks (referential integrity, uniqueness, required fields)
+- Export Data tab in Settings Modal (owner/manager only) with security warning dialog
+- Audit log entry created for each export with row counts (no PHI)
+- File: server/migration/export-snapshot.ts
+
+**Badge Color Contrast Fix (February 2026):**
+- Replaced pale default colors (80-90% lightness) with high-contrast colors (30-50% lightness) for job types, statuses, and destinations
+- All existing offices in database migrated to new color scheme
+- New custom items get unique colors from HIGH_CONTRAST_PALETTE via getNextAvailableColor()
+- File: client/src/lib/default-colors.ts
+
 **Important Jobs Feature (November 2025):**
 - Users can flag jobs as important using star button in jobs table with optimistic UI updates
 - Important Jobs page is now the default landing page (/) showing flagged jobs with AI-generated summaries

@@ -8,6 +8,7 @@ import { requireAdmin } from "./middleware";
 import { notifyJobStatusChange, notifyNewComment, notifyOverdueJob } from "./notification-service";
 import { generateJobSummary, checkAndRegenerateSummary } from "./ai-summary-service";
 import { getRecentErrors, getErrorStats, clearErrors } from "./error-logger";
+import { createExportSnapshotRouter } from "./migration/export-snapshot";
 
 // PHI access logging helper for HIPAA compliance
 async function logPhiAccess(
@@ -44,6 +45,9 @@ async function logPhiAccess(
 export function registerRoutes(app: Express): { server: Server; sessionMiddleware: any } {
   // Setup authentication
   const sessionMiddleware = setupAuth(app);
+
+  // Migration export routes
+  app.use("/api/migration", createExportSnapshotRouter());
 
   // Job routes
   app.get("/api/jobs", async (req, res) => {
