@@ -234,6 +234,24 @@ All endpoints require session authentication (cookie-based, `portal.sid`).
 
 ---
 
+## Get Otto Desktop (Portal)
+
+For an end-user-friendly install/activation flow, the Portal includes an authenticated page at:
+
+- `/portal/get-desktop`
+
+It provides:
+- Stable installer links (Mac Apple Silicon, Mac Intel, Windows x64)
+- One-click desktop activation via `otto://` deep link (no typing)
+- Backup `.otto-license` file download + copyable Activation Code
+
+Stable installer URL structure:
+- `/downloads/otto/otto-tracker-mac-arm64.dmg`
+- `/downloads/otto/otto-tracker-mac-x64.dmg`
+- `/downloads/otto/otto-tracker-win-x64.exe`
+
+---
+
 ## Licensing API Reference (`/license/v1/*`)
 
 Stateless JSON endpoints. No sessions or cookies. All responses include `Cache-Control: no-store`.
@@ -305,6 +323,7 @@ Licensing endpoints are rate-limited per IP:
 |----------|----------|-------------|
 | `DATABASE_URL` | Yes | PostgreSQL connection string |
 | `SESSION_SECRET` | Yes | Secret for portal session cookies |
+| `OTTO_DESKTOP_DOWNLOADS_BASE_URL` | Yes (for downloads) | Base URL for desktop installer binaries served via stable `/downloads/otto/*` links |
 
 ---
 

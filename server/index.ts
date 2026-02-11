@@ -3,6 +3,7 @@ import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 import { logError } from "./error-logger";
 import { mountPortalRoutes } from "./portal";
+import { mountDownloadRoutes } from "./downloads";
 // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
 // import { setupWebSocket } from "./websocket";
 // import { startBackgroundJobs } from "./background-jobs";
@@ -75,7 +76,7 @@ function sanitizeBody(body: any, depth = 0): any {
     return body.map(item => sanitizeBody(item, depth + 1));
   }
   
-  const sensitiveKeys = ['password', 'token', 'secret', 'apikey', 'authorization', 'credentials', 'key'];
+  const sensitiveKeys = ['password', 'token', 'secret', 'apikey', 'authorization', 'credentials', 'key', 'activationcode'];
   const sanitized: any = {};
   
   for (const [key, value] of Object.entries(body)) {
@@ -92,6 +93,7 @@ function sanitizeBody(body: any, depth = 0): any {
 }
 
 (async () => {
+  mountDownloadRoutes(app);
   mountPortalRoutes(app);
   const { server, sessionMiddleware: _sessionMiddleware } = await registerRoutes(app);
   

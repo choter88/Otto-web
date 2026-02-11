@@ -1,7 +1,7 @@
 import { usePortalAuth } from "../hooks/use-portal-auth";
 import { Button } from "@/components/ui/button";
 import { useLocation } from "wouter";
-import { Shield } from "lucide-react";
+import { Download, Shield } from "lucide-react";
 
 export default function PortalHeader() {
   const { user, logout } = usePortalAuth();
@@ -25,6 +25,15 @@ export default function PortalHeader() {
               <span className="text-sm text-gray-600 dark:text-gray-400" data-testid="text-header-user-email">
                 {user.email}
               </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setLocation("/get-desktop")}
+                data-testid="link-header-get-desktop"
+              >
+                <Download className="h-4 w-4 mr-2" />
+                Get Otto Desktop
+              </Button>
               <Button
                 variant="ghost"
                 size="sm"
