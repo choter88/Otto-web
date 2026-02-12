@@ -104,8 +104,12 @@ const DOWNLOADS = [
 export default function GetOttoDesktop() {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
+  const initialOfficeFromQuery = useMemo(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("officeId");
+  }, []);
 
-  const [selectedOfficeId, setSelectedOfficeId] = useState<string | null>(null);
+  const [selectedOfficeId, setSelectedOfficeId] = useState<string | null>(initialOfficeFromQuery);
   const [platform, setPlatform] = useState<DetectedPlatform>("unknown");
   const [macArch, setMacArch] = useState<DetectedMacArch>("unknown");
 
@@ -129,6 +133,14 @@ export default function GetOttoDesktop() {
       setSelectedOfficeId(officesQuery.data[0].id);
     }
   }, [officesQuery.data, selectedOfficeId]);
+
+  useEffect(() => {
+    if (!initialOfficeFromQuery || !officesQuery.data) return;
+    const officeExists = officesQuery.data.some((office) => office.id === initialOfficeFromQuery);
+    if (!officeExists && !selectedOfficeId && officesQuery.data.length > 0) {
+      setSelectedOfficeId(officesQuery.data[0].id);
+    }
+  }, [initialOfficeFromQuery, officesQuery.data, selectedOfficeId]);
 
   const officeDetailQuery = useQuery<OfficeDetail>({
     queryKey: ["/portal/api/offices", selectedOfficeId],

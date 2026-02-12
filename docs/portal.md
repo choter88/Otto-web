@@ -240,6 +240,11 @@ For an end-user-friendly install/activation flow, the Portal includes an authent
 
 - `/portal/get-desktop`
 
+New-user onboarding path:
+- `POST /portal/api/auth/signup` now routes users to `/portal/dashboard?onboarding=signup`
+- First office creation in that onboarding flow redirects directly to `/portal/get-desktop?officeId=<id>`
+- Dashboard includes persistent "Get Otto Desktop" entry points so users can always return to this flow
+
 It provides:
 - Stable installer links (Mac Apple Silicon, Mac Intel, Windows x64)
 - One-click desktop activation via `otto://` deep link (no typing)

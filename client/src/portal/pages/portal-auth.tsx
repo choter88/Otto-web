@@ -12,6 +12,7 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [postAuthDestination, setPostAuthDestination] = useState("/dashboard");
   const [loading, setLoading] = useState(false);
   const { login, signup, user } = usePortalAuth();
   const { toast } = useToast();
@@ -19,9 +20,9 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
 
   useEffect(() => {
     if (user) {
-      setLocation("/dashboard");
+      setLocation(postAuthDestination);
     }
-  }, [user, setLocation]);
+  }, [user, postAuthDestination, setLocation]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -33,8 +34,10 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
     setLoading(true);
     try {
       if (mode === "login") {
+        setPostAuthDestination("/dashboard");
         await login(email, password);
       } else {
+        setPostAuthDestination("/dashboard?onboarding=signup");
         await signup(email, password);
       }
     } catch (error: any) {

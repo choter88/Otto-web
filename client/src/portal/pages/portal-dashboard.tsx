@@ -1,14 +1,15 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import { usePortalAuth } from "../hooks/use-portal-auth";
+import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { Copy, LogOut, Plus, Building2, RefreshCw, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle, UserPlus, Trash2, RotateCcw, Users, Shield } from "lucide-react";
+import { Copy, Download, LogOut, Plus, Building2, RefreshCw, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle, UserPlus, Trash2, RotateCcw, Users, Shield } from "lucide-react";
 
 type PortalOffice = {
   id: string;
@@ -72,7 +73,7 @@ function formatUSPhone(value: string): string {
   return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6, 10)}`;
 }
 
-function CreateOfficeForm({ onCreated }: { onCreated: () => void }) {
+function CreateOfficeForm({ onCreated }: { onCreated: (officeId: string) => void }) {
   const [name, setName] = useState("");
   const [street, setStreet] = useState("");
   const [suite, setSuite] = useState("");
@@ -114,11 +115,11 @@ function CreateOfficeForm({ onCreated }: { onCreated: () => void }) {
       }
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (office: PortalOffice) => {
       toast({ title: "Office created successfully" });
       setName(""); setStreet(""); setSuite(""); setCity("");
       setState(""); setZip(""); setPhone(""); setEmail("");
-      onCreated();
+      onCreated(office.id);
     },
     onError: (error: any) => {
       toast({ title: "Error", description: error.message, variant: "destructive" });
@@ -382,7 +383,7 @@ function AdminsSection({ officeId, admins, isOwner }: { officeId: string; admins
   );
 }
 
-function OfficeCard({ officeId }: { officeId: string }) {
+function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenDesktopFlow: (officeId: string) => void }) {
   const { toast } = useToast();
 
   const detailQuery = useQuery<OfficeDetail>({
@@ -630,6 +631,15 @@ function OfficeCard({ officeId }: { officeId: string }) {
 
         <div className="pt-2 border-t flex items-center gap-2">
           <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenDesktopFlow(officeId)}
+            data-testid={`button-open-desktop-flow-${officeId}`}
+          >
+            <Download className="h-3.5 w-3.5 mr-1" />
+            Get Desktop & Activate
+          </Button>
+          <Button
             variant={isActive ? "destructive" : "default"}
             size="sm"
             onClick={() => {
@@ -669,7 +679,12 @@ function OfficeCard({ officeId }: { officeId: string }) {
 
 export default function PortalDashboard() {
   const { user, logout } = usePortalAuth();
-  const [showCreate, setShowCreate] = useState(false);
+  const [, setLocation] = useLocation();
+  const onboardingFromSignup = useMemo(() => {
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).get("onboarding") === "signup";
+  }, []);
+  const [showCreate, setShowCreate] = useState(onboardingFromSignup);
 
   const officesQuery = useQuery<PortalOffice[]>({
     queryKey: ["/portal/api/offices"],
@@ -680,6 +695,11 @@ export default function PortalDashboard() {
     },
   });
 
+  function openDesktopFlow(officeId?: string) {
+    const officeQuery = officeId ? `?officeId=${encodeURIComponent(officeId)}` : "";
+    setLocation(`/get-desktop${officeQuery}`);
+  }
+
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
       <header className="bg-white dark:bg-gray-800 border-b px-6 py-4">
@@ -689,6 +709,15 @@ export default function PortalDashboard() {
             <p className="text-sm text-gray-500 dark:text-gray-400">Office & License Management</p>
           </div>
           <div className="flex items-center gap-4">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => openDesktopFlow(officesQuery.data?.[0]?.id)}
+              data-testid="button-header-get-desktop"
+            >
+              <Download className="h-4 w-4 mr-1" />
+              Get Otto Desktop
+            </Button>
             <span className="text-sm text-gray-600 dark:text-gray-400" data-testid="text-user-email">{user?.email}</span>
             <Button variant="ghost" size="sm" onClick={logout} data-testid="button-logout">
               <LogOut className="h-4 w-4 mr-1" />
@@ -706,6 +735,26 @@ export default function PortalDashboard() {
       </div>
 
       <main className="max-w-4xl mx-auto p-6 space-y-6">
+        {(onboardingFromSignup || (officesQuery.data?.length ?? 0) > 0) && (
+          <Card className="border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/30" data-testid="card-desktop-onboarding">
+            <CardContent className="py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <p className="font-semibold text-gray-900 dark:text-gray-100">Next step: install and activate Otto Desktop</p>
+                <p className="text-sm text-gray-600 dark:text-gray-400">
+                  Download, one-click activation, license-file fallback, and Host/Client setup are all in one page.
+                </p>
+              </div>
+              <Button
+                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                onClick={() => openDesktopFlow(officesQuery.data?.length === 1 ? officesQuery.data[0].id : undefined)}
+                data-testid="button-open-desktop-flow"
+              >
+                Open Get Otto Desktop
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Your Offices</h2>
           <Button onClick={() => setShowCreate(!showCreate)} data-testid="button-show-create-office">
@@ -716,9 +765,13 @@ export default function PortalDashboard() {
 
         {showCreate && (
           <CreateOfficeForm
-            onCreated={() => {
+            onCreated={(officeId) => {
+              const shouldRouteToDesktop = onboardingFromSignup || (officesQuery.data?.length ?? 0) === 0;
               setShowCreate(false);
               queryClient.invalidateQueries({ queryKey: ["/portal/api/offices"] });
+              if (shouldRouteToDesktop) {
+                openDesktopFlow(officeId);
+              }
             }}
           />
         )}
@@ -741,7 +794,7 @@ export default function PortalDashboard() {
         )}
 
         {officesQuery.data?.map((office) => (
-          <OfficeCard key={office.id} officeId={office.id} />
+          <OfficeCard key={office.id} officeId={office.id} onOpenDesktopFlow={openDesktopFlow} />
         ))}
       </main>
     </div>
