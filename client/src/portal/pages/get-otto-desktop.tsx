@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Copy, Download, ExternalLink, FileDown, Laptop, Monitor } from "lucide-react";
+import { BookOpenCheck, Copy, Download, FileDown, Laptop, LifeBuoy, Monitor } from "lucide-react";
 import { useLocation } from "wouter";
 
 type PortalOffice = {
@@ -83,6 +83,24 @@ function triggerBrowserDownload(filename: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+function triggerInstallerDownload(href: string) {
+  const a = document.createElement("a");
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noopener";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function slugify(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
 const DOWNLOADS = [
   {
     id: "mac-arm64",
@@ -100,6 +118,8 @@ const DOWNLOADS = [
     href: "/downloads/otto/otto-tracker-win-x64.exe",
   },
 ] as const;
+
+type DesktopDownload = (typeof DOWNLOADS)[number];
 
 export default function GetOttoDesktop() {
   const { toast } = useToast();
@@ -179,7 +199,18 @@ export default function GetOttoDesktop() {
     }
   }
 
-  function downloadLicenseFile() {
+  function routeWithOffice(path: string) {
+    if (!selectedOfficeId) return path;
+    return `${path}?officeId=${encodeURIComponent(selectedOfficeId)}`;
+  }
+
+  function downloadLicenseFile({
+    filename = "otto-activation.otto-license",
+    silent = false,
+  }: {
+    filename?: string;
+    silent?: boolean;
+  } = {}) {
     if (!activationCode || !office?.id) return;
     const issuedAt = new Date().toISOString();
     const payload = {
@@ -189,11 +220,40 @@ export default function GetOttoDesktop() {
       issuedAt,
       officeId: office.id,
     };
-    triggerBrowserDownload("otto-activation.otto-license", JSON.stringify(payload, null, 2));
-    toast({ title: "Downloaded", description: "License file saved as .otto-license" });
+    triggerBrowserDownload(filename, JSON.stringify(payload, null, 2));
+    if (!silent) {
+      toast({ title: "Downloaded", description: `License file saved as ${filename}` });
+    }
+  }
+
+  function downloadInstallerPackage(download: DesktopDownload) {
+    if (!activationCode || !office?.id) {
+      toast({
+        title: "Missing Activation Code",
+        description: "Select an office with an activation code before downloading.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const officeSlug = slugify(office.name);
+    const filename = officeSlug
+      ? `otto-activation-${officeSlug}.otto-license`
+      : "otto-activation.otto-license";
+
+    downloadLicenseFile({ filename, silent: true });
+    triggerInstallerDownload(download.href);
+
+    toast({
+      title: "Installer package started",
+      description: "The installer and activation package were downloaded for this office.",
+    });
+
+    setLocation(routeWithOffice("/get-desktop/install-setup"));
   }
 
   const canShowSteps = Boolean(selectedOfficeId) && !officeDetailQuery.isLoading;
+  const canDownloadPackage = canShowSteps && Boolean(activationCode);
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
@@ -215,7 +275,7 @@ export default function GetOttoDesktop() {
               <Monitor className="h-5 w-5" />
               Choose Office
             </CardTitle>
-            <CardDescription>Select the office to activate on the Host (main computer).</CardDescription>
+            <CardDescription>Select the office to activate on the Host computer.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             {officesQuery.isLoading ? (
@@ -263,20 +323,23 @@ export default function GetOttoDesktop() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Download className="h-5 w-5" />
-              Step 1: Download & Install
+              Step 1: Download installer + activation package
             </CardTitle>
             <CardDescription>
-              On the Host (main computer), download and install Otto Desktop.
+              Download the right release for this device. The download flow also saves an activation <code>.otto-license</code> package for the selected office.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex flex-col sm:flex-row items-stretch gap-3">
-              <Button asChild className="bg-indigo-600 hover:bg-indigo-700 text-white" data-testid="button-primary-download">
-                <a href={primaryDownload.href} rel="noopener">
-                  <Laptop className="h-4 w-4 mr-2" />
-                  {primaryDownload.label}
-                  <ExternalLink className="h-4 w-4 ml-2 opacity-80" />
-                </a>
+              <Button
+                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                disabled={!canDownloadPackage}
+                onClick={() => downloadInstallerPackage(primaryDownload)}
+                data-testid="button-primary-download"
+              >
+                <Laptop className="h-4 w-4 mr-2" />
+                {primaryDownload.label}
+                <span className="ml-2 text-xs rounded border border-indigo-300 px-1.5 py-0.5">+ Activation Package</span>
               </Button>
             </div>
 
@@ -290,14 +353,24 @@ export default function GetOttoDesktop() {
               )}
             </div>
 
+            {!activationCode && canShowSteps && (
+              <div className="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-900 rounded-md px-3 py-2">
+                This office currently has no activation code. Regenerate one from the dashboard before downloading a package.
+              </div>
+            )}
+
             <div className="space-y-2">
               <p className="text-sm font-medium text-gray-900 dark:text-gray-100">Other downloads</p>
               <div className="flex flex-col sm:flex-row gap-2">
                 {otherDownloads.map((d) => (
-                  <Button key={d.id} asChild variant="outline" data-testid={`button-download-${d.id}`}>
-                    <a href={d.href} rel="noopener">
-                      {d.label}
-                    </a>
+                  <Button
+                    key={d.id}
+                    variant="outline"
+                    disabled={!canDownloadPackage}
+                    onClick={() => downloadInstallerPackage(d)}
+                    data-testid={`button-download-${d.id}`}
+                  >
+                    {d.label}
                   </Button>
                 ))}
               </div>
@@ -360,7 +433,7 @@ export default function GetOttoDesktop() {
               <Button
                 variant="outline"
                 disabled={!canShowSteps || !activationCode}
-                onClick={downloadLicenseFile}
+                onClick={() => downloadLicenseFile()}
                 data-testid="button-download-license-file"
               >
                 <FileDown className="h-4 w-4 mr-2" />
@@ -408,29 +481,37 @@ export default function GetOttoDesktop() {
         <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Monitor className="h-5 w-5" />
-              Host vs Client (quick setup)
+              <BookOpenCheck className="h-5 w-5" />
+              Step 4: Follow onboarding guides
             </CardTitle>
-            <CardDescription>Otto runs on your office network — not in the cloud.</CardDescription>
+            <CardDescription>
+              Continue with the two full web guides for setup, recovery, and Host replacement.
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3 text-sm text-gray-700 dark:text-gray-300">
-            <div className="space-y-1">
-              <p className="font-semibold">Host (Main computer)</p>
-              <p>Stores office data and must stay on during the day.</p>
+          <CardContent className="space-y-3">
+            <div className="text-sm text-gray-600 dark:text-gray-400">
+              Use these pages on the Host computer and share with your team for consistent onboarding.
             </div>
-            <div className="space-y-1">
-              <p className="font-semibold">Clients</p>
-              <p>Connect to the Host over your office network.</p>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Button
+                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                onClick={() => setLocation(routeWithOffice("/get-desktop/install-setup"))}
+                data-testid="button-open-guide-install-setup"
+              >
+                <BookOpenCheck className="h-4 w-4 mr-2" />
+                Install &amp; Set Up Otto Desktop
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => setLocation(routeWithOffice("/get-desktop/update-recover"))}
+                data-testid="button-open-guide-update-recover"
+              >
+                <LifeBuoy className="h-4 w-4 mr-2" />
+                Update/Replace Host &amp; Recover Data
+              </Button>
             </div>
             <div className="text-xs text-gray-500">
               Reassurance: No patient data is stored in the cloud.
-            </div>
-            <div className="pt-2">
-              <p className="font-medium text-gray-900 dark:text-gray-100 mb-2">Setup steps</p>
-              <ol className="list-decimal ml-5 space-y-1 text-gray-700 dark:text-gray-300">
-                <li>Install on the Host, choose Host setup, and save the Staff code.</li>
-                <li>Install on each Client, choose Client, then enter the Host address and pairing code shown on the Host.</li>
-              </ol>
             </div>
           </CardContent>
         </Card>

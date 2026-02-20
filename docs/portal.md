@@ -246,9 +246,12 @@ New-user onboarding path:
 - Dashboard includes persistent "Get Otto Desktop" entry points so users can always return to this flow
 
 It provides:
-- Stable installer links (Mac Apple Silicon, Mac Intel, Windows x64)
+- OS-aware installer package download (Mac Apple Silicon, Mac Intel, Windows x64) that also downloads the office `.otto-license` activation package
 - One-click desktop activation via `otto://` deep link (no typing)
 - Backup `.otto-license` file download + copyable Activation Code
+- Two post-download onboarding pages:
+  - `/portal/get-desktop/install-setup`
+  - `/portal/get-desktop/update-recover`
 
 Stable installer URL structure:
 - `/downloads/otto/otto-tracker-mac-arm64.dmg`

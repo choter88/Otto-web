@@ -637,7 +637,7 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
             data-testid={`button-open-desktop-flow-${officeId}`}
           >
             <Download className="h-3.5 w-3.5 mr-1" />
-            Get Desktop & Activate
+            Get Desktop & Setup Guides
           </Button>
           <Button
             variant={isActive ? "destructive" : "default"}
@@ -741,7 +741,7 @@ export default function PortalDashboard() {
               <div>
                 <p className="font-semibold text-gray-900 dark:text-gray-100">Next step: install and activate Otto Desktop</p>
                 <p className="text-sm text-gray-600 dark:text-gray-400">
-                  Download, one-click activation, license-file fallback, and Host/Client setup are all in one page.
+                  Download your installer package with activation code, then use the two setup/recovery guide pages.
                 </p>
               </div>
               <Button
@@ -766,12 +766,9 @@ export default function PortalDashboard() {
         {showCreate && (
           <CreateOfficeForm
             onCreated={(officeId) => {
-              const shouldRouteToDesktop = onboardingFromSignup || (officesQuery.data?.length ?? 0) === 0;
               setShowCreate(false);
               queryClient.invalidateQueries({ queryKey: ["/portal/api/offices"] });
-              if (shouldRouteToDesktop) {
-                openDesktopFlow(officeId);
-              }
+              openDesktopFlow(officeId);
             }}
           />
         )}
