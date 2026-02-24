@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import PortalHeader from "../components/portal-header";
 import { ArrowRight, ClipboardList, CreditCard, Download, KeyRound, Server, Users } from "lucide-react";
 import worklistPreview from "../../../../attached_assets/image_1760236403902.png";
+import logoSymbol from "../assets/otto-symbol-logo.webp";
 
 export default function PortalLanding() {
   const [, setLocation] = useLocation();
@@ -14,6 +15,14 @@ export default function PortalLanding() {
 
       <main className="max-w-5xl mx-auto px-6 py-12 space-y-10">
         <section className="text-center space-y-4" data-testid="section-hero">
+          <div className="mx-auto w-24 h-24 rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-2 shadow-sm">
+            <img
+              src={logoSymbol}
+              alt="Otto symbolic logo"
+              className="w-full h-full object-cover rounded-xl"
+              data-testid="image-portal-symbol-logo"
+            />
+          </div>
           <p className="text-sm font-medium text-indigo-600 dark:text-indigo-400">Otto Portal</p>
           <h1 className="text-4xl md:text-5xl font-bold tracking-tight">Otto is desktop job tracking for optical teams</h1>
           <p className="text-lg text-gray-600 dark:text-gray-400 max-w-3xl mx-auto">
