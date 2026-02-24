@@ -2,13 +2,16 @@ import { createContext, useContext, ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 
-type PortalUser = { id: string; email: string } | null;
+type PortalUser = { id: string; email: string; canApproveAccess: boolean } | null;
+type PortalAuthResult = { pendingApproval?: boolean; message?: string };
+
+type PortalAuthError = Error & { code?: string };
 
 type PortalAuthContextType = {
   user: PortalUser;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  signup: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<PortalAuthResult>;
+  signup: (email: string, password: string) => Promise<PortalAuthResult>;
   logout: () => Promise<void>;
 };
 
@@ -47,7 +50,9 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
       });
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error || "Login failed");
+        const error = new Error(data.error || "Login failed") as PortalAuthError;
+        error.code = data.code;
+        throw error;
       }
       return res.json();
     },
@@ -64,7 +69,9 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
       });
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error || "Signup failed");
+        const error = new Error(data.error || "Signup failed") as PortalAuthError;
+        error.code = data.code;
+        throw error;
       }
       return res.json();
     },
@@ -86,10 +93,10 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
     user: sessionQuery.data ?? null,
     isLoading: sessionQuery.isLoading,
     login: async (email, password) => {
-      await loginMutation.mutateAsync({ email, password });
+      return loginMutation.mutateAsync({ email, password });
     },
     signup: async (email, password) => {
-      await signupMutation.mutateAsync({ email, password });
+      return signupMutation.mutateAsync({ email, password });
     },
     logout: async () => {
       await logoutMutation.mutateAsync();

@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { Copy, Download, LogOut, Plus, Building2, RefreshCw, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle, UserPlus, Trash2, RotateCcw, Users, Shield } from "lucide-react";
+import { Copy, Download, LogOut, Plus, Building2, RefreshCw, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle, UserCheck, UserPlus, Trash2, RotateCcw, Users, Shield } from "lucide-react";
 
 type PortalOffice = {
   id: string;
@@ -42,6 +42,14 @@ type OfficeDetail = {
   } | null;
   admins: OfficeAdmin[];
   currentAdminRole: string;
+};
+
+type PortalAccessRequest = {
+  id: string;
+  userId: string;
+  email: string;
+  status: string;
+  requestedAt: string;
 };
 
 async function portalFetch(url: string, options?: RequestInit) {
@@ -679,6 +687,7 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
 
 export default function PortalDashboard() {
   const { user, logout } = usePortalAuth();
+  const { toast } = useToast();
   const [, setLocation] = useLocation();
   const onboardingFromSignup = useMemo(() => {
     if (typeof window === "undefined") return false;
@@ -692,6 +701,39 @@ export default function PortalDashboard() {
       const res = await portalFetch("/portal/api/offices");
       if (!res.ok) throw new Error("Failed to load offices");
       return res.json();
+    },
+  });
+
+  const accessRequestsQuery = useQuery<PortalAccessRequest[]>({
+    queryKey: ["/portal/api/auth/access-requests"],
+    queryFn: async () => {
+      const res = await portalFetch("/portal/api/auth/access-requests");
+      if (res.status === 403) return [];
+      if (!res.ok) throw new Error("Failed to load access requests");
+      return res.json();
+    },
+    enabled: Boolean(user?.canApproveAccess),
+    staleTime: 15_000,
+    retry: false,
+  });
+
+  const approveAccessRequestMutation = useMutation({
+    mutationFn: async (requestId: string) => {
+      const res = await portalFetch(`/portal/api/auth/access-requests/${requestId}/approve`, {
+        method: "POST",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to approve access request");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/portal/api/auth/access-requests"] });
+      toast({ title: "Access approved" });
+    },
+    onError: (error: any) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
     },
   });
 
@@ -735,6 +777,52 @@ export default function PortalDashboard() {
       </div>
 
       <main className="max-w-4xl mx-auto p-6 space-y-6">
+        {user?.canApproveAccess && (
+          <Card className="border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/30" data-testid="card-access-requests">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <UserCheck className="h-4 w-4" />
+                Pending Portal Access Requests
+              </CardTitle>
+              <CardDescription>
+                Review and approve new portal accounts before first sign-in.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {accessRequestsQuery.isLoading ? (
+                <p className="text-sm text-gray-500">Loading requests...</p>
+              ) : (accessRequestsQuery.data?.length ?? 0) === 0 ? (
+                <p className="text-sm text-gray-600 dark:text-gray-400">No pending requests.</p>
+              ) : (
+                <div className="space-y-2">
+                  {accessRequestsQuery.data?.map((request) => (
+                    <div
+                      key={request.id}
+                      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-md border border-amber-200 dark:border-amber-900 px-3 py-2"
+                      data-testid={`row-access-request-${request.id}`}
+                    >
+                      <div>
+                        <p className="text-sm font-medium">{request.email}</p>
+                        <p className="text-xs text-gray-500">
+                          Requested {new Date(request.requestedAt).toLocaleString()}
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        onClick={() => approveAccessRequestMutation.mutate(request.id)}
+                        disabled={approveAccessRequestMutation.isPending}
+                        data-testid={`button-approve-access-${request.id}`}
+                      >
+                        Approve
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
         {(onboardingFromSignup || (officesQuery.data?.length ?? 0) > 0) && (
           <Card className="border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/30" data-testid="card-desktop-onboarding">
             <CardContent className="py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">

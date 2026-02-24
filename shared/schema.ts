@@ -264,6 +264,16 @@ export const portalUsers = pgTable("portal_users", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const portalAccessRequests = pgTable("portal_access_requests", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: uuid("user_id").references(() => portalUsers.id, { onDelete: "cascade" }).notNull(),
+  email: varchar("email", { length: 255 }).notNull(),
+  status: varchar("status", { length: 20 }).default("pending").notNull(),
+  requestedAt: timestamp("requested_at").defaultNow().notNull(),
+  reviewedAt: timestamp("reviewed_at"),
+  reviewedByUserId: uuid("reviewed_by_user_id").references(() => portalUsers.id, { onDelete: "set null" }),
+});
+
 export const portalOffices = pgTable("portal_offices", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
   name: varchar("name", { length: 255 }).notNull(),
@@ -305,6 +315,8 @@ export const portalHosts = pgTable("portal_hosts", {
 // Portal relations
 export const portalUserRelations = relations(portalUsers, ({ many }) => ({
   officeAdmins: many(portalOfficeAdmins),
+  accessRequests: many(portalAccessRequests, { relationName: "portal_access_requests_user" }),
+  reviewedAccessRequests: many(portalAccessRequests, { relationName: "portal_access_requests_reviewed_by" }),
 }));
 
 export const portalOfficeRelations = relations(portalOffices, ({ many }) => ({
@@ -324,6 +336,19 @@ export const portalActivationCodeRelations = relations(portalActivationCodes, ({
 
 export const portalHostRelations = relations(portalHosts, ({ one }) => ({
   office: one(portalOffices, { fields: [portalHosts.officeId], references: [portalOffices.id] }),
+}));
+
+export const portalAccessRequestRelations = relations(portalAccessRequests, ({ one }) => ({
+  user: one(portalUsers, {
+    fields: [portalAccessRequests.userId],
+    references: [portalUsers.id],
+    relationName: "portal_access_requests_user",
+  }),
+  reviewedBy: one(portalUsers, {
+    fields: [portalAccessRequests.reviewedByUserId],
+    references: [portalUsers.id],
+    relationName: "portal_access_requests_reviewed_by",
+  }),
 }));
 
 // Portal insert schemas

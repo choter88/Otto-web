@@ -17,10 +17,23 @@ The Otto Portal is a cleanly separated licensing and office management system fo
 ### Data Model
 Portal uses its own tables, completely separate from the PHI app:
 - `portal_users` — Portal admin accounts (email + password)
+- `portal_access_requests` — Manual approval queue for new portal accounts
 - `portal_offices` — Office records with ACTIVE/DISABLED status and optional email
 - `portal_office_admins` — Links users to offices (owner/admin roles)
 - `portal_activation_codes` — Long-lived activation codes (one per office)
 - `portal_hosts` — Desktop Host installations with hashed host tokens
+
+---
+
+## Manual Portal Access Approval
+
+- New signups create a portal access request first.
+- Users cannot sign in until the request is approved.
+- Approvers are:
+  - Emails listed in `PORTAL_APPROVER_EMAILS` (comma-separated)
+  - The bootstrap portal user (oldest account)
+  - Existing owner/admin office accounts
+- Legacy office admins without request records are treated as approved for backward compatibility.
 
 ---
 
@@ -223,6 +236,8 @@ All endpoints require session authentication (cookie-based, `portal.sid`).
 | POST | `/portal/api/auth/login` | Sign in `{ email, password }` |
 | POST | `/portal/api/auth/logout` | Sign out |
 | GET | `/portal/api/auth/session` | Check current session |
+| GET | `/portal/api/auth/access-requests` | List pending access requests (approvers only) |
+| POST | `/portal/api/auth/access-requests/:id/approve` | Approve a pending access request (approvers only) |
 | POST | `/portal/api/offices` | Create office `{ name, address, phone, email? }` |
 | GET | `/portal/api/offices` | List user's offices |
 | GET | `/portal/api/offices/:id` | Get office details + activation code + host status + admins |

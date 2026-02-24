@@ -5,13 +5,14 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
-import { Building2, Key, CreditCard, Shield } from "lucide-react";
+import { CheckCircle2, Clock3, Shield } from "lucide-react";
 import PortalHeader from "../components/portal-header";
 
 export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [pendingApprovalEmail, setPendingApprovalEmail] = useState<string | null>(null);
   const [postAuthDestination, setPostAuthDestination] = useState("/dashboard");
   const [loading, setLoading] = useState(false);
   const { login, signup, user } = usePortalAuth();
@@ -26,6 +27,8 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setPendingApprovalEmail(null);
+
     if (mode === "signup" && password !== confirmPassword) {
       toast({ title: "Error", description: "Passwords do not match", variant: "destructive" });
       return;
@@ -35,12 +38,29 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
     try {
       if (mode === "login") {
         setPostAuthDestination("/dashboard");
-        await login(email, password);
+        const result = await login(email, password);
+        if (result.pendingApproval) {
+          setPendingApprovalEmail(email.trim());
+        }
       } else {
         setPostAuthDestination("/dashboard?onboarding=signup");
-        await signup(email, password);
+        const result = await signup(email, password);
+        if (result.pendingApproval) {
+          setPendingApprovalEmail(email.trim());
+          setPassword("");
+          setConfirmPassword("");
+          toast({
+            title: "Request submitted",
+            description: "Your account is pending manual approval. You can sign in after approval.",
+          });
+        }
       }
     } catch (error: any) {
+      if (error?.code === "PENDING_APPROVAL") {
+        setPendingApprovalEmail(email.trim());
+        return;
+      }
+
       toast({ title: "Error", description: error.message, variant: "destructive" });
     } finally {
       setLoading(false);
@@ -58,13 +78,13 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
               <div className="flex items-center justify-center gap-2 mb-2">
                 <Shield className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
                 <CardTitle className="text-2xl font-bold text-gray-900 dark:text-white" data-testid="portal-auth-title">
-                  {mode === "login" ? "Sign In to Otto" : "Create Your Otto Account"}
+                  {mode === "login" ? "Portal Sign In" : "Request Portal Access"}
                 </CardTitle>
               </div>
               <CardDescription className="text-gray-600 dark:text-gray-400">
                 {mode === "login"
-                  ? "Sign in to manage your offices, licenses, and subscriptions."
-                  : "Get started with office management, licensing, and billing."}
+                  ? "Manage offices, activation codes, and desktop downloads."
+                  : "Create your request. Access is manually approved before first sign-in."}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -112,9 +132,15 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
                   disabled={loading}
                   data-testid="button-submit"
                 >
-                  {loading ? "Loading..." : mode === "login" ? "Sign In" : "Sign Up"}
+                  {loading ? "Loading..." : mode === "login" ? "Sign In" : "Submit Request"}
                 </Button>
               </form>
+
+              {mode === "signup" && (
+                <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+                  New portal accounts require manual approval.
+                </p>
+              )}
 
               <div className="mt-4 text-center text-sm">
                 {mode === "login" ? (
@@ -144,29 +170,33 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
             </CardContent>
           </Card>
 
+          {pendingApprovalEmail && (
+            <Card className="bg-amber-50 dark:bg-amber-950 border-amber-200 dark:border-amber-900" data-testid="card-pending-approval">
+              <CardContent className="py-4">
+                <div className="flex items-start gap-2 text-amber-800 dark:text-amber-200">
+                  <Clock3 className="h-4 w-4 mt-0.5 shrink-0" />
+                  <div className="text-sm">
+                    <p className="font-semibold">Access pending approval</p>
+                    <p className="mt-1">
+                      {pendingApprovalEmail} is waiting for manual review. You can sign in after approval.
+                    </p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-5" data-testid="section-trust-copy">
-            <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-              {mode === "login"
-                ? "Sign in to manage your offices, licenses, and subscriptions. Otto is your control plane — your patient data stays local."
-                : "Create your Otto account to manage licensing and billing for your practice. No patient data is ever stored or transmitted through Otto."}
+            <p className="text-sm text-gray-700 dark:text-gray-300">
+              Otto Portal handles licensing and billing only.
             </p>
-            <p className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-3">
-              What you'll be able to do:
+            <p className="text-sm text-gray-700 dark:text-gray-300 mt-2">
+              Patient data is stored locally in your office systems. Otto does not store PHI in the cloud.
             </p>
-            <ul className="space-y-2">
-              <li className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-                <Building2 className="h-4 w-4 text-indigo-500 flex-shrink-0" />
-                Manage offices and their desktop installations
-              </li>
-              <li className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-                <Key className="h-4 w-4 text-indigo-500 flex-shrink-0" />
-                Generate and manage activation codes
-              </li>
-              <li className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-                <CreditCard className="h-4 w-4 text-indigo-500 flex-shrink-0" />
-                Handle subscriptions and billing
-              </li>
-            </ul>
+            <div className="mt-3 flex items-center gap-2 text-xs text-green-700 dark:text-green-300">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Local data storage only
+            </div>
           </div>
         </div>
       </div>
