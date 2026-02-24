@@ -2,7 +2,7 @@ import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import PortalHeader from "../components/portal-header";
-import { ArrowRight, CreditCard, Download, KeyRound, Server } from "lucide-react";
+import { ArrowRight, ClipboardList, CreditCard, Download, KeyRound, Server, Users } from "lucide-react";
 import worklistPreview from "../../../../attached_assets/image_1760236403902.png";
 
 export default function PortalLanding() {
@@ -15,9 +15,9 @@ export default function PortalLanding() {
       <main className="max-w-5xl mx-auto px-6 py-12 space-y-10">
         <section className="text-center space-y-4" data-testid="section-hero">
           <p className="text-sm font-medium text-indigo-600 dark:text-indigo-400">Otto Portal</p>
-          <h1 className="text-4xl md:text-5xl font-bold tracking-tight">Licensing and desktop access management</h1>
+          <h1 className="text-4xl md:text-5xl font-bold tracking-tight">Otto is desktop job tracking for optical teams</h1>
           <p className="text-lg text-gray-600 dark:text-gray-400 max-w-3xl mx-auto">
-            Use this portal to manage office accounts, activation codes, and desktop downloads. The Otto desktop app runs in your office environment.
+            Otto tracks worklists, statuses, and team handoffs from intake to pickup. This portal handles access, licensing, billing, and desktop downloads.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
             <Button
@@ -39,6 +39,38 @@ export default function PortalLanding() {
               Sign In
             </Button>
           </div>
+        </section>
+
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-4" data-testid="section-what-otto-is-does">
+          <Card className="border-gray-200 dark:border-gray-800">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-lg">What Otto is</CardTitle>
+            </CardHeader>
+            <CardContent className="text-sm text-gray-600 dark:text-gray-400 space-y-2">
+              <p>A local desktop app for managing optical jobs in one shared office workflow.</p>
+              <p>Built for daily use by front desk, lab coordination, and managers.</p>
+            </CardContent>
+          </Card>
+
+          <Card className="border-gray-200 dark:border-gray-800">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-lg">What Otto does</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <div className="flex items-start gap-2 text-sm text-gray-600 dark:text-gray-400">
+                <ClipboardList className="h-4 w-4 mt-0.5 text-indigo-600 dark:text-indigo-400" />
+                <p>Tracks job status across the full order lifecycle.</p>
+              </div>
+              <div className="flex items-start gap-2 text-sm text-gray-600 dark:text-gray-400">
+                <Users className="h-4 w-4 mt-0.5 text-indigo-600 dark:text-indigo-400" />
+                <p>Keeps the team aligned with shared worklists and updates.</p>
+              </div>
+              <div className="flex items-start gap-2 text-sm text-gray-600 dark:text-gray-400">
+                <Server className="h-4 w-4 mt-0.5 text-indigo-600 dark:text-indigo-400" />
+                <p>Stores patient data locally in your office systems only.</p>
+              </div>
+            </CardContent>
+          </Card>
         </section>
 
         <section data-testid="section-product-preview">
