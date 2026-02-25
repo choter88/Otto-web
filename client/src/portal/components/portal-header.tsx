@@ -1,7 +1,8 @@
 import { usePortalAuth } from "../hooks/use-portal-auth";
 import { Button } from "@/components/ui/button";
 import { useLocation } from "wouter";
-import { Download, Shield } from "lucide-react";
+import { Download } from "lucide-react";
+import logoSymbol from "../assets/otto-symbol-logo.webp";
 
 export default function PortalHeader() {
   const { user, logout } = usePortalAuth();
@@ -15,7 +16,14 @@ export default function PortalHeader() {
           className="flex items-center gap-2 hover:opacity-80 transition-opacity"
           data-testid="link-portal-home"
         >
-          <Shield className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
+          <span className="flex h-8 w-8 items-center justify-center rounded-md border border-gray-200 bg-white p-1 dark:border-gray-700 dark:bg-gray-900">
+            <img
+              src={logoSymbol}
+              alt="Otto logo"
+              className="h-full w-full object-contain"
+              data-testid="image-header-logo"
+            />
+          </span>
           <span className="text-xl font-bold text-gray-900 dark:text-white">Otto</span>
         </button>
 

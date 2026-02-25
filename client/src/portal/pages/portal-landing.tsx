@@ -19,14 +19,14 @@ export default function PortalLanding() {
             <img
               src={logoSymbol}
               alt="Otto symbolic logo"
-              className="w-full h-full object-cover rounded-xl"
+              className="w-full h-full object-contain rounded-xl"
               data-testid="image-portal-symbol-logo"
             />
           </div>
           <p className="text-sm font-medium text-indigo-600 dark:text-indigo-400">Otto Portal</p>
-          <h1 className="text-4xl md:text-5xl font-bold tracking-tight">Otto is desktop job tracking for optical teams</h1>
+          <h1 className="text-4xl md:text-5xl font-bold tracking-tight">Otto is a desktop app that helps you track and manage jobs.</h1>
           <p className="text-lg text-gray-600 dark:text-gray-400 max-w-3xl mx-auto">
-            Otto tracks worklists, statuses, and team handoffs from intake to pickup. This portal handles access, licensing, billing, and desktop downloads.
+            Otto keeps your team in sync as jobs move through your office.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
             <Button
