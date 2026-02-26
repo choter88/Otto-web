@@ -2,7 +2,7 @@ import { Router } from "express";
 import { randomBytes } from "crypto";
 import { z } from "zod";
 import { db } from "../db";
-import { portalOffices, portalOfficeAdmins, portalActivationCodes, portalHosts, portalUsers } from "@shared/schema";
+import { portalOffices, portalOfficeAdmins, portalActivationCodes, portalDesktopClaims, portalHosts, portalUsers } from "@shared/schema";
 import { eq, and, isNull, desc } from "drizzle-orm";
 import { portalAuthMiddleware } from "./auth";
 
@@ -119,6 +119,20 @@ export function createPortalOfficesRouter(): Router {
         .orderBy(desc(portalActivationCodes.createdAt))
         .limit(1);
 
+      const [latestClaim] = await db.select({
+        id: portalDesktopClaims.id,
+        tokenLast4: portalDesktopClaims.tokenLast4,
+        status: portalDesktopClaims.status,
+        purpose: portalDesktopClaims.purpose,
+        expiresAt: portalDesktopClaims.expiresAt,
+        consumedAt: portalDesktopClaims.consumedAt,
+        createdAt: portalDesktopClaims.createdAt,
+      })
+        .from(portalDesktopClaims)
+        .where(eq(portalDesktopClaims.officeId, officeId))
+        .orderBy(desc(portalDesktopClaims.createdAt))
+        .limit(1);
+
       const [activeHost] = await db.select()
         .from(portalHosts)
         .where(and(eq(portalHosts.officeId, officeId), isNull(portalHosts.deactivatedAt)));
@@ -137,6 +151,15 @@ export function createPortalOfficesRouter(): Router {
       res.json({
         office,
         activationCode: activationCode?.code || null,
+        latestClaim: latestClaim ? {
+          id: latestClaim.id,
+          tokenLast4: latestClaim.tokenLast4,
+          status: latestClaim.status,
+          purpose: latestClaim.purpose,
+          expiresAt: latestClaim.expiresAt,
+          consumedAt: latestClaim.consumedAt,
+          createdAt: latestClaim.createdAt,
+        } : null,
         host: activeHost ? {
           installationId: activeHost.installationId,
           hostFingerprint256: activeHost.hostFingerprint256,

@@ -8,8 +8,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Copy, Download, LogOut, Plus, Building2, RefreshCw, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle, UserCheck, UserPlus, Trash2, RotateCcw, Users, Shield } from "lucide-react";
+import { Copy, Download, LogOut, Plus, Building2, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle, UserCheck, UserPlus, Trash2, Users, Shield, KeyRound, History } from "lucide-react";
 
 type PortalOffice = {
   id: string;
@@ -18,6 +30,8 @@ type PortalOffice = {
   phone: string;
   email: string | null;
   status: string;
+  hostReplacementPending: boolean;
+  hostReplacementStartedAt: string | null;
   createdAt: string;
 };
 
@@ -32,6 +46,15 @@ type OfficeAdmin = {
 type OfficeDetail = {
   office: PortalOffice;
   activationCode: string | null;
+  latestClaim: {
+    id: string;
+    tokenLast4: string;
+    status: "issued" | "consumed" | "expired" | "revoked";
+    purpose: "host_setup" | "host_replace";
+    expiresAt: string;
+    consumedAt: string | null;
+    createdAt: string;
+  } | null;
   host: {
     installationId: string;
     hostFingerprint256: string;
@@ -50,6 +73,23 @@ type PortalAccessRequest = {
   email: string;
   status: string;
   requestedAt: string;
+};
+
+type ClaimIssueResponse = {
+  officeId: string;
+  claimCode: string;
+  tokenLast4: string;
+  expiresAt: string;
+  singleUse: boolean;
+  warning?: string;
+};
+
+type ActivationAuditEvent = {
+  id: string;
+  eventType: "claim_code_created" | "claim_code_verified" | "claim_code_consumed" | "claim_code_expired" | "host_replaced_started" | "host_replaced_completed";
+  metadata: Record<string, any>;
+  createdAt: string;
+  actorEmail: string | null;
 };
 
 async function portalFetch(url: string, options?: RequestInit) {
@@ -79,6 +119,30 @@ function formatUSPhone(value: string): string {
   if (digits.length <= 3) return `(${digits}`;
   if (digits.length <= 6) return `(${digits.slice(0, 3)}) ${digits.slice(3)}`;
   return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6, 10)}`;
+}
+
+function formatDate(dateStr: string | null) {
+  if (!dateStr) return "Never";
+  return new Date(dateStr).toLocaleString();
+}
+
+function eventLabel(eventType: ActivationAuditEvent["eventType"]): string {
+  switch (eventType) {
+    case "claim_code_created":
+      return "Claim code created";
+    case "claim_code_verified":
+      return "Claim code verified";
+    case "claim_code_consumed":
+      return "Claim code consumed";
+    case "claim_code_expired":
+      return "Claim code expired";
+    case "host_replaced_started":
+      return "Replace Host started";
+    case "host_replaced_completed":
+      return "Replace Host completed";
+    default:
+      return eventType;
+  }
 }
 
 function CreateOfficeForm({ onCreated }: { onCreated: (officeId: string) => void }) {
@@ -393,12 +457,24 @@ function AdminsSection({ officeId, admins, isOwner }: { officeId: string; admins
 
 function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenDesktopFlow: (officeId: string) => void }) {
   const { toast } = useToast();
+  const [isClaimDialogOpen, setIsClaimDialogOpen] = useState(false);
+  const [claimDialogMode, setClaimDialogMode] = useState<"host_setup" | "host_replace">("host_setup");
+  const [freshClaim, setFreshClaim] = useState<ClaimIssueResponse | null>(null);
 
   const detailQuery = useQuery<OfficeDetail>({
     queryKey: ["/portal/api/offices", officeId],
     queryFn: async () => {
       const res = await portalFetch(`/portal/api/offices/${officeId}`);
       if (!res.ok) throw new Error("Failed to load office");
+      return res.json();
+    },
+  });
+
+  const activationHistoryQuery = useQuery<ActivationAuditEvent[]>({
+    queryKey: ["/portal/api/desktop/history", officeId],
+    queryFn: async () => {
+      const res = await portalFetch(`/portal/api/desktop/history/${officeId}`);
+      if (!res.ok) throw new Error("Failed to load activation history");
       return res.json();
     },
   });
@@ -416,15 +492,53 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
     },
   });
 
+  const generateClaimMutation = useMutation({
+    mutationFn: async () => {
+      const res = await portalFetch("/portal/api/desktop/claims", {
+        method: "POST",
+        body: JSON.stringify({ officeId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to generate claim code");
+      }
+      return data as ClaimIssueResponse;
+    },
+    onSuccess: (data) => {
+      setClaimDialogMode("host_setup");
+      setFreshClaim(data);
+      setIsClaimDialogOpen(true);
+      queryClient.invalidateQueries({ queryKey: ["/portal/api/offices", officeId] });
+      queryClient.invalidateQueries({ queryKey: ["/portal/api/desktop/history", officeId] });
+      toast({ title: "Claim code generated" });
+    },
+    onError: (error: any) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+
   const replaceHostMutation = useMutation({
     mutationFn: async () => {
-      const res = await portalFetch(`/portal/api/offices/${officeId}/replace-host`, { method: "POST" });
-      if (!res.ok) throw new Error("Failed to replace host");
-      return res.json();
+      const res = await portalFetch("/portal/api/desktop/host-replace", {
+        method: "POST",
+        body: JSON.stringify({ officeId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to create recovery claim code");
+      }
+      return data as ClaimIssueResponse;
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
+      setClaimDialogMode("host_replace");
+      setFreshClaim(data);
+      setIsClaimDialogOpen(true);
       queryClient.invalidateQueries({ queryKey: ["/portal/api/offices", officeId] });
-      toast({ title: "Host deactivated", description: "A new Host can now activate using the activation code." });
+      queryClient.invalidateQueries({ queryKey: ["/portal/api/desktop/history", officeId] });
+      toast({ title: "Recovery claim code generated", description: "Use this single-use code on the replacement Host computer." });
+    },
+    onError: (error: any) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
     },
   });
 
@@ -446,24 +560,6 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
     },
   });
 
-  const regenerateCodeMutation = useMutation({
-    mutationFn: async () => {
-      const res = await portalFetch(`/portal/api/offices/${officeId}/regenerate-code`, { method: "POST" });
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || "Failed to regenerate code");
-      }
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/portal/api/offices", officeId] });
-      toast({ title: "Activation code regenerated", description: "The old code will no longer work. Share the new code with the desktop app." });
-    },
-    onError: (error: any) => {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
-    },
-  });
-
   if (detailQuery.isLoading) {
     return (
       <Card className="animate-pulse">
@@ -477,23 +573,17 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
 
   if (!detailQuery.data) return null;
 
-  const { office, activationCode, host, admins, currentAdminRole } = detailQuery.data;
+  const { office, latestClaim, host, admins, currentAdminRole } = detailQuery.data;
   const isActive = office.status === "ACTIVE";
   const isOwner = currentAdminRole === "owner";
 
-  function copyActivationCode() {
-    if (activationCode) {
-      navigator.clipboard.writeText(activationCode).then(() => {
-        toast({ title: "Copied!", description: "Activation code copied to clipboard" });
-      }).catch(() => {
-        toast({ title: "Activation Code", description: activationCode });
-      });
+  async function copyClaimCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      toast({ title: "Copied", description: "Claim code copied to clipboard." });
+    } catch {
+      toast({ title: "Copy failed", description: "Please copy the code manually.", variant: "destructive" });
     }
-  }
-
-  function formatDate(dateStr: string | null) {
-    if (!dateStr) return "Never";
-    return new Date(dateStr).toLocaleString();
   }
 
   function getCheckinStatus(lastCheckinAt: string | null) {
@@ -505,6 +595,8 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
     }
     return { label: "Overdue", color: "text-red-600", icon: AlertTriangle };
   }
+
+  const claimCodeToShow = freshClaim?.claimCode ?? null;
 
   return (
     <Card data-testid={`card-office-${officeId}`}>
@@ -529,44 +621,45 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        <div>
-          <h4 className="text-sm font-semibold mb-2">Activation Code</h4>
-          {activationCode ? (
-            <div className="flex items-center gap-2">
-              <code className="flex-1 bg-gray-100 dark:bg-gray-800 px-3 py-2 rounded text-sm font-mono break-all" data-testid={`text-activation-code-${officeId}`}>
-                {activationCode}
-              </code>
-              <Button variant="outline" size="icon" onClick={copyActivationCode} data-testid={`button-copy-code-${officeId}`}>
-                <Copy className="h-4 w-4" />
-              </Button>
-              {isOwner && (
-                <Button
-                  variant="outline"
-                  size="icon"
-                  onClick={() => {
-                    if (confirm("Regenerate activation code? The current code will stop working.")) {
-                      regenerateCodeMutation.mutate();
-                    }
-                  }}
-                  disabled={regenerateCodeMutation.isPending}
-                  data-testid={`button-regenerate-code-${officeId}`}
-                >
-                  <RotateCcw className="h-4 w-4" />
-                </Button>
-              )}
-            </div>
-          ) : (
-            <p className="text-sm text-gray-500">No activation code available</p>
-          )}
-          <p className="text-xs text-gray-500 mt-1">
-            Enter this code in the Otto desktop app's Host setup screen to activate.
+        <div className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/20 p-4">
+          <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
+            <KeyRound className="h-4 w-4" />
+            Activate your Host computer
+          </h4>
+          <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">
+            Use one Host computer (Main computer) for your office. The claim code is single-use and expires in 24 hours.
           </p>
+          <ol className="text-sm text-gray-600 dark:text-gray-400 list-decimal pl-5 space-y-1">
+            <li>Download Otto Desktop.</li>
+            <li>Open Otto on the Host computer.</li>
+            <li>Enter the claim code to activate this office.</li>
+          </ol>
+          <div className="mt-3 flex flex-wrap gap-2 items-center">
+            <Button
+              className="bg-indigo-600 hover:bg-indigo-700 text-white"
+              onClick={() => generateClaimMutation.mutate()}
+              disabled={generateClaimMutation.isPending}
+              data-testid={`button-generate-claim-${officeId}`}
+            >
+              {generateClaimMutation.isPending ? "Generating..." : "Generate Claim Code"}
+            </Button>
+            {latestClaim && (
+              <p className="text-xs text-gray-500">
+                Last code: ••••{latestClaim.tokenLast4} ({latestClaim.status}) {latestClaim.status === "issued" ? `expires ${formatDate(latestClaim.expiresAt)}` : ""}
+              </p>
+            )}
+          </div>
+          {office.hostReplacementPending && (
+            <p className="text-xs text-amber-700 dark:text-amber-300 mt-2">
+              Host replacement is in progress. Use the recovery claim code before resuming normal operations.
+            </p>
+          )}
         </div>
 
         <div>
           <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
             <Monitor className="h-4 w-4" />
-            Host Status
+            Host computer status
           </h4>
           {host ? (
             <div className="space-y-2 text-sm">
@@ -611,28 +704,70 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
                   <span className="font-mono text-xs">{host.lastSeenIp}</span>
                 </div>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-2"
-                onClick={() => {
-                  if (confirm("This will deactivate the current Host. The desktop app will need to re-activate with a new installation. Continue?")) {
-                    replaceHostMutation.mutate();
-                  }
-                }}
-                disabled={replaceHostMutation.isPending}
-                data-testid={`button-replace-host-${officeId}`}
-              >
-                <RefreshCw className="h-3.5 w-3.5 mr-1" />
-                {replaceHostMutation.isPending ? "Replacing..." : "Replace Host"}
-              </Button>
             </div>
           ) : (
             <p className="text-sm text-gray-500 flex items-center gap-1" data-testid={`text-no-host-${officeId}`}>
               <XCircle className="h-4 w-4" />
-              Not Activated — Enter the activation code in the desktop app to connect.
+              No active Host computer yet.
             </p>
           )}
+        </div>
+
+        <div>
+          <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
+            <History className="h-4 w-4" />
+            View activation history
+          </h4>
+          {activationHistoryQuery.isLoading ? (
+            <p className="text-sm text-gray-500">Loading history...</p>
+          ) : (activationHistoryQuery.data?.length ?? 0) === 0 ? (
+            <p className="text-sm text-gray-500">No activation events yet.</p>
+          ) : (
+            <div className="max-h-40 overflow-auto rounded border border-gray-200 dark:border-gray-800 divide-y divide-gray-200 dark:divide-gray-800">
+              {activationHistoryQuery.data?.map((event) => (
+                <div key={event.id} className="px-3 py-2 text-xs text-gray-600 dark:text-gray-300" data-testid={`event-${event.id}`}>
+                  <div className="font-medium">{eventLabel(event.eventType)}</div>
+                  <div>{formatDate(event.createdAt)}{event.actorEmail ? ` • ${event.actorEmail}` : ""}</div>
+                  {event.metadata?.tokenLast4 && <div>Code: ••••{String(event.metadata.tokenLast4)}</div>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <h4 className="text-sm font-semibold mb-2">Office admin settings</h4>
+          <div className="flex flex-wrap gap-2">
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid={`button-replace-host-${officeId}`}
+                >
+                  Replace Host computer
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Replace Host computer?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This starts a replacement flow and issues a single-use recovery claim code. The current Host computer is deactivated.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={() => replaceHostMutation.mutate()}
+                    disabled={replaceHostMutation.isPending}
+                    data-testid={`button-confirm-replace-host-${officeId}`}
+                  >
+                    {replaceHostMutation.isPending ? "Generating..." : "Generate Recovery Claim Code"}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
         </div>
 
         <AdminsSection officeId={officeId} admins={admins || []} isOwner={isOwner} />
@@ -645,7 +780,7 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
             data-testid={`button-open-desktop-flow-${officeId}`}
           >
             <Download className="h-3.5 w-3.5 mr-1" />
-            Get Desktop & Setup Guides
+            Get Otto Desktop
           </Button>
           <Button
             variant={isActive ? "destructive" : "default"}
@@ -668,7 +803,7 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
               size="sm"
               className="text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950"
               onClick={() => {
-                if (confirm(`Permanently remove "${office.name}"? This will delete the office, its activation code, host connection, and all admin access. This cannot be undone.`)) {
+                if (confirm(`Permanently remove "${office.name}"? This will delete the office, host claims, host connection, and all admin access. This cannot be undone.`)) {
                   removeOfficeMutation.mutate();
                 }
               }}
@@ -681,6 +816,58 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
           )}
         </div>
       </CardContent>
+
+      <Dialog open={isClaimDialogOpen} onOpenChange={setIsClaimDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{claimDialogMode === "host_replace" ? "Recovery Claim Code" : "Host Claim Code"}</DialogTitle>
+            <DialogDescription>
+              This code is single-use and expires in 24 hours. For security, it cannot be viewed again after closing.
+            </DialogDescription>
+          </DialogHeader>
+          {claimCodeToShow && (
+            <div className="space-y-3">
+              <code className="w-full block rounded bg-gray-100 dark:bg-gray-800 px-3 py-2 text-center text-base font-mono tracking-wide" data-testid={`text-claim-code-${officeId}`}>
+                {claimCodeToShow}
+              </code>
+              <p className="text-xs text-gray-500">
+                Expires: {freshClaim ? formatDate(freshClaim.expiresAt) : "24 hours"}
+              </p>
+              <p className="text-xs text-amber-700 dark:text-amber-300">
+                Warning: Claim codes are single-use. Regenerating will revoke the previous code.
+              </p>
+            </div>
+          )}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                if (claimCodeToShow) {
+                  copyClaimCode(claimCodeToShow);
+                }
+              }}
+              disabled={!claimCodeToShow}
+              data-testid={`button-copy-claim-${officeId}`}
+            >
+              <Copy className="h-4 w-4 mr-1" />
+              Copy
+            </Button>
+            <Button
+              onClick={() => {
+                if (claimDialogMode === "host_replace") {
+                  replaceHostMutation.mutate();
+                  return;
+                }
+                generateClaimMutation.mutate();
+              }}
+              disabled={generateClaimMutation.isPending || replaceHostMutation.isPending}
+              data-testid={`button-regenerate-claim-${officeId}`}
+            >
+              Regenerate
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }
@@ -827,17 +1014,24 @@ export default function PortalDashboard() {
           <Card className="border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/30" data-testid="card-desktop-onboarding">
             <CardContent className="py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
-                <p className="font-semibold text-gray-900 dark:text-gray-100">Next step: install and activate Otto Desktop</p>
+                <p className="font-semibold text-gray-900 dark:text-gray-100">Activate your Host computer</p>
                 <p className="text-sm text-gray-600 dark:text-gray-400">
-                  Download your installer package with activation code, then use the two setup/recovery guide pages.
+                  Download Otto Desktop, open it on the Host computer, then enter a single-use claim code from this portal.
                 </p>
               </div>
               <Button
                 className="bg-indigo-600 hover:bg-indigo-700 text-white"
-                onClick={() => openDesktopFlow(officesQuery.data?.length === 1 ? officesQuery.data[0].id : undefined)}
+                onClick={() => {
+                  const firstOfficeId = officesQuery.data?.[0]?.id;
+                  if (!firstOfficeId) return;
+                  const trigger = document.querySelector<HTMLButtonElement>(`[data-testid="button-generate-claim-${firstOfficeId}"]`);
+                  if (trigger) {
+                    trigger.click();
+                  }
+                }}
                 data-testid="button-open-desktop-flow"
               >
-                Open Get Otto Desktop
+                Generate Claim Code
               </Button>
             </CardContent>
           </Card>

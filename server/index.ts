@@ -76,7 +76,7 @@ function sanitizeBody(body: any, depth = 0): any {
     return body.map(item => sanitizeBody(item, depth + 1));
   }
   
-  const sensitiveKeys = ['password', 'token', 'secret', 'apikey', 'authorization', 'credentials', 'key', 'activationcode'];
+  const sensitiveKeys = ['password', 'token', 'secret', 'apikey', 'authorization', 'credentials', 'key', 'activationcode', 'claimcode'];
   const sanitized: any = {};
   
   for (const [key, value] of Object.entries(body)) {

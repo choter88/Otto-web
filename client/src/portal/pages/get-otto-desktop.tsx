@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import PortalHeader from "../components/portal-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { BookOpenCheck, Copy, Download, FileDown, Laptop, LifeBuoy, Monitor } from "lucide-react";
+import { BookOpenCheck, Copy, Download, KeyRound, Laptop, LifeBuoy, Monitor } from "lucide-react";
 import { useLocation } from "wouter";
 
 type PortalOffice = {
@@ -18,22 +16,44 @@ type PortalOffice = {
 
 type OfficeDetail = {
   office: PortalOffice;
-  activationCode: string | null;
+  latestClaim: {
+    id: string;
+    tokenLast4: string;
+    status: "issued" | "consumed" | "expired" | "revoked";
+    purpose: "host_setup" | "host_replace";
+    expiresAt: string;
+    consumedAt: string | null;
+    createdAt: string;
+  } | null;
+};
+
+type ClaimIssueResponse = {
+  officeId: string;
+  claimCode: string;
+  tokenLast4: string;
+  expiresAt: string;
+  singleUse: boolean;
 };
 
 type DetectedPlatform = "mac" | "windows" | "unknown";
 type DetectedMacArch = "arm64" | "x64" | "unknown";
 
-async function portalFetchJson<T>(url: string): Promise<T> {
+async function portalFetchJson<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
+    ...options,
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(options?.headers || {}),
+    },
   });
+
+  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
     throw new Error(data.error || "Request failed");
   }
-  return res.json();
+
+  return data as T;
 }
 
 function detectPlatform(): DetectedPlatform {
@@ -56,31 +76,13 @@ async function detectMacArch(): Promise<DetectedMacArch> {
       if (arch.includes("arm")) return "arm64";
       if (arch.includes("x86")) return "x64";
     } catch {
-      // Ignore and fall back
+      // Ignore and use UA fallback.
     }
   }
 
   const ua = navigator.userAgent || "";
   if (/arm64|aarch64/i.test(ua)) return "arm64";
-
-  // Most macOS browsers may report "Intel" even on Apple Silicon, so avoid guessing x64 here.
   return "unknown";
-}
-
-function triggerBrowserDownload(filename: string, text: string) {
-  const blob = new Blob([text], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.rel = "noopener";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-
-  // Give the browser a tick to start reading the blob URL before revoking.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 function triggerInstallerDownload(href: string) {
@@ -93,12 +95,9 @@ function triggerInstallerDownload(href: string) {
   a.remove();
 }
 
-function slugify(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+function formatDate(dateStr: string | null) {
+  if (!dateStr) return "Never";
+  return new Date(dateStr).toLocaleString();
 }
 
 const DOWNLOADS = [
@@ -132,6 +131,7 @@ export default function GetOttoDesktop() {
   const [selectedOfficeId, setSelectedOfficeId] = useState<string | null>(initialOfficeFromQuery);
   const [platform, setPlatform] = useState<DetectedPlatform>("unknown");
   const [macArch, setMacArch] = useState<DetectedMacArch>("unknown");
+  const [freshClaim, setFreshClaim] = useState<ClaimIssueResponse | null>(null);
 
   useEffect(() => {
     const p = detectPlatform();
@@ -154,14 +154,6 @@ export default function GetOttoDesktop() {
     }
   }, [officesQuery.data, selectedOfficeId]);
 
-  useEffect(() => {
-    if (!initialOfficeFromQuery || !officesQuery.data) return;
-    const officeExists = officesQuery.data.some((office) => office.id === initialOfficeFromQuery);
-    if (!officeExists && !selectedOfficeId && officesQuery.data.length > 0) {
-      setSelectedOfficeId(officesQuery.data[0].id);
-    }
-  }, [initialOfficeFromQuery, officesQuery.data, selectedOfficeId]);
-
   const officeDetailQuery = useQuery<OfficeDetail>({
     queryKey: ["/portal/api/offices", selectedOfficeId],
     queryFn: async () => portalFetchJson<OfficeDetail>(`/portal/api/offices/${selectedOfficeId}`),
@@ -170,11 +162,27 @@ export default function GetOttoDesktop() {
     retry: false,
   });
 
-  const activationCode = officeDetailQuery.data?.activationCode || null;
+  const generateClaimMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedOfficeId) throw new Error("Select an office first");
+      return portalFetchJson<ClaimIssueResponse>("/portal/api/desktop/claims", {
+        method: "POST",
+        body: JSON.stringify({ officeId: selectedOfficeId }),
+      });
+    },
+    onSuccess: (data) => {
+      setFreshClaim(data);
+      officeDetailQuery.refetch();
+      toast({ title: "Claim code generated" });
+    },
+    onError: (error: any) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+
   const office = officeDetailQuery.data?.office;
-  const activationLink = activationCode
-    ? `otto://activate?activationCode=${encodeURIComponent(activationCode)}`
-    : null;
+  const latestClaim = officeDetailQuery.data?.latestClaim;
+  const claimCode = freshClaim?.claimCode ?? null;
 
   const primaryDownload = useMemo(() => {
     if (platform === "windows") return DOWNLOADS.find((d) => d.id === "win-x64")!;
@@ -190,6 +198,11 @@ export default function GetOttoDesktop() {
     [primaryDownload.id],
   );
 
+  function routeWithOffice(path: string) {
+    if (!selectedOfficeId) return path;
+    return `${path}?officeId=${encodeURIComponent(selectedOfficeId)}`;
+  }
+
   async function copyToClipboard(value: string, successMessage: string) {
     try {
       await navigator.clipboard.writeText(value);
@@ -199,61 +212,10 @@ export default function GetOttoDesktop() {
     }
   }
 
-  function routeWithOffice(path: string) {
-    if (!selectedOfficeId) return path;
-    return `${path}?officeId=${encodeURIComponent(selectedOfficeId)}`;
-  }
-
-  function downloadLicenseFile({
-    filename = "otto-activation.otto-license",
-    silent = false,
-  }: {
-    filename?: string;
-    silent?: boolean;
-  } = {}) {
-    if (!activationCode || !office?.id) return;
-    const issuedAt = new Date().toISOString();
-    const payload = {
-      format: "otto-license",
-      version: 1,
-      activationCode,
-      issuedAt,
-      officeId: office.id,
-    };
-    triggerBrowserDownload(filename, JSON.stringify(payload, null, 2));
-    if (!silent) {
-      toast({ title: "Downloaded", description: `License file saved as ${filename}` });
-    }
-  }
-
-  function downloadInstallerPackage(download: DesktopDownload) {
-    if (!activationCode || !office?.id) {
-      toast({
-        title: "Missing Activation Code",
-        description: "Select an office with an activation code before downloading.",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    const officeSlug = slugify(office.name);
-    const filename = officeSlug
-      ? `otto-activation-${officeSlug}.otto-license`
-      : "otto-activation.otto-license";
-
-    downloadLicenseFile({ filename, silent: true });
+  function downloadInstaller(download: DesktopDownload) {
     triggerInstallerDownload(download.href);
-
-    toast({
-      title: "Installer package started",
-      description: "The installer and activation package were downloaded for this office.",
-    });
-
-    setLocation(routeWithOffice("/get-desktop/install-setup"));
+    toast({ title: "Download started", description: `${download.label} is downloading.` });
   }
-
-  const canShowSteps = Boolean(selectedOfficeId) && !officeDetailQuery.isLoading;
-  const canDownloadPackage = canShowSteps && Boolean(activationCode);
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
@@ -262,10 +224,10 @@ export default function GetOttoDesktop() {
       <div className="max-w-3xl mx-auto px-6 py-10 space-y-6">
         <div>
           <h1 className="text-3xl font-bold text-gray-900 dark:text-white" data-testid="title-get-otto-desktop">
-            Get Otto Desktop
+            Set up Host computer
           </h1>
           <p className="text-gray-600 dark:text-gray-400 mt-2">
-            Simple install and activation for your office — no patient data is stored in the cloud.
+            Complete onboarding in three steps: download Otto Desktop, open it on the Host computer, then enter a claim code.
           </p>
         </div>
 
@@ -273,46 +235,34 @@ export default function GetOttoDesktop() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Monitor className="h-5 w-5" />
-              Choose Office
+              Office
             </CardTitle>
-            <CardDescription>Select the office to activate on the Host computer.</CardDescription>
+            <CardDescription>Select the office you are activating.</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent>
             {officesQuery.isLoading ? (
               <p className="text-sm text-gray-500">Loading offices…</p>
             ) : officesQuery.data?.length ? (
-              <div className="space-y-1.5">
-                <Label htmlFor="select-office">Office</Label>
-                <Select value={selectedOfficeId ?? ""} onValueChange={(v) => setSelectedOfficeId(v)}>
-                  <SelectTrigger id="select-office" data-testid="select-office">
-                    <SelectValue placeholder="Select an office" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {officesQuery.data.map((o) => (
-                      <SelectItem key={o.id} value={o.id}>
-                        {o.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              <Select value={selectedOfficeId ?? ""} onValueChange={(v) => setSelectedOfficeId(v)}>
+                <SelectTrigger id="select-office" data-testid="select-office">
+                  <SelectValue placeholder="Select an office" />
+                </SelectTrigger>
+                <SelectContent>
+                  {officesQuery.data.map((o) => (
+                    <SelectItem key={o.id} value={o.id}>
+                      {o.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             ) : (
-              <div className="space-y-3">
-                <p className="text-sm text-gray-600 dark:text-gray-400">
-                  No office found for your account yet.
-                </p>
-                <Button onClick={() => setLocation("/dashboard")} data-testid="button-go-dashboard">
-                  Go to Dashboard
-                </Button>
-              </div>
-            )}
-
-            {officeDetailQuery.isLoading && selectedOfficeId && (
-              <p className="text-sm text-gray-500">Loading office details…</p>
+              <Button onClick={() => setLocation("/dashboard")} data-testid="button-go-dashboard">
+                Go to Dashboard
+              </Button>
             )}
 
             {office && office.status !== "ACTIVE" && (
-              <div className="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-900 rounded-md px-3 py-2">
+              <div className="mt-3 text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-900 rounded-md px-3 py-2">
                 This office is currently <span className="font-semibold">{office.status}</span>. Activation may be disabled.
               </div>
             )}
@@ -323,58 +273,82 @@ export default function GetOttoDesktop() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Download className="h-5 w-5" />
-              Step 1: Download installer + activation package
+              Step 1: Download Otto Desktop
             </CardTitle>
-            <CardDescription>
-              Download the right release for this device. The download flow also saves an activation <code>.otto-license</code> package for the selected office.
-            </CardDescription>
+            <CardDescription>Choose the installer for this device.</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-col sm:flex-row items-stretch gap-3">
-              <Button
-                className="bg-indigo-600 hover:bg-indigo-700 text-white"
-                disabled={!canDownloadPackage}
-                onClick={() => downloadInstallerPackage(primaryDownload)}
-                data-testid="button-primary-download"
-              >
-                <Laptop className="h-4 w-4 mr-2" />
-                {primaryDownload.label}
-                <span className="ml-2 text-xs rounded border border-indigo-300 px-1.5 py-0.5">+ Activation Package</span>
-              </Button>
-            </div>
+          <CardContent className="space-y-3">
+            <Button
+              className="bg-indigo-600 hover:bg-indigo-700 text-white"
+              onClick={() => downloadInstaller(primaryDownload)}
+              data-testid="button-primary-download"
+            >
+              <Laptop className="h-4 w-4 mr-2" />
+              {primaryDownload.label}
+            </Button>
 
             <div className="text-sm text-gray-600 dark:text-gray-400">
-              Detected device:{" "}
-              <span className="font-medium">
-                {platform === "mac" ? `Mac${macArch === "x64" ? " (Intel)" : ""}` : platform === "windows" ? "Windows" : "Unknown"}
-              </span>
-              {platform === "mac" && macArch === "unknown" && (
-                <span className="ml-2">(If you have an Intel Mac, use the Intel download below.)</span>
-              )}
+              Detected device: <span className="font-medium">{platform === "mac" ? `Mac${macArch === "x64" ? " (Intel)" : ""}` : platform === "windows" ? "Windows" : "Unknown"}</span>
             </div>
 
-            {!activationCode && canShowSteps && (
-              <div className="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-900 rounded-md px-3 py-2">
-                This office currently has no activation code. Regenerate one from the dashboard before downloading a package.
+            <div className="flex flex-col sm:flex-row gap-2">
+              {otherDownloads.map((d) => (
+                <Button
+                  key={d.id}
+                  variant="outline"
+                  onClick={() => downloadInstaller(d)}
+                  data-testid={`button-download-${d.id}`}
+                >
+                  {d.label}
+                </Button>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5" />
+              Step 2: Generate claim code
+            </CardTitle>
+            <CardDescription>Generate a single-use claim code for this office. It expires in 24 hours.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <Button
+              className="bg-indigo-600 hover:bg-indigo-700 text-white"
+              disabled={!selectedOfficeId || generateClaimMutation.isPending}
+              onClick={() => generateClaimMutation.mutate()}
+              data-testid="button-generate-claim"
+            >
+              {generateClaimMutation.isPending ? "Generating..." : "Generate Claim Code"}
+            </Button>
+
+            {claimCode && (
+              <div className="rounded-md border border-gray-200 dark:border-gray-700 p-3 space-y-2" data-testid="card-generated-claim">
+                <code className="block font-mono text-base">{claimCode}</code>
+                <p className="text-xs text-gray-500">Expires: {freshClaim ? formatDate(freshClaim.expiresAt) : "24 hours"}</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => copyToClipboard(claimCode, "Claim code copied")}
+                  data-testid="button-copy-claim"
+                >
+                  <Copy className="h-4 w-4 mr-2" />
+                  Copy Claim Code
+                </Button>
+                <p className="text-xs text-amber-700 dark:text-amber-300">
+                  This code is single-use and will not be shown again after you leave this page.
+                </p>
               </div>
             )}
 
-            <div className="space-y-2">
-              <p className="text-sm font-medium text-gray-900 dark:text-gray-100">Other downloads</p>
-              <div className="flex flex-col sm:flex-row gap-2">
-                {otherDownloads.map((d) => (
-                  <Button
-                    key={d.id}
-                    variant="outline"
-                    disabled={!canDownloadPackage}
-                    onClick={() => downloadInstallerPackage(d)}
-                    data-testid={`button-download-${d.id}`}
-                  >
-                    {d.label}
-                  </Button>
-                ))}
-              </div>
-            </div>
+            {!claimCode && latestClaim && (
+              <p className="text-xs text-gray-500">
+                Last code: ••••{latestClaim.tokenLast4} ({latestClaim.status})
+                {latestClaim.status === "issued" ? `, expires ${formatDate(latestClaim.expiresAt)}` : ""}
+              </p>
+            )}
           </CardContent>
         </Card>
 
@@ -382,40 +356,15 @@ export default function GetOttoDesktop() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Monitor className="h-5 w-5" />
-              Step 2: Activate (no typing)
+              Step 3: Activate on Host computer
             </CardTitle>
-            <CardDescription>Click once to open Otto and prefill your Activation Code.</CardDescription>
+            <CardDescription>
+              Open Otto on the Host computer and paste the claim code. Desktop users then sign in locally with Login ID, password, and PIN.
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-col sm:flex-row gap-2">
-              <Button
-                className="bg-green-600 hover:bg-green-700 text-white"
-                disabled={!canShowSteps || !activationLink}
-                asChild={Boolean(activationLink)}
-                data-testid="button-activate-otto"
-              >
-                {activationLink ? (
-                  <a href={activationLink} rel="noopener">
-                    Activate Otto
-                  </a>
-                ) : (
-                  <span>Activate Otto</span>
-                )}
-              </Button>
-
-              <Button
-                variant="outline"
-                disabled={!canShowSteps || !activationLink}
-                onClick={() => activationLink && copyToClipboard(activationLink, "Activation link copied")}
-                data-testid="button-copy-activation-link"
-              >
-                <Copy className="h-4 w-4 mr-2" />
-                Copy activation link
-              </Button>
-            </div>
-
+          <CardContent>
             <p className="text-sm text-gray-600 dark:text-gray-400">
-              If Otto isn&apos;t installed yet, install it first, then click Activate.
+              If this office already has an active Host computer, use Replace Host computer in dashboard settings before activating new hardware.
             </p>
           </CardContent>
         </Card>
@@ -423,75 +372,12 @@ export default function GetOttoDesktop() {
         <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <FileDown className="h-5 w-5" />
-              Step 3: Backup options
-            </CardTitle>
-            <CardDescription>If Activate doesn&apos;t work, use one of these options.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-col sm:flex-row gap-2">
-              <Button
-                variant="outline"
-                disabled={!canShowSteps || !activationCode}
-                onClick={() => downloadLicenseFile()}
-                data-testid="button-download-license-file"
-              >
-                <FileDown className="h-4 w-4 mr-2" />
-                Download license file
-              </Button>
-              <Button
-                variant="outline"
-                disabled={!canShowSteps || !activationCode}
-                onClick={() => activationCode && copyToClipboard(activationCode, "Activation code copied")}
-                data-testid="button-copy-activation-code"
-              >
-                <Copy className="h-4 w-4 mr-2" />
-                Copy Activation Code
-              </Button>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="activation-code">Activation Code (last resort)</Label>
-              <div className="flex items-center gap-2">
-                <Input
-                  id="activation-code"
-                  value={activationCode ?? ""}
-                  readOnly
-                  className="font-mono"
-                  placeholder={canShowSteps ? "No activation code found" : "Select an office first"}
-                  data-testid="input-activation-code"
-                />
-                <Button
-                  variant="outline"
-                  size="icon"
-                  disabled={!canShowSteps || !activationCode}
-                  onClick={() => activationCode && copyToClipboard(activationCode, "Activation code copied")}
-                  data-testid="button-copy-activation-code-icon"
-                >
-                  <Copy className="h-4 w-4" />
-                </Button>
-              </div>
-              <p className="text-xs text-gray-500">
-                Keep this code private. It&apos;s not patient data, but it activates your license.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
               <BookOpenCheck className="h-5 w-5" />
-              Step 4: Follow onboarding guides
+              Setup and recovery guides
             </CardTitle>
-            <CardDescription>
-              Continue with the two full web guides for setup, recovery, and Host replacement.
-            </CardDescription>
+            <CardDescription>Open the detailed desktop onboarding and recovery pages.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="text-sm text-gray-600 dark:text-gray-400">
-              Use these pages on the Host computer and share with your team for consistent onboarding.
-            </div>
             <div className="flex flex-col sm:flex-row gap-2">
               <Button
                 className="bg-indigo-600 hover:bg-indigo-700 text-white"
@@ -509,9 +395,6 @@ export default function GetOttoDesktop() {
                 <LifeBuoy className="h-4 w-4 mr-2" />
                 Update/Replace Host &amp; Recover Data
               </Button>
-            </div>
-            <div className="text-xs text-gray-500">
-              Reassurance: No patient data is stored in the cloud.
             </div>
           </CardContent>
         </Card>

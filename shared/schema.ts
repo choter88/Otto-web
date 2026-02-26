@@ -8,6 +8,16 @@ export const userRoleEnum = pgEnum("user_role", ["owner", "manager", "staff", "v
 export const jobStatusEnum = pgEnum("job_status", ["job_created", "ordered", "in_progress", "quality_check", "ready_for_pickup", "completed", "cancelled"]);
 export const jobTypeEnum = pgEnum("job_type", ["contacts", "glasses", "sunglasses", "prescription"]);
 export const notificationTypeEnum = pgEnum("notification_type", ["status_change", "comment", "overdue_alert", "team_update"]);
+export const portalClaimStatusEnum = pgEnum("portal_claim_status", ["issued", "consumed", "expired", "revoked"]);
+export const portalClaimPurposeEnum = pgEnum("portal_claim_purpose", ["host_setup", "host_replace"]);
+export const portalAuditEventTypeEnum = pgEnum("portal_audit_event_type", [
+  "claim_code_created",
+  "claim_code_verified",
+  "claim_code_consumed",
+  "claim_code_expired",
+  "host_replaced_started",
+  "host_replaced_completed",
+]);
 
 // Users table
 export const users = pgTable("users", {
@@ -281,6 +291,8 @@ export const portalOffices = pgTable("portal_offices", {
   phone: varchar("phone", { length: 30 }).notNull(),
   email: varchar("email", { length: 255 }),
   status: varchar("status", { length: 20 }).default("ACTIVE").notNull(),
+  hostReplacementPending: boolean("host_replacement_pending").default(false).notNull(),
+  hostReplacementStartedAt: timestamp("host_replacement_started_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -312,6 +324,29 @@ export const portalHosts = pgTable("portal_hosts", {
   lastSeenIp: varchar("last_seen_ip", { length: 45 }),
 });
 
+export const portalDesktopClaims = pgTable("portal_desktop_claims", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: "cascade" }).notNull(),
+  tokenHash: varchar("token_hash", { length: 128 }).notNull().unique(),
+  tokenLast4: varchar("token_last4", { length: 4 }).notNull(),
+  status: portalClaimStatusEnum("status").default("issued").notNull(),
+  purpose: portalClaimPurposeEnum("purpose").default("host_setup").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  consumedAt: timestamp("consumed_at"),
+  consumedByHostFingerprint: varchar("consumed_by_host_fingerprint", { length: 255 }),
+  createdByUserId: uuid("created_by_user_id").references(() => portalUsers.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const portalAuditEvents = pgTable("portal_audit_events", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: "cascade" }).notNull(),
+  eventType: portalAuditEventTypeEnum("event_type").notNull(),
+  actorUserId: uuid("actor_user_id").references(() => portalUsers.id, { onDelete: "set null" }),
+  metadata: jsonb("metadata").default({}).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 // Portal relations
 export const portalUserRelations = relations(portalUsers, ({ many }) => ({
   officeAdmins: many(portalOfficeAdmins),
@@ -323,6 +358,8 @@ export const portalOfficeRelations = relations(portalOffices, ({ many }) => ({
   admins: many(portalOfficeAdmins),
   activationCodes: many(portalActivationCodes),
   hosts: many(portalHosts),
+  desktopClaims: many(portalDesktopClaims),
+  auditEvents: many(portalAuditEvents),
 }));
 
 export const portalOfficeAdminRelations = relations(portalOfficeAdmins, ({ one }) => ({
@@ -336,6 +373,16 @@ export const portalActivationCodeRelations = relations(portalActivationCodes, ({
 
 export const portalHostRelations = relations(portalHosts, ({ one }) => ({
   office: one(portalOffices, { fields: [portalHosts.officeId], references: [portalOffices.id] }),
+}));
+
+export const portalDesktopClaimRelations = relations(portalDesktopClaims, ({ one }) => ({
+  office: one(portalOffices, { fields: [portalDesktopClaims.officeId], references: [portalOffices.id] }),
+  createdBy: one(portalUsers, { fields: [portalDesktopClaims.createdByUserId], references: [portalUsers.id] }),
+}));
+
+export const portalAuditEventRelations = relations(portalAuditEvents, ({ one }) => ({
+  office: one(portalOffices, { fields: [portalAuditEvents.officeId], references: [portalOffices.id] }),
+  actor: one(portalUsers, { fields: [portalAuditEvents.actorUserId], references: [portalUsers.id] }),
 }));
 
 export const portalAccessRequestRelations = relations(portalAccessRequests, ({ one }) => ({
@@ -371,6 +418,8 @@ export type InsertPortalOffice = z.infer<typeof insertPortalOfficeSchema>;
 export type PortalOfficeAdmin = typeof portalOfficeAdmins.$inferSelect;
 export type PortalActivationCode = typeof portalActivationCodes.$inferSelect;
 export type PortalHost = typeof portalHosts.$inferSelect;
+export type PortalDesktopClaim = typeof portalDesktopClaims.$inferSelect;
+export type PortalAuditEvent = typeof portalAuditEvents.$inferSelect;
 
 // Relations
 export const userRelations = relations(users, ({ one, many }) => ({

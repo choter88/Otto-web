@@ -1,0 +1,641 @@
+import { Router } from "express";
+import { createHash, randomBytes, randomUUID } from "crypto";
+import { and, desc, eq, isNull } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "../db";
+import {
+  portalAuditEvents,
+  portalDesktopClaims,
+  portalHosts,
+  portalOfficeAdmins,
+  portalOffices,
+  portalUsers,
+} from "@shared/schema";
+import { portalAuthMiddleware } from "./auth";
+
+const CLAIM_CODE_TTL_MS = 24 * 60 * 60 * 1000;
+const CLAIM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const CLAIM_GROUP_COUNT = 5;
+const CLAIM_GROUP_LENGTH = 4;
+
+const issueClaimSchema = z.object({
+  officeId: z.string().uuid("Valid officeId is required"),
+});
+
+const verifyClaimSchema = z.object({
+  claimCode: z.string().min(8, "Claim code is required"),
+  hostFingerprint: z.string().min(8, "Host fingerprint is required"),
+});
+
+const consumeClaimSchema = verifyClaimSchema.extend({
+  installationId: z.string().min(3).optional(),
+  appVersion: z.string().max(64).optional(),
+});
+
+const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+
+class ApiError extends Error {
+  status: number;
+  code: string;
+  action?: string;
+
+  constructor(status: number, code: string, message: string, action?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.action = action;
+  }
+}
+
+function normalizeClaimCode(value: string): string {
+  return value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function formatClaimCode(rawNormalized: string): string {
+  const groups: string[] = [];
+  for (let i = 0; i < rawNormalized.length; i += CLAIM_GROUP_LENGTH) {
+    groups.push(rawNormalized.slice(i, i + CLAIM_GROUP_LENGTH));
+  }
+  return groups.join("-");
+}
+
+function hashClaimCode(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function generateClaimCode(): string {
+  const byteCount = CLAIM_GROUP_COUNT * CLAIM_GROUP_LENGTH;
+  const bytes = randomBytes(byteCount);
+  let raw = "";
+  for (let i = 0; i < byteCount; i++) {
+    raw += CLAIM_ALPHABET[bytes[i] % CLAIM_ALPHABET.length];
+  }
+  return formatClaimCode(raw);
+}
+
+function generateHostToken(): string {
+  return randomBytes(48).toString("base64url");
+}
+
+function hashHostToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function getLicenseSummary(status: string) {
+  const normalized = status.toUpperCase();
+  const graceMode = normalized === "GRACE";
+  const readOnlyMode = normalized !== "ACTIVE" && !graceMode;
+  return {
+    status,
+    graceMode,
+    readOnlyMode,
+  };
+}
+
+function getClaimLast4(normalizedClaim: string): string {
+  return normalizedClaim.slice(-4);
+}
+
+function isRateLimited(key: string, maxRequests = 20, windowMs = 60_000): boolean {
+  const now = Date.now();
+  const existing = rateLimitMap.get(key);
+  if (!existing || now > existing.resetAt) {
+    rateLimitMap.set(key, { count: 1, resetAt: now + windowMs });
+    return false;
+  }
+
+  existing.count += 1;
+  return existing.count > maxRequests;
+}
+
+const rateLimitCleanupTimer = setInterval(() => {
+  const now = Date.now();
+  rateLimitMap.forEach((value, key) => {
+    if (now > value.resetAt) {
+      rateLimitMap.delete(key);
+    }
+  });
+}, 60_000);
+
+if (typeof rateLimitCleanupTimer.unref === "function") {
+  rateLimitCleanupTimer.unref();
+}
+
+async function assertOfficeAdmin(userId: string, officeId: string) {
+  const [adminRecord] = await db
+    .select()
+    .from(portalOfficeAdmins)
+    .where(and(eq(portalOfficeAdmins.officeId, officeId), eq(portalOfficeAdmins.userId, userId)))
+    .limit(1);
+
+  if (!adminRecord || !["owner", "admin"].includes(adminRecord.role)) {
+    throw new ApiError(403, "NOT_AUTHORIZED", "Only office owners/admins can manage host claims.");
+  }
+}
+
+async function createAuditEvent(
+  params: {
+    officeId: string;
+    eventType:
+      | "claim_code_created"
+      | "claim_code_verified"
+      | "claim_code_consumed"
+      | "claim_code_expired"
+      | "host_replaced_started"
+      | "host_replaced_completed";
+    actorUserId?: string | null;
+    metadata?: Record<string, unknown>;
+  },
+  tx: any = db,
+) {
+  await tx.insert(portalAuditEvents).values({
+    officeId: params.officeId,
+    eventType: params.eventType,
+    actorUserId: params.actorUserId ?? null,
+    metadata: params.metadata ?? {},
+  });
+}
+
+async function expireClaimIfNeeded(claimId: string, officeId: string, tokenLast4: string, tx: any = db) {
+  const [updated] = await tx
+    .update(portalDesktopClaims)
+    .set({ status: "expired" })
+    .where(and(eq(portalDesktopClaims.id, claimId), eq(portalDesktopClaims.status, "issued")))
+    .returning({ id: portalDesktopClaims.id });
+
+  if (updated) {
+    await createAuditEvent({
+      officeId,
+      eventType: "claim_code_expired",
+      metadata: { tokenLast4 },
+    }, tx);
+  }
+}
+
+function toErrorResponse(error: unknown) {
+  if (error instanceof ApiError) {
+    return {
+      status: error.status,
+      body: {
+        error: error.message,
+        code: error.code,
+        action: error.action,
+      },
+    };
+  }
+
+  if (error instanceof z.ZodError) {
+    return {
+      status: 400,
+      body: {
+        error: error.errors[0]?.message ?? "Invalid request",
+        code: "VALIDATION_ERROR",
+        action: "CHECK_INPUT",
+      },
+    };
+  }
+
+  return {
+    status: 500,
+    body: {
+      error: "Internal server error",
+      code: "INTERNAL_ERROR",
+    },
+  };
+}
+
+async function issueClaimCode(params: {
+  officeId: string;
+  createdByUserId: string;
+  purpose: "host_setup" | "host_replace";
+}, tx: any = db) {
+  await tx
+    .update(portalDesktopClaims)
+    .set({ status: "revoked" })
+    .where(and(eq(portalDesktopClaims.officeId, params.officeId), eq(portalDesktopClaims.status, "issued")));
+
+  const expiresAt = new Date(Date.now() + CLAIM_CODE_TTL_MS);
+
+  let lastError: unknown = null;
+  for (let i = 0; i < 6; i++) {
+    const claimCode = generateClaimCode();
+    const normalized = normalizeClaimCode(claimCode);
+    const tokenHash = hashClaimCode(normalized);
+    const tokenLast4 = getClaimLast4(normalized);
+
+    try {
+      const [claim] = await tx
+        .insert(portalDesktopClaims)
+        .values({
+          officeId: params.officeId,
+          tokenHash,
+          tokenLast4,
+          status: "issued",
+          purpose: params.purpose,
+          expiresAt,
+          createdByUserId: params.createdByUserId,
+        })
+        .returning();
+
+      await createAuditEvent({
+        officeId: params.officeId,
+        actorUserId: params.createdByUserId,
+        eventType: "claim_code_created",
+        metadata: {
+          claimId: claim.id,
+          purpose: params.purpose,
+          tokenLast4,
+          expiresAt: claim.expiresAt.toISOString(),
+        },
+      }, tx);
+
+      return { claimCode, claim };
+    } catch (error: any) {
+      lastError = error;
+      if (error?.code !== "23505") {
+        throw error;
+      }
+    }
+  }
+
+  throw lastError ?? new Error("Unable to generate claim code");
+}
+
+export function createPortalDesktopRouter(): Router {
+  const router = Router();
+
+  router.use((_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
+
+  router.post("/claims", portalAuthMiddleware, async (req: any, res) => {
+    try {
+      const data = issueClaimSchema.parse(req.body);
+      const userId = req.session.portalUserId as string;
+
+      await assertOfficeAdmin(userId, data.officeId);
+
+      const issued = await db.transaction(async (tx) => {
+        const [office] = await tx.select().from(portalOffices).where(eq(portalOffices.id, data.officeId)).limit(1);
+        if (!office) {
+          throw new ApiError(404, "OFFICE_NOT_FOUND", "Office not found.");
+        }
+
+        const [activeHost] = await tx
+          .select({ id: portalHosts.id })
+          .from(portalHosts)
+          .where(and(eq(portalHosts.officeId, data.officeId), isNull(portalHosts.deactivatedAt)))
+          .limit(1);
+
+        if (activeHost) {
+          throw new ApiError(
+            409,
+            "ACTIVE_HOST_EXISTS",
+            "This office already has an active Host computer. Use Replace Host computer first.",
+            "OPEN_REPLACE_HOST_FLOW",
+          );
+        }
+
+        return issueClaimCode({
+          officeId: data.officeId,
+          createdByUserId: userId,
+          purpose: "host_setup",
+        }, tx);
+      });
+
+      res.status(201).json({
+        officeId: data.officeId,
+        claimCode: issued.claimCode,
+        tokenLast4: issued.claim.tokenLast4,
+        expiresAt: issued.claim.expiresAt.toISOString(),
+        singleUse: true,
+      });
+    } catch (error) {
+      const formatted = toErrorResponse(error);
+      res.status(formatted.status).json(formatted.body);
+    }
+  });
+
+  router.post("/claims/verify", async (req, res) => {
+    try {
+      const data = verifyClaimSchema.parse(req.body);
+      const normalized = normalizeClaimCode(data.claimCode);
+      const tokenHash = hashClaimCode(normalized);
+      const rateKey = `verify:${req.ip}:${data.hostFingerprint}:${tokenHash.slice(0, 8)}`;
+
+      if (isRateLimited(rateKey, 20, 60_000)) {
+        throw new ApiError(429, "RATE_LIMITED", "Too many verification attempts. Please wait and retry.", "RETRY_LATER");
+      }
+
+      const [claim] = await db
+        .select()
+        .from(portalDesktopClaims)
+        .where(eq(portalDesktopClaims.tokenHash, tokenHash))
+        .limit(1);
+
+      if (!claim) {
+        throw new ApiError(400, "CLAIM_CODE_INVALID", "Claim code is invalid. Copy the latest code from the portal.", "CHECK_CODE");
+      }
+
+      if (claim.status === "consumed") {
+        throw new ApiError(409, "CLAIM_CODE_USED", "This claim code was already used. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+      }
+
+      if (claim.status === "revoked") {
+        throw new ApiError(400, "CLAIM_CODE_REVOKED", "This claim code was replaced. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+      }
+
+      if (claim.status === "expired" || claim.expiresAt.getTime() <= Date.now()) {
+        await expireClaimIfNeeded(claim.id, claim.officeId, claim.tokenLast4);
+        throw new ApiError(400, "CLAIM_CODE_EXPIRED", "This claim code has expired. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+      }
+
+      const [office] = await db
+        .select()
+        .from(portalOffices)
+        .where(eq(portalOffices.id, claim.officeId))
+        .limit(1);
+
+      if (!office) {
+        throw new ApiError(404, "OFFICE_NOT_FOUND", "Office was not found for this claim code.");
+      }
+
+      const [activeHost] = await db
+        .select({ id: portalHosts.id })
+        .from(portalHosts)
+        .where(and(eq(portalHosts.officeId, office.id), isNull(portalHosts.deactivatedAt)))
+        .limit(1);
+
+      if (activeHost) {
+        throw new ApiError(
+          409,
+          "ACTIVE_HOST_EXISTS",
+          "A Host computer is already active for this office. Use Replace Host computer in the portal.",
+          "OPEN_REPLACE_HOST_FLOW",
+        );
+      }
+
+      await createAuditEvent({
+        officeId: office.id,
+        eventType: "claim_code_verified",
+        metadata: {
+          claimId: claim.id,
+          tokenLast4: claim.tokenLast4,
+          hostFingerprintPrefix: data.hostFingerprint.slice(0, 16),
+        },
+      });
+
+      res.json({
+        office: {
+          id: office.id,
+          name: office.name,
+        },
+        license: getLicenseSummary(office.status),
+        claim: {
+          id: claim.id,
+          purpose: claim.purpose,
+          tokenLast4: claim.tokenLast4,
+          expiresAt: claim.expiresAt.toISOString(),
+        },
+      });
+    } catch (error) {
+      const formatted = toErrorResponse(error);
+      res.status(formatted.status).json(formatted.body);
+    }
+  });
+
+  router.post("/claims/consume", async (req, res) => {
+    try {
+      const data = consumeClaimSchema.parse(req.body);
+      const normalized = normalizeClaimCode(data.claimCode);
+      const tokenHash = hashClaimCode(normalized);
+      const rateKey = `consume:${req.ip}:${data.hostFingerprint}:${tokenHash.slice(0, 8)}`;
+
+      if (isRateLimited(rateKey, 20, 60_000)) {
+        throw new ApiError(429, "RATE_LIMITED", "Too many activation attempts. Please wait and retry.", "RETRY_LATER");
+      }
+
+      const result = await db.transaction(async (tx) => {
+        const [claim] = await tx
+          .select()
+          .from(portalDesktopClaims)
+          .where(eq(portalDesktopClaims.tokenHash, tokenHash))
+          .limit(1);
+
+        if (!claim) {
+          throw new ApiError(400, "CLAIM_CODE_INVALID", "Claim code is invalid. Copy the latest code from the portal.", "CHECK_CODE");
+        }
+
+        if (claim.status === "consumed") {
+          throw new ApiError(409, "CLAIM_CODE_USED", "This claim code was already used. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+        }
+
+        if (claim.status === "revoked") {
+          throw new ApiError(400, "CLAIM_CODE_REVOKED", "This claim code was replaced. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+        }
+
+        if (claim.status === "expired" || claim.expiresAt.getTime() <= Date.now()) {
+          const [updated] = await tx
+            .update(portalDesktopClaims)
+            .set({ status: "expired" })
+            .where(and(eq(portalDesktopClaims.id, claim.id), eq(portalDesktopClaims.status, "issued")))
+            .returning({ id: portalDesktopClaims.id });
+
+          if (updated) {
+            await tx.insert(portalAuditEvents).values({
+              officeId: claim.officeId,
+              eventType: "claim_code_expired",
+              metadata: { claimId: claim.id, tokenLast4: claim.tokenLast4 },
+            });
+          }
+
+          throw new ApiError(400, "CLAIM_CODE_EXPIRED", "This claim code has expired. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+        }
+
+        const [office] = await tx
+          .select()
+          .from(portalOffices)
+          .where(eq(portalOffices.id, claim.officeId))
+          .limit(1);
+
+        if (!office) {
+          throw new ApiError(404, "OFFICE_NOT_FOUND", "Office was not found for this claim code.");
+        }
+
+        const [activeHost] = await tx
+          .select({ id: portalHosts.id })
+          .from(portalHosts)
+          .where(and(eq(portalHosts.officeId, office.id), isNull(portalHosts.deactivatedAt)))
+          .limit(1);
+
+        if (activeHost) {
+          throw new ApiError(
+            409,
+            "ACTIVE_HOST_EXISTS",
+            "A Host computer is already active for this office. Use Replace Host computer in the portal.",
+            "OPEN_REPLACE_HOST_FLOW",
+          );
+        }
+
+        const now = new Date();
+        const [consumedClaim] = await tx
+          .update(portalDesktopClaims)
+          .set({
+            status: "consumed",
+            consumedAt: now,
+            consumedByHostFingerprint: data.hostFingerprint,
+          })
+          .where(and(eq(portalDesktopClaims.id, claim.id), eq(portalDesktopClaims.status, "issued")))
+          .returning();
+
+        if (!consumedClaim) {
+          throw new ApiError(409, "CLAIM_CODE_USED", "Claim code was already used. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+        }
+
+        const hostToken = generateHostToken();
+        const hostTokenHash = hashHostToken(hostToken);
+        const clientIp = req.ip || req.socket.remoteAddress || null;
+
+        await tx.insert(portalHosts).values({
+          officeId: office.id,
+          installationId: data.installationId || randomUUID(),
+          hostFingerprint256: data.hostFingerprint,
+          hostTokenHash,
+          appVersion: data.appVersion || null,
+          activatedAt: now,
+          lastCheckinAt: now,
+          lastSeenIp: clientIp,
+        });
+
+        await tx
+          .update(portalOffices)
+          .set({
+            hostReplacementPending: false,
+            hostReplacementStartedAt: null,
+          })
+          .where(eq(portalOffices.id, office.id));
+
+        await tx.insert(portalAuditEvents).values({
+          officeId: office.id,
+          eventType: "claim_code_consumed",
+          metadata: {
+            claimId: consumedClaim.id,
+            tokenLast4: consumedClaim.tokenLast4,
+            purpose: consumedClaim.purpose,
+            hostFingerprintPrefix: data.hostFingerprint.slice(0, 16),
+          },
+        });
+
+        if (office.hostReplacementPending || consumedClaim.purpose === "host_replace") {
+          await tx.insert(portalAuditEvents).values({
+            officeId: office.id,
+            eventType: "host_replaced_completed",
+            metadata: {
+              claimId: consumedClaim.id,
+              tokenLast4: consumedClaim.tokenLast4,
+            },
+          });
+        }
+
+        return {
+          office: {
+            id: office.id,
+            name: office.name,
+          },
+          license: getLicenseSummary(office.status),
+          hostToken,
+        };
+      });
+
+      res.json(result);
+    } catch (error) {
+      const formatted = toErrorResponse(error);
+      res.status(formatted.status).json(formatted.body);
+    }
+  });
+
+  router.post("/host-replace", portalAuthMiddleware, async (req: any, res) => {
+    try {
+      const data = issueClaimSchema.parse(req.body);
+      const userId = req.session.portalUserId as string;
+
+      await assertOfficeAdmin(userId, data.officeId);
+
+      const issued = await db.transaction(async (tx) => {
+        const [office] = await tx.select().from(portalOffices).where(eq(portalOffices.id, data.officeId)).limit(1);
+        if (!office) {
+          throw new ApiError(404, "OFFICE_NOT_FOUND", "Office not found.");
+        }
+
+        const now = new Date();
+        await tx
+          .update(portalHosts)
+          .set({ deactivatedAt: now })
+          .where(and(eq(portalHosts.officeId, data.officeId), isNull(portalHosts.deactivatedAt)));
+
+        await tx
+          .update(portalOffices)
+          .set({
+            hostReplacementPending: true,
+            hostReplacementStartedAt: now,
+          })
+          .where(eq(portalOffices.id, data.officeId));
+
+        await createAuditEvent({
+          officeId: data.officeId,
+          actorUserId: userId,
+          eventType: "host_replaced_started",
+          metadata: {},
+        }, tx);
+
+        return issueClaimCode({
+          officeId: data.officeId,
+          createdByUserId: userId,
+          purpose: "host_replace",
+        }, tx);
+      });
+
+      res.status(201).json({
+        officeId: data.officeId,
+        claimCode: issued.claimCode,
+        tokenLast4: issued.claim.tokenLast4,
+        expiresAt: issued.claim.expiresAt.toISOString(),
+        singleUse: true,
+        warning: "This recovery code is single-use and deactivates the previous Host computer.",
+      });
+    } catch (error) {
+      const formatted = toErrorResponse(error);
+      res.status(formatted.status).json(formatted.body);
+    }
+  });
+
+  router.get("/history/:officeId", portalAuthMiddleware, async (req: any, res) => {
+    try {
+      const userId = req.session.portalUserId as string;
+      const officeId = z.string().uuid().parse(req.params.officeId);
+      await assertOfficeAdmin(userId, officeId);
+
+      const events = await db
+        .select({
+          id: portalAuditEvents.id,
+          eventType: portalAuditEvents.eventType,
+          metadata: portalAuditEvents.metadata,
+          createdAt: portalAuditEvents.createdAt,
+          actorEmail: portalUsers.email,
+        })
+        .from(portalAuditEvents)
+        .leftJoin(portalUsers, eq(portalAuditEvents.actorUserId, portalUsers.id))
+        .where(eq(portalAuditEvents.officeId, officeId))
+        .orderBy(desc(portalAuditEvents.createdAt))
+        .limit(100);
+
+      res.json(events);
+    } catch (error) {
+      const formatted = toErrorResponse(error);
+      res.status(formatted.status).json(formatted.body);
+    }
+  });
+
+  return router;
+}
