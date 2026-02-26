@@ -56,12 +56,16 @@ function rateLimit(key: string, maxRequests: number = 30, windowMs: number = 600
   return false;
 }
 
-setInterval(() => {
+const licensingRateLimitCleanupTimer = setInterval(() => {
   const now = Date.now();
   rateLimitMap.forEach((entry, key) => {
     if (now > entry.resetAt) rateLimitMap.delete(key);
   });
 }, 60000);
+
+if (typeof licensingRateLimitCleanupTimer.unref === "function") {
+  licensingRateLimitCleanupTimer.unref();
+}
 
 export function createLicensingRouter(): Router {
   const router = Router();

@@ -248,7 +248,8 @@ All endpoints require session authentication (cookie-based, `portal.sid`).
 | DELETE | `/portal/api/offices/:id/admins/:adminId` | Remove admin (owner only) |
 | POST | `/portal/api/desktop/claims` | Issue single-use Host claim code `{ officeId }` |
 | POST | `/portal/api/desktop/claims/verify` | Validate claim code for desktop `{ claimCode, hostFingerprint }` |
-| POST | `/portal/api/desktop/claims/consume` | Atomically consume claim + bind host `{ claimCode, hostFingerprint, installationId?, appVersion? }` |
+| POST | `/portal/api/desktop/claims/consume` | Atomically consume claim + bind host `{ claimCode, installationId, hostFingerprint256, appVersion? }` |
+| POST | `/api/desktop/claims/consume` | Canonical desktop consume endpoint (same behavior as portal alias) |
 | POST | `/portal/api/desktop/host-replace` | Start Replace Host flow and issue recovery claim code `{ officeId }` |
 | GET | `/portal/api/desktop/history/:officeId` | Activation/claim audit history for office |
 
@@ -257,8 +258,19 @@ All endpoints require session authentication (cookie-based, `portal.sid`).
 ## Desktop Claim Consume Contract
 
 Endpoint:
-- Portal-mounted path: `POST /portal/api/desktop/claims/consume`
-- Equivalent router-local path used in tests: `POST /api/desktop/claims/consume`
+- Canonical desktop path: `POST /api/desktop/claims/consume`
+- Temporary alias path: `POST /portal/api/desktop/claims/consume`
+
+Request:
+
+```json
+{
+  "claimCode": "ABCD-EFGH-JKLM-NPQR-STUV",
+  "installationId": "550e8400-e29b-41d4-a716-446655440000",
+  "hostFingerprint256": "a1:b2:c3:d4:...",
+  "appVersion": "1.2.0"
+}
+```
 
 ### Success (200)
 
@@ -326,12 +338,15 @@ New-user onboarding path:
 - Dashboard includes persistent "Get Otto Desktop" entry points so users can always return to this flow
 
 It provides:
-- OS-aware installer package download (Mac Apple Silicon, Mac Intel, Windows x64) that also downloads the office `.otto-license` activation package
-- One-click desktop activation via `otto://` deep link (no typing)
-- Backup `.otto-license` file download + copyable Activation Code
+- OS-aware installer download (Mac Apple Silicon, Mac Intel, Windows x64)
+- Claim-first Host computer onboarding (generate single-use Host claim code in portal, then consume in desktop setup)
+- Replace Host recovery claim code flow with activation history
 - Two post-download onboarding pages:
   - `/portal/get-desktop/install-setup`
   - `/portal/get-desktop/update-recover`
+
+Transition note:
+- Legacy Activation Code via `/license/v1/activate` remains supported during migration, but new onboarding should use claim-first setup (`/api/desktop/claims/consume`).
 
 Stable installer URL structure:
 - `/downloads/otto/otto-tracker-mac-arm64.dmg`

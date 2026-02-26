@@ -2,7 +2,7 @@ import { Router } from "express";
 import session from "express-session";
 import { createPortalAuthRouter } from "./auth";
 import { createPortalOfficesRouter } from "./offices";
-import { createPortalDesktopRouter } from "./desktop";
+import { createDesktopConsumeRouter, createPortalDesktopRouter } from "./desktop";
 import { createLicensingRouter } from "./licensing";
 import { storage } from "../storage";
 
@@ -30,5 +30,6 @@ export function mountPortalRoutes(app: any) {
   portalApiRouter.use("/desktop", createPortalDesktopRouter());
 
   app.use("/portal/api", portalApiRouter);
+  app.use("/api/desktop", createDesktopConsumeRouter());
   app.use("/license/v1", createLicensingRouter());
 }

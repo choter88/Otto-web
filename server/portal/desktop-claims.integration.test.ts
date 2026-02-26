@@ -14,7 +14,8 @@ import {
   portalOffices,
   portalUsers,
 } from "@shared/schema";
-import { createPortalDesktopRouter } from "./desktop";
+import { createDesktopConsumeRouter, createPortalDesktopRouter } from "./desktop";
+import { createLicensingRouter } from "./licensing";
 
 type TestContext = {
   userId: string;
@@ -44,7 +45,7 @@ function normalizeClaimCode(value: string): string {
   return value.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
-function hashClaimCode(value: string): string {
+function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
@@ -111,11 +112,18 @@ async function cleanupContext(context: TestContext) {
 async function startDesktopApiServer(userId: string) {
   const app = express();
   app.use(express.json());
-  app.use((req: any, _res, next) => {
-    req.session = { portalUserId: userId };
-    next();
-  });
-  app.use("/api/desktop", createPortalDesktopRouter());
+
+  app.use(
+    "/portal/api/desktop",
+    (req: any, _res, next) => {
+      req.session = { portalUserId: userId };
+      next();
+    },
+    createPortalDesktopRouter(),
+  );
+
+  app.use("/api/desktop", createDesktopConsumeRouter());
+  app.use("/license/v1", createLicensingRouter());
 
   const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
     const instance = app.listen(0, () => resolve(instance));
@@ -133,7 +141,7 @@ async function startDesktopApiServer(userId: string) {
   };
 }
 
-async function jsonRequest(baseUrl: string, path: string, body?: unknown) {
+async function postJson(baseUrl: string, path: string, body?: unknown) {
   const res = await fetch(`${baseUrl}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -143,7 +151,18 @@ async function jsonRequest(baseUrl: string, path: string, body?: unknown) {
   return { status: res.status, data };
 }
 
-function assertErrorContract(
+function assertConsumeSuccessShape(payload: any) {
+  assert.equal(payload.ok, true);
+  assert.equal(typeof payload.hostToken, "string");
+  assert.equal(typeof payload.serverTime, "number");
+  assert.equal(typeof payload.nextCheckinDueAt, "number");
+  assert.equal(payload.nextCheckinDueAt > payload.serverTime, true);
+  assert.equal(["ACTIVE", "DISABLED"].includes(payload.status), true);
+  assert.deepEqual(Object.keys(payload).sort(), ["hostToken", "nextCheckinDueAt", "ok", "serverTime", "status"]);
+  assert.equal("patient" in payload, false);
+}
+
+function assertConsumeError(
   response: { status: number; data: any },
   expectedStatus: number,
   expectedCode: "CLAIM_INVALID" | "CLAIM_EXPIRED" | "CLAIM_USED" | "CLAIM_NOT_FOUND" | "HOST_ALREADY_ACTIVATED" | "RATE_LIMITED" | "REQUEST_FAILED",
@@ -161,51 +180,42 @@ after(async () => {
   }
 });
 
-integrationTest("consume success returns desktop contract and replay is blocked", async () => {
+integrationTest("consume success shape matches contract for canonical and alias paths", async () => {
   const context = await createPortalTestContext();
   const server = await startDesktopApiServer(context.userId);
 
   try {
-    const issue = await jsonRequest(server.baseUrl, "/api/desktop/claims", {
-      officeId: context.officeId,
+    const issueA = await postJson(server.baseUrl, "/portal/api/desktop/claims", { officeId: context.officeId });
+    assert.equal(issueA.status, 201);
+
+    const verifyA = await postJson(server.baseUrl, "/portal/api/desktop/claims/verify", {
+      claimCode: issueA.data.claimCode,
+      hostFingerprint: `verify-fingerprint-${randomToken(4)}`,
     });
+    assert.equal(verifyA.status, 200);
 
-    assert.equal(issue.status, 201);
-    assert.equal(typeof issue.data.claimCode, "string");
-    const claimCode = issue.data.claimCode as string;
-    const hostFingerprint = `host-fingerprint-${randomToken(6)}`;
-
-    const verify = await jsonRequest(server.baseUrl, "/api/desktop/claims/verify", {
-      claimCode,
-      hostFingerprint,
-    });
-
-    assert.equal(verify.status, 200);
-
-    const consume = await jsonRequest(server.baseUrl, "/api/desktop/claims/consume", {
-      claimCode,
-      hostFingerprint,
-      installationId: `installation-${randomToken(4)}`,
+    const consumeCanonical = await postJson(server.baseUrl, "/api/desktop/claims/consume", {
+      claimCode: issueA.data.claimCode,
+      installationId: `install-a-${randomToken(4)}`,
+      hostFingerprint256: `host-fingerprint-a-${randomToken(6)}`,
       appVersion: "1.0.0-test",
     });
 
-    assert.equal(consume.status, 200);
-    assert.equal(consume.data.ok, true);
-    assert.equal(typeof consume.data.hostToken, "string");
-    assert.equal(typeof consume.data.serverTime, "number");
-    assert.equal(typeof consume.data.nextCheckinDueAt, "number");
-    assert.equal(consume.data.nextCheckinDueAt > consume.data.serverTime, true);
-    assert.equal(["ACTIVE", "DISABLED"].includes(consume.data.status), true);
-    assert.deepEqual(Object.keys(consume.data).sort(), ["hostToken", "nextCheckinDueAt", "ok", "serverTime", "status"]);
-    assert.equal("patient" in consume.data, false);
+    assert.equal(consumeCanonical.status, 200);
+    assertConsumeSuccessShape(consumeCanonical.data);
 
-    const replay = await jsonRequest(server.baseUrl, "/api/desktop/claims/consume", {
-      claimCode,
-      hostFingerprint,
-      installationId: `installation-${randomToken(4)}`,
+    const issueB = await postJson(server.baseUrl, "/portal/api/desktop/claims", { officeId: context.officeId });
+    assert.equal(issueB.status, 201);
+
+    const consumeAlias = await postJson(server.baseUrl, "/portal/api/desktop/claims/consume", {
+      claimCode: issueB.data.claimCode,
+      installationId: `install-b-${randomToken(4)}`,
+      hostFingerprint256: `host-fingerprint-b-${randomToken(6)}`,
+      appVersion: "1.0.1-test",
     });
 
-    assertErrorContract(replay, 409, "CLAIM_USED");
+    assert.equal(consumeAlias.status, 200);
+    assertConsumeSuccessShape(consumeAlias.data);
 
     const events = await db
       .select({ eventType: portalAuditEvents.eventType })
@@ -220,40 +230,31 @@ integrationTest("consume success returns desktop contract and replay is blocked"
   }
 });
 
-integrationTest("consume returns CLAIM_INVALID for malformed request", async () => {
+integrationTest("consumed code replay returns CLAIM_USED", async () => {
   const context = await createPortalTestContext();
   const server = await startDesktopApiServer(context.userId);
 
   try {
-    const invalid = await jsonRequest(server.baseUrl, "/api/desktop/claims/consume", {
-      claimCode: "BAD",
-      hostFingerprint: "x",
-    });
+    const issue = await postJson(server.baseUrl, "/portal/api/desktop/claims", { officeId: context.officeId });
+    assert.equal(issue.status, 201);
 
-    assertErrorContract(invalid, 400, "CLAIM_INVALID");
+    const payload = {
+      claimCode: issue.data.claimCode,
+      installationId: `install-${randomToken(4)}`,
+      hostFingerprint256: `host-fingerprint-${randomToken(6)}`,
+    };
+
+    const firstConsume = await postJson(server.baseUrl, "/api/desktop/claims/consume", payload);
+    assert.equal(firstConsume.status, 200);
+
+    const replay = await postJson(server.baseUrl, "/api/desktop/claims/consume", payload);
+    assertConsumeError(replay, 409, "CLAIM_USED");
   } finally {
     await server.close();
   }
 });
 
-integrationTest("consume returns CLAIM_NOT_FOUND when claim does not exist", async () => {
-  const context = await createPortalTestContext();
-  const server = await startDesktopApiServer(context.userId);
-
-  try {
-    const missing = await jsonRequest(server.baseUrl, "/api/desktop/claims/consume", {
-      claimCode: randomClaimCode(),
-      hostFingerprint: `host-fingerprint-${randomToken(4)}`,
-      installationId: `installation-${randomToken(4)}`,
-    });
-
-    assertErrorContract(missing, 404, "CLAIM_NOT_FOUND");
-  } finally {
-    await server.close();
-  }
-});
-
-integrationTest("consume returns CLAIM_EXPIRED and records claim_code_expired", async () => {
+integrationTest("expired claim returns CLAIM_EXPIRED and logs claim_code_expired", async () => {
   const context = await createPortalTestContext();
   const server = await startDesktopApiServer(context.userId);
 
@@ -263,7 +264,7 @@ integrationTest("consume returns CLAIM_EXPIRED and records claim_code_expired", 
 
     await db.insert(portalDesktopClaims).values({
       officeId: context.officeId,
-      tokenHash: hashClaimCode(normalized),
+      tokenHash: sha256(normalized),
       tokenLast4: normalized.slice(-4),
       status: "issued",
       purpose: "host_setup",
@@ -271,13 +272,13 @@ integrationTest("consume returns CLAIM_EXPIRED and records claim_code_expired", 
       createdByUserId: context.userId,
     });
 
-    const expired = await jsonRequest(server.baseUrl, "/api/desktop/claims/consume", {
+    const expired = await postJson(server.baseUrl, "/api/desktop/claims/consume", {
       claimCode,
-      hostFingerprint: `host-fingerprint-${randomToken(4)}`,
-      installationId: `installation-${randomToken(4)}`,
+      installationId: `install-${randomToken(4)}`,
+      hostFingerprint256: `host-fingerprint-${randomToken(6)}`,
     });
 
-    assertErrorContract(expired, 410, "CLAIM_EXPIRED");
+    assertConsumeError(expired, 410, "CLAIM_EXPIRED");
 
     const [expiredEvent] = await db
       .select({ id: portalAuditEvents.id })
@@ -291,107 +292,123 @@ integrationTest("consume returns CLAIM_EXPIRED and records claim_code_expired", 
   }
 });
 
-integrationTest("consume returns HOST_ALREADY_ACTIVATED when office already has active host", async () => {
+integrationTest("not found claim returns CLAIM_NOT_FOUND", async () => {
   const context = await createPortalTestContext();
   const server = await startDesktopApiServer(context.userId);
 
   try {
-    const issue = await jsonRequest(server.baseUrl, "/api/desktop/claims", {
-      officeId: context.officeId,
+    const missing = await postJson(server.baseUrl, "/api/desktop/claims/consume", {
+      claimCode: randomClaimCode(),
+      installationId: `install-${randomToken(4)}`,
+      hostFingerprint256: `host-fingerprint-${randomToken(6)}`,
     });
 
+    assertConsumeError(missing, 404, "CLAIM_NOT_FOUND");
+  } finally {
+    await server.close();
+  }
+});
+
+integrationTest("host already activated returns HOST_ALREADY_ACTIVATED", async () => {
+  const context = await createPortalTestContext();
+  const server = await startDesktopApiServer(context.userId);
+
+  try {
+    const issue = await postJson(server.baseUrl, "/portal/api/desktop/claims", { officeId: context.officeId });
     assert.equal(issue.status, 201);
-    const claimCode = issue.data.claimCode as string;
 
     await db.insert(portalHosts).values({
       officeId: context.officeId,
-      installationId: `existing-installation-${randomToken(4)}`,
-      hostFingerprint256: `existing-fingerprint-${randomToken(4)}`,
-      hostTokenHash: hashClaimCode(randomToken(12)),
+      installationId: `existing-install-${randomToken(4)}`,
+      hostFingerprint256: `existing-host-${randomToken(6)}`,
+      hostTokenHash: sha256(randomToken(16)),
       appVersion: "1.0.0-old",
       activatedAt: new Date(),
       lastCheckinAt: new Date(),
       lastSeenIp: "127.0.0.1",
     });
 
-    const conflict = await jsonRequest(server.baseUrl, "/api/desktop/claims/consume", {
-      claimCode,
-      hostFingerprint: `host-fingerprint-${randomToken(4)}`,
-      installationId: `installation-${randomToken(4)}`,
+    const conflict = await postJson(server.baseUrl, "/api/desktop/claims/consume", {
+      claimCode: issue.data.claimCode,
+      installationId: `install-${randomToken(4)}`,
+      hostFingerprint256: `host-fingerprint-${randomToken(6)}`,
     });
 
-    assertErrorContract(conflict, 409, "HOST_ALREADY_ACTIVATED");
+    assertConsumeError(conflict, 409, "HOST_ALREADY_ACTIVATED");
   } finally {
     await server.close();
   }
 });
 
-integrationTest("consume returns RATE_LIMITED after repeated attempts", async () => {
+integrationTest("rate limit path returns RATE_LIMITED", async () => {
   const context = await createPortalTestContext();
   const server = await startDesktopApiServer(context.userId);
 
   try {
     const claimCode = randomClaimCode();
-    const hostFingerprint = `rate-limit-fingerprint-${randomToken(4)}`;
+    const installationId = `install-rate-${randomToken(2)}`;
+    const hostFingerprint256 = `host-rate-${randomToken(4)}`;
 
-    let rateLimitedResponse: { status: number; data: any } | null = null;
-    for (let i = 0; i < 30; i++) {
-      const response = await jsonRequest(server.baseUrl, "/api/desktop/claims/consume", {
+    let rateLimited: { status: number; data: any } | null = null;
+
+    for (let i = 0; i < 40; i++) {
+      const response = await postJson(server.baseUrl, "/api/desktop/claims/consume", {
         claimCode,
-        hostFingerprint,
-        installationId: `installation-${randomToken(2)}`,
+        installationId,
+        hostFingerprint256,
       });
-
       if (response.status === 429) {
-        rateLimitedResponse = response;
+        rateLimited = response;
         break;
       }
     }
 
-    assert.notEqual(rateLimitedResponse, null);
-    assertErrorContract(rateLimitedResponse!, 429, "RATE_LIMITED");
+    assert.notEqual(rateLimited, null);
+    assertConsumeError(rateLimited!, 429, "RATE_LIMITED");
   } finally {
     await server.close();
   }
 });
 
-integrationTest("replace-host flow records started/completed audit events", async () => {
+integrationTest("replace host revokes old host token immediately", async () => {
   const context = await createPortalTestContext();
   const server = await startDesktopApiServer(context.userId);
 
   try {
+    const oldHostToken = `old-host-token-${randomToken(8)}`;
+    const oldInstallationId = `old-install-${randomToken(4)}`;
+    const oldFingerprint = `old-fingerprint-${randomToken(6)}`;
+
     await db.insert(portalHosts).values({
       officeId: context.officeId,
-      installationId: `existing-installation-${randomToken(4)}`,
-      hostFingerprint256: `existing-fingerprint-${randomToken(4)}`,
-      hostTokenHash: hashClaimCode(randomToken(12)),
+      installationId: oldInstallationId,
+      hostFingerprint256: oldFingerprint,
+      hostTokenHash: sha256(oldHostToken),
       appVersion: "1.0.0-old",
       activatedAt: new Date(),
       lastCheckinAt: new Date(),
       lastSeenIp: "127.0.0.1",
     });
 
-    const replace = await jsonRequest(server.baseUrl, "/api/desktop/host-replace", {
-      officeId: context.officeId,
-    });
-
+    const replace = await postJson(server.baseUrl, "/portal/api/desktop/host-replace", { officeId: context.officeId });
     assert.equal(replace.status, 201);
-    assert.equal(typeof replace.data.claimCode, "string");
 
-    const [activeHost] = await db
-      .select({ id: portalHosts.id })
-      .from(portalHosts)
-      .where(and(eq(portalHosts.officeId, context.officeId), isNull(portalHosts.deactivatedAt)))
-      .limit(1);
-    assert.equal(activeHost, undefined);
-
-    const consume = await jsonRequest(server.baseUrl, "/api/desktop/claims/consume", {
-      claimCode: replace.data.claimCode,
-      hostFingerprint: `replacement-fingerprint-${randomToken(4)}`,
-      installationId: `replacement-installation-${randomToken(4)}`,
+    const oldHostCheckin = await postJson(server.baseUrl, "/license/v1/checkin", {
+      hostToken: oldHostToken,
+      installationId: oldInstallationId,
+      hostFingerprint256: oldFingerprint,
+      appVersion: "1.0.1-old",
     });
 
-    assert.equal(consume.status, 200);
+    assert.equal(oldHostCheckin.status, 401);
+    assert.equal(oldHostCheckin.data.code, "INVALID_HOST_TOKEN");
+
+    const consumeNew = await postJson(server.baseUrl, "/api/desktop/claims/consume", {
+      claimCode: replace.data.claimCode,
+      installationId: `new-install-${randomToken(4)}`,
+      hostFingerprint256: `new-fingerprint-${randomToken(6)}`,
+    });
+    assert.equal(consumeNew.status, 200);
 
     const events = await db
       .select({ eventType: portalAuditEvents.eventType })

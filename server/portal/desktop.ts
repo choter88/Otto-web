@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createHash, randomBytes, randomUUID } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
@@ -28,8 +28,10 @@ const verifyClaimSchema = z.object({
   hostFingerprint: z.string().min(8, "Host fingerprint is required"),
 });
 
-const consumeClaimSchema = verifyClaimSchema.extend({
-  installationId: z.string().min(3).optional(),
+const consumeClaimSchema = z.object({
+  claimCode: z.string().min(8, "Claim code is required"),
+  installationId: z.string().min(3, "Installation ID is required"),
+  hostFingerprint256: z.string().min(8, "Host fingerprint is required"),
   appVersion: z.string().max(64).optional(),
 });
 
@@ -244,6 +246,152 @@ function toConsumeErrorResponse(error: unknown) {
   };
 }
 
+type ConsumeBody = z.infer<typeof consumeClaimSchema>;
+
+function consumeRateLimitKey(req: any, data: ConsumeBody, tokenHash: string): string {
+  return `consume:${req.ip}:${data.hostFingerprint256}:${tokenHash.slice(0, 8)}`;
+}
+
+async function consumeClaimHandler(req: any, res: any) {
+  try {
+    const data = consumeClaimSchema.parse(req.body);
+    const normalized = normalizeClaimCode(data.claimCode);
+    const tokenHash = hashClaimCode(normalized);
+    const rateKey = consumeRateLimitKey(req, data, tokenHash);
+
+    if (isRateLimited(rateKey, 20, 60_000)) {
+      throw new ApiError(429, "RATE_LIMITED", "Too many activation attempts. Please wait and retry.", "RETRY_LATER");
+    }
+
+    const result = await db.transaction(async (tx) => {
+      const [claim] = await tx
+        .select()
+        .from(portalDesktopClaims)
+        .where(eq(portalDesktopClaims.tokenHash, tokenHash))
+        .limit(1);
+
+      if (!claim) {
+        throw new ApiError(404, "CLAIM_NOT_FOUND", "Claim code was not found. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+      }
+
+      if (claim.status === "consumed") {
+        throw new ApiError(409, "CLAIM_USED", "This claim code was already used. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+      }
+
+      if (claim.status === "revoked") {
+        throw new ApiError(400, "CLAIM_INVALID", "This claim code is no longer valid. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+      }
+
+      if (claim.status === "expired" || claim.expiresAt.getTime() <= Date.now()) {
+        await expireClaimIfNeeded(claim.id, claim.officeId, claim.tokenLast4, tx);
+        throw new ApiError(410, "CLAIM_EXPIRED", "This claim code has expired. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+      }
+
+      const [office] = await tx
+        .select()
+        .from(portalOffices)
+        .where(eq(portalOffices.id, claim.officeId))
+        .limit(1);
+
+      if (!office) {
+        throw new ApiError(404, "CLAIM_NOT_FOUND", "Claim code is not linked to an active office.");
+      }
+
+      const [activeHost] = await tx
+        .select({ id: portalHosts.id })
+        .from(portalHosts)
+        .where(and(eq(portalHosts.officeId, office.id), isNull(portalHosts.deactivatedAt)))
+        .limit(1);
+
+      if (activeHost) {
+        throw new ApiError(
+          409,
+          "HOST_ALREADY_ACTIVATED",
+          "A Host computer is already active for this office. Use Replace Host computer in the portal.",
+          "OPEN_REPLACE_HOST_FLOW",
+        );
+      }
+
+      const now = new Date();
+      const [consumedClaim] = await tx
+        .update(portalDesktopClaims)
+        .set({
+          status: "consumed",
+          consumedAt: now,
+          consumedByHostFingerprint: data.hostFingerprint256,
+        })
+        .where(and(eq(portalDesktopClaims.id, claim.id), eq(portalDesktopClaims.status, "issued")))
+        .returning();
+
+      if (!consumedClaim) {
+        throw new ApiError(409, "CLAIM_USED", "Claim code was already used. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+      }
+
+      const hostToken = generateHostToken();
+      const hostTokenHash = hashHostToken(hostToken);
+      const clientIp = req.ip || req.socket.remoteAddress || null;
+
+      await tx.insert(portalHosts).values({
+        officeId: office.id,
+        installationId: data.installationId,
+        hostFingerprint256: data.hostFingerprint256,
+        hostTokenHash,
+        appVersion: data.appVersion || null,
+        activatedAt: now,
+        lastCheckinAt: now,
+        lastSeenIp: clientIp,
+      });
+
+      await tx
+        .update(portalOffices)
+        .set({
+          hostReplacementPending: false,
+          hostReplacementStartedAt: null,
+        })
+        .where(eq(portalOffices.id, office.id));
+
+      await tx.insert(portalAuditEvents).values({
+        officeId: office.id,
+        eventType: "claim_code_consumed",
+        metadata: {
+          claimId: consumedClaim.id,
+          tokenLast4: consumedClaim.tokenLast4,
+          purpose: consumedClaim.purpose,
+          hostFingerprintPrefix: data.hostFingerprint256.slice(0, 16),
+        },
+      });
+
+      if (office.hostReplacementPending || consumedClaim.purpose === "host_replace") {
+        await tx.insert(portalAuditEvents).values({
+          officeId: office.id,
+          eventType: "host_replaced_completed",
+          metadata: {
+            claimId: consumedClaim.id,
+            tokenLast4: consumedClaim.tokenLast4,
+          },
+        });
+      }
+
+      const status = desktopStatus(office.status);
+      const serverTime = Date.now();
+      const nextCheckinDueAt = getNextCheckinDueAt(serverTime);
+
+      return {
+        ok: true,
+        hostToken,
+        serverTime,
+        nextCheckinDueAt,
+        status,
+      };
+    });
+
+    res.status(200).json(result);
+  } catch (error) {
+    const formatted = toConsumeErrorResponse(error);
+    res.status(formatted.status).json(formatted.body);
+  }
+}
+
 async function issueClaimCode(params: {
   officeId: string;
   createdByUserId: string;
@@ -445,145 +593,7 @@ export function createPortalDesktopRouter(): Router {
     }
   });
 
-  router.post("/claims/consume", async (req, res) => {
-    try {
-      const data = consumeClaimSchema.parse(req.body);
-      const normalized = normalizeClaimCode(data.claimCode);
-      const tokenHash = hashClaimCode(normalized);
-      const rateKey = `consume:${req.ip}:${data.hostFingerprint}:${tokenHash.slice(0, 8)}`;
-
-      if (isRateLimited(rateKey, 20, 60_000)) {
-        throw new ApiError(429, "RATE_LIMITED", "Too many activation attempts. Please wait and retry.", "RETRY_LATER");
-      }
-
-      const result = await db.transaction(async (tx) => {
-        const [claim] = await tx
-          .select()
-          .from(portalDesktopClaims)
-          .where(eq(portalDesktopClaims.tokenHash, tokenHash))
-          .limit(1);
-
-        if (!claim) {
-          throw new ApiError(404, "CLAIM_NOT_FOUND", "Claim code was not found. Generate a new code in the portal.", "GENERATE_NEW_CODE");
-        }
-
-        if (claim.status === "consumed") {
-          throw new ApiError(409, "CLAIM_USED", "This claim code was already used. Generate a new code in the portal.", "GENERATE_NEW_CODE");
-        }
-
-        if (claim.status === "revoked") {
-          throw new ApiError(400, "CLAIM_INVALID", "This claim code is no longer valid. Generate a new code in the portal.", "GENERATE_NEW_CODE");
-        }
-
-        if (claim.status === "expired" || claim.expiresAt.getTime() <= Date.now()) {
-          await expireClaimIfNeeded(claim.id, claim.officeId, claim.tokenLast4, tx);
-          throw new ApiError(410, "CLAIM_EXPIRED", "This claim code has expired. Generate a new code in the portal.", "GENERATE_NEW_CODE");
-        }
-
-        const [office] = await tx
-          .select()
-          .from(portalOffices)
-          .where(eq(portalOffices.id, claim.officeId))
-          .limit(1);
-
-        if (!office) {
-          throw new ApiError(404, "CLAIM_NOT_FOUND", "Claim code is not linked to an active office.");
-        }
-
-        const [activeHost] = await tx
-          .select({ id: portalHosts.id })
-          .from(portalHosts)
-          .where(and(eq(portalHosts.officeId, office.id), isNull(portalHosts.deactivatedAt)))
-          .limit(1);
-
-        if (activeHost) {
-          throw new ApiError(
-            409,
-            "HOST_ALREADY_ACTIVATED",
-            "A Host computer is already active for this office. Use Replace Host computer in the portal.",
-            "OPEN_REPLACE_HOST_FLOW",
-          );
-        }
-
-        const now = new Date();
-        const [consumedClaim] = await tx
-          .update(portalDesktopClaims)
-          .set({
-            status: "consumed",
-            consumedAt: now,
-            consumedByHostFingerprint: data.hostFingerprint,
-          })
-          .where(and(eq(portalDesktopClaims.id, claim.id), eq(portalDesktopClaims.status, "issued")))
-          .returning();
-
-        if (!consumedClaim) {
-          throw new ApiError(409, "CLAIM_USED", "Claim code was already used. Generate a new code in the portal.", "GENERATE_NEW_CODE");
-        }
-
-        const hostToken = generateHostToken();
-        const hostTokenHash = hashHostToken(hostToken);
-        const clientIp = req.ip || req.socket.remoteAddress || null;
-
-        await tx.insert(portalHosts).values({
-          officeId: office.id,
-          installationId: data.installationId || randomUUID(),
-          hostFingerprint256: data.hostFingerprint,
-          hostTokenHash,
-          appVersion: data.appVersion || null,
-          activatedAt: now,
-          lastCheckinAt: now,
-          lastSeenIp: clientIp,
-        });
-
-        await tx
-          .update(portalOffices)
-          .set({
-            hostReplacementPending: false,
-            hostReplacementStartedAt: null,
-          })
-          .where(eq(portalOffices.id, office.id));
-
-        await tx.insert(portalAuditEvents).values({
-          officeId: office.id,
-          eventType: "claim_code_consumed",
-          metadata: {
-            claimId: consumedClaim.id,
-            tokenLast4: consumedClaim.tokenLast4,
-            purpose: consumedClaim.purpose,
-            hostFingerprintPrefix: data.hostFingerprint.slice(0, 16),
-          },
-        });
-
-        if (office.hostReplacementPending || consumedClaim.purpose === "host_replace") {
-          await tx.insert(portalAuditEvents).values({
-            officeId: office.id,
-            eventType: "host_replaced_completed",
-            metadata: {
-              claimId: consumedClaim.id,
-              tokenLast4: consumedClaim.tokenLast4,
-            },
-          });
-        }
-
-        const status = desktopStatus(office.status);
-        const serverTime = Date.now();
-        const nextCheckinDueAt = getNextCheckinDueAt(serverTime);
-
-        return {
-          ok: true,
-          hostToken,
-          serverTime,
-          nextCheckinDueAt,
-          status,
-        };
-      });
-
-      res.status(200).json(result);
-    } catch (error) {
-      const formatted = toConsumeErrorResponse(error);
-      res.status(formatted.status).json(formatted.body);
-    }
-  });
+  router.post("/claims/consume", consumeClaimHandler);
 
   router.post("/host-replace", portalAuthMiddleware, async (req: any, res) => {
     try {
@@ -667,5 +677,17 @@ export function createPortalDesktopRouter(): Router {
     }
   });
 
+  return router;
+}
+
+export function createDesktopConsumeRouter(): Router {
+  const router = Router();
+
+  router.use((_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
+
+  router.post("/claims/consume", consumeClaimHandler);
   return router;
 }
