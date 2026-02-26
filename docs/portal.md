@@ -246,6 +246,71 @@ All endpoints require session authentication (cookie-based, `portal.sid`).
 | POST | `/portal/api/offices/:id/regenerate-code` | Generate new activation code (owner only) |
 | POST | `/portal/api/offices/:id/admins` | Add admin by email `{ email }` (owner only) |
 | DELETE | `/portal/api/offices/:id/admins/:adminId` | Remove admin (owner only) |
+| POST | `/portal/api/desktop/claims` | Issue single-use Host claim code `{ officeId }` |
+| POST | `/portal/api/desktop/claims/verify` | Validate claim code for desktop `{ claimCode, hostFingerprint }` |
+| POST | `/portal/api/desktop/claims/consume` | Atomically consume claim + bind host `{ claimCode, hostFingerprint, installationId?, appVersion? }` |
+| POST | `/portal/api/desktop/host-replace` | Start Replace Host flow and issue recovery claim code `{ officeId }` |
+| GET | `/portal/api/desktop/history/:officeId` | Activation/claim audit history for office |
+
+---
+
+## Desktop Claim Consume Contract
+
+Endpoint:
+- Portal-mounted path: `POST /portal/api/desktop/claims/consume`
+- Equivalent router-local path used in tests: `POST /api/desktop/claims/consume`
+
+### Success (200)
+
+Preferred payload shape:
+
+```json
+{
+  "ok": true,
+  "hostToken": "M6kWb4r9Gm...",
+  "serverTime": 1772525892000,
+  "nextCheckinDueAt": 1773130692000,
+  "status": "ACTIVE"
+}
+```
+
+Notes:
+- `hostToken`, `serverTime`, and `nextCheckinDueAt` are always returned on success.
+- `status` is `"ACTIVE"` unless the office is explicitly disabled (`"DISABLED"`).
+- Response is non-PHI only.
+
+### Error Contract
+
+All errors return:
+
+```json
+{
+  "error": "Human-readable message",
+  "message": "Human-readable message",
+  "code": "MACHINE_CODE",
+  "errorCode": "MACHINE_CODE"
+}
+```
+
+Stable `code` values used by claim consume:
+- `CLAIM_INVALID` (400)
+- `CLAIM_NOT_FOUND` (404)
+- `CLAIM_USED` (409)
+- `CLAIM_EXPIRED` (410)
+- `HOST_ALREADY_ACTIVATED` (409)
+- `RATE_LIMITED` (429)
+- `REQUEST_FAILED` (500 fallback)
+
+Example expired claim response:
+
+```json
+{
+  "error": "This claim code has expired. Generate a new code in the portal.",
+  "message": "This claim code has expired. Generate a new code in the portal.",
+  "code": "CLAIM_EXPIRED",
+  "errorCode": "CLAIM_EXPIRED"
+}
+```
 
 ---
 

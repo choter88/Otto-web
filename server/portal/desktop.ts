@@ -14,6 +14,7 @@ import {
 import { portalAuthMiddleware } from "./auth";
 
 const CLAIM_CODE_TTL_MS = 24 * 60 * 60 * 1000;
+const CHECKIN_INTERVAL_DAYS = 7;
 const CLAIM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CLAIM_GROUP_COUNT = 5;
 const CLAIM_GROUP_LENGTH = 4;
@@ -79,6 +80,14 @@ function generateHostToken(): string {
 
 function hashHostToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
+}
+
+function getNextCheckinDueAt(serverTime: number): number {
+  return serverTime + CHECKIN_INTERVAL_DAYS * 24 * 60 * 60 * 1000;
+}
+
+function desktopStatus(rawStatus: string | null | undefined): "ACTIVE" | "DISABLED" {
+  return String(rawStatus || "").toUpperCase() === "DISABLED" ? "DISABLED" : "ACTIVE";
 }
 
 function getLicenseSummary(status: string) {
@@ -201,6 +210,37 @@ function toErrorResponse(error: unknown) {
       error: "Internal server error",
       code: "INTERNAL_ERROR",
     },
+  };
+}
+
+function consumeErrorBody(message: string, code: string) {
+  return {
+    error: message,
+    message,
+    code,
+    errorCode: code,
+  };
+}
+
+function toConsumeErrorResponse(error: unknown) {
+  if (error instanceof ApiError) {
+    return {
+      status: error.status,
+      body: consumeErrorBody(error.message, error.code),
+    };
+  }
+
+  if (error instanceof z.ZodError) {
+    const message = error.errors[0]?.message ?? "Invalid claim consume request.";
+    return {
+      status: 400,
+      body: consumeErrorBody(message, "CLAIM_INVALID"),
+    };
+  }
+
+  return {
+    status: 500,
+    body: consumeErrorBody("Request failed. Please retry.", "REQUEST_FAILED"),
   };
 }
 
@@ -424,33 +464,20 @@ export function createPortalDesktopRouter(): Router {
           .limit(1);
 
         if (!claim) {
-          throw new ApiError(400, "CLAIM_CODE_INVALID", "Claim code is invalid. Copy the latest code from the portal.", "CHECK_CODE");
+          throw new ApiError(404, "CLAIM_NOT_FOUND", "Claim code was not found. Generate a new code in the portal.", "GENERATE_NEW_CODE");
         }
 
         if (claim.status === "consumed") {
-          throw new ApiError(409, "CLAIM_CODE_USED", "This claim code was already used. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+          throw new ApiError(409, "CLAIM_USED", "This claim code was already used. Generate a new code in the portal.", "GENERATE_NEW_CODE");
         }
 
         if (claim.status === "revoked") {
-          throw new ApiError(400, "CLAIM_CODE_REVOKED", "This claim code was replaced. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+          throw new ApiError(400, "CLAIM_INVALID", "This claim code is no longer valid. Generate a new code in the portal.", "GENERATE_NEW_CODE");
         }
 
         if (claim.status === "expired" || claim.expiresAt.getTime() <= Date.now()) {
-          const [updated] = await tx
-            .update(portalDesktopClaims)
-            .set({ status: "expired" })
-            .where(and(eq(portalDesktopClaims.id, claim.id), eq(portalDesktopClaims.status, "issued")))
-            .returning({ id: portalDesktopClaims.id });
-
-          if (updated) {
-            await tx.insert(portalAuditEvents).values({
-              officeId: claim.officeId,
-              eventType: "claim_code_expired",
-              metadata: { claimId: claim.id, tokenLast4: claim.tokenLast4 },
-            });
-          }
-
-          throw new ApiError(400, "CLAIM_CODE_EXPIRED", "This claim code has expired. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+          await expireClaimIfNeeded(claim.id, claim.officeId, claim.tokenLast4, tx);
+          throw new ApiError(410, "CLAIM_EXPIRED", "This claim code has expired. Generate a new code in the portal.", "GENERATE_NEW_CODE");
         }
 
         const [office] = await tx
@@ -460,7 +487,7 @@ export function createPortalDesktopRouter(): Router {
           .limit(1);
 
         if (!office) {
-          throw new ApiError(404, "OFFICE_NOT_FOUND", "Office was not found for this claim code.");
+          throw new ApiError(404, "CLAIM_NOT_FOUND", "Claim code is not linked to an active office.");
         }
 
         const [activeHost] = await tx
@@ -472,7 +499,7 @@ export function createPortalDesktopRouter(): Router {
         if (activeHost) {
           throw new ApiError(
             409,
-            "ACTIVE_HOST_EXISTS",
+            "HOST_ALREADY_ACTIVATED",
             "A Host computer is already active for this office. Use Replace Host computer in the portal.",
             "OPEN_REPLACE_HOST_FLOW",
           );
@@ -490,7 +517,7 @@ export function createPortalDesktopRouter(): Router {
           .returning();
 
         if (!consumedClaim) {
-          throw new ApiError(409, "CLAIM_CODE_USED", "Claim code was already used. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+          throw new ApiError(409, "CLAIM_USED", "Claim code was already used. Generate a new code in the portal.", "GENERATE_NEW_CODE");
         }
 
         const hostToken = generateHostToken();
@@ -538,19 +565,22 @@ export function createPortalDesktopRouter(): Router {
           });
         }
 
+        const status = desktopStatus(office.status);
+        const serverTime = Date.now();
+        const nextCheckinDueAt = getNextCheckinDueAt(serverTime);
+
         return {
-          office: {
-            id: office.id,
-            name: office.name,
-          },
-          license: getLicenseSummary(office.status),
+          ok: true,
           hostToken,
+          serverTime,
+          nextCheckinDueAt,
+          status,
         };
       });
 
-      res.json(result);
+      res.status(200).json(result);
     } catch (error) {
-      const formatted = toErrorResponse(error);
+      const formatted = toConsumeErrorResponse(error);
       res.status(formatted.status).json(formatted.body);
     }
   });
