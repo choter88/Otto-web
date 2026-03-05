@@ -13,6 +13,7 @@ export const portalClaimPurposeEnum = pgEnum("portal_claim_purpose", ["host_setu
 export const portalAuditEventTypeEnum = pgEnum("portal_audit_event_type", [
   "claim_code_created",
   "claim_code_verified",
+  "claim_code_validated",
   "claim_code_consumed",
   "claim_code_expired",
   "host_replaced_started",
@@ -322,6 +323,10 @@ export const portalHosts = pgTable("portal_hosts", {
   lastCheckinAt: timestamp("last_checkin_at"),
   deactivatedAt: timestamp("deactivated_at"),
   lastSeenIp: varchar("last_seen_ip", { length: 45 }),
+  localAddresses: jsonb("local_addresses"),
+  pairingCode: varchar("pairing_code", { length: 32 }),
+  tlsFingerprint256: varchar("tls_fingerprint256", { length: 255 }),
+  connectionInfoUpdatedAt: timestamp("connection_info_updated_at"),
 });
 
 export const portalDesktopClaims = pgTable("portal_desktop_claims", {

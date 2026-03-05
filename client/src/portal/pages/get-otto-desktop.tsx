@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import PortalHeader from "../components/portal-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { BookOpenCheck, Copy, Download, KeyRound, Laptop, LifeBuoy, Monitor } from "lucide-react";
+import { BookOpenCheck, Copy, Download, KeyRound, Laptop, Link2, LifeBuoy, Monitor, ShieldAlert } from "lucide-react";
 import { useLocation } from "wouter";
 
 type PortalOffice = {
@@ -24,6 +24,14 @@ type OfficeDetail = {
     expiresAt: string;
     consumedAt: string | null;
     createdAt: string;
+  } | null;
+  host: {
+    installationId: string;
+    hostFingerprint256: string;
+    activatedAt: string;
+    lastCheckinAt: string | null;
+    appVersion: string | null;
+    lastSeenIp: string | null;
   } | null;
 };
 
@@ -120,6 +128,12 @@ const DOWNLOADS = [
 
 type DesktopDownload = (typeof DOWNLOADS)[number];
 
+function hasValidPendingClaim(latestClaim: OfficeDetail["latestClaim"]): boolean {
+  if (!latestClaim) return false;
+  if (latestClaim.status !== "issued") return false;
+  return new Date(latestClaim.expiresAt).getTime() > Date.now();
+}
+
 export default function GetOttoDesktop() {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
@@ -132,6 +146,7 @@ export default function GetOttoDesktop() {
   const [platform, setPlatform] = useState<DetectedPlatform>("unknown");
   const [macArch, setMacArch] = useState<DetectedMacArch>("unknown");
   const [freshClaim, setFreshClaim] = useState<ClaimIssueResponse | null>(null);
+  const autoGenerateAttempted = useRef(false);
 
   useEffect(() => {
     const p = detectPlatform();
@@ -140,6 +155,12 @@ export default function GetOttoDesktop() {
       detectMacArch().then(setMacArch).catch(() => setMacArch("unknown"));
     }
   }, []);
+
+  // Reset auto-generate flag when office changes
+  useEffect(() => {
+    autoGenerateAttempted.current = false;
+    setFreshClaim(null);
+  }, [selectedOfficeId]);
 
   const officesQuery = useQuery<PortalOffice[]>({
     queryKey: ["/portal/api/offices"],
@@ -180,9 +201,27 @@ export default function GetOttoDesktop() {
     },
   });
 
+  // Auto-generate claim when office has no active host and no valid pending claim
+  useEffect(() => {
+    if (autoGenerateAttempted.current) return;
+    if (!officeDetailQuery.data) return;
+    if (officeDetailQuery.data.host) return; // has active host
+    if (hasValidPendingClaim(officeDetailQuery.data.latestClaim)) return; // already has valid claim
+    if (freshClaim) return;
+    if (generateClaimMutation.isPending) return;
+
+    autoGenerateAttempted.current = true;
+    generateClaimMutation.mutate();
+  }, [officeDetailQuery.data, freshClaim, generateClaimMutation.isPending]);
+
   const office = officeDetailQuery.data?.office;
+  const activeHost = officeDetailQuery.data?.host;
   const latestClaim = officeDetailQuery.data?.latestClaim;
   const claimCode = freshClaim?.claimCode ?? null;
+
+  const setupLink = claimCode
+    ? `otto-desktop://activate?code=${encodeURIComponent(claimCode)}`
+    : null;
 
   const primaryDownload = useMemo(() => {
     if (platform === "windows") return DOWNLOADS.find((d) => d.id === "win-x64")!;
@@ -227,10 +266,11 @@ export default function GetOttoDesktop() {
             Set up Host computer
           </h1>
           <p className="text-gray-600 dark:text-gray-400 mt-2">
-            Complete onboarding in three steps: download Otto Desktop, open it on the Host computer, then enter a claim code.
+            Copy the claim code, download Otto Desktop, then paste the code when prompted.
           </p>
         </div>
 
+        {/* Office selector */}
         <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -269,106 +309,161 @@ export default function GetOttoDesktop() {
           </CardContent>
         </Card>
 
-        <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Download className="h-5 w-5" />
-              Step 1: Download Otto Desktop
-            </CardTitle>
-            <CardDescription>Choose the installer for this device.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <Button
-              className="bg-indigo-600 hover:bg-indigo-700 text-white"
-              onClick={() => downloadInstaller(primaryDownload)}
-              data-testid="button-primary-download"
-            >
-              <Laptop className="h-4 w-4 mr-2" />
-              {primaryDownload.label}
-            </Button>
-
-            <div className="text-sm text-gray-600 dark:text-gray-400">
-              Detected device: <span className="font-medium">{platform === "mac" ? `Mac${macArch === "x64" ? " (Intel)" : ""}` : platform === "windows" ? "Windows" : "Unknown"}</span>
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-2">
-              {otherDownloads.map((d) => (
-                <Button
-                  key={d.id}
-                  variant="outline"
-                  onClick={() => downloadInstaller(d)}
-                  data-testid={`button-download-${d.id}`}
-                >
-                  {d.label}
-                </Button>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <KeyRound className="h-5 w-5" />
-              Step 2: Generate claim code
-            </CardTitle>
-            <CardDescription>Generate a single-use claim code for this office. It expires in 24 hours.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <Button
-              className="bg-indigo-600 hover:bg-indigo-700 text-white"
-              disabled={!selectedOfficeId || generateClaimMutation.isPending}
-              onClick={() => generateClaimMutation.mutate()}
-              data-testid="button-generate-claim"
-            >
-              {generateClaimMutation.isPending ? "Generating..." : "Generate Claim Code"}
-            </Button>
-
-            {claimCode && (
-              <div className="rounded-md border border-gray-200 dark:border-gray-700 p-3 space-y-2" data-testid="card-generated-claim">
-                <code className="block font-mono text-base">{claimCode}</code>
-                <p className="text-xs text-gray-500">Expires: {freshClaim ? formatDate(freshClaim.expiresAt) : "24 hours"}</p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => copyToClipboard(claimCode, "Claim code copied")}
-                  data-testid="button-copy-claim"
-                >
-                  <Copy className="h-4 w-4 mr-2" />
-                  Copy Claim Code
-                </Button>
-                <p className="text-xs text-amber-700 dark:text-amber-300">
-                  This code is single-use and will not be shown again after you leave this page.
-                </p>
+        {/* Active host guard */}
+        {activeHost && (
+          <Card className="bg-amber-50 dark:bg-amber-950 border-amber-200 dark:border-amber-900">
+            <CardContent className="py-5">
+              <div className="flex items-start gap-3">
+                <ShieldAlert className="h-5 w-5 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+                <div>
+                  <p className="font-semibold text-amber-800 dark:text-amber-200">This office already has an active Host computer</p>
+                  <p className="text-sm text-amber-700 dark:text-amber-300 mt-1">
+                    To activate new hardware, use the <strong>Replace Host computer</strong> option on your dashboard first. This will deactivate the current Host and issue a recovery code.
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-3"
+                    onClick={() => setLocation("/dashboard")}
+                    data-testid="button-go-dashboard-replace"
+                  >
+                    Go to Dashboard
+                  </Button>
+                </div>
               </div>
-            )}
+            </CardContent>
+          </Card>
+        )}
 
-            {!claimCode && latestClaim && (
-              <p className="text-xs text-gray-500">
-                Last code: ••••{latestClaim.tokenLast4} ({latestClaim.status})
-                {latestClaim.status === "issued" ? `, expires ${formatDate(latestClaim.expiresAt)}` : ""}
+        {/* Step 1: Claim code (auto-generated, shown first) */}
+        {!activeHost && (
+          <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <KeyRound className="h-5 w-5" />
+                Step 1: Claim code
+              </CardTitle>
+              <CardDescription>A single-use claim code for this office. It expires in 24 hours.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {claimCode ? (
+                <div className="rounded-md border border-indigo-200 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-950/30 p-4 space-y-3" data-testid="card-generated-claim">
+                  <code className="block font-mono text-2xl font-bold tracking-wider text-center text-gray-900 dark:text-white">
+                    {claimCode}
+                  </code>
+                  <p className="text-xs text-gray-500 text-center">Expires: {freshClaim ? formatDate(freshClaim.expiresAt) : "24 hours"}</p>
+                  <div className="flex flex-col sm:flex-row gap-2 justify-center">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => copyToClipboard(claimCode, "Claim code copied")}
+                      data-testid="button-copy-claim"
+                    >
+                      <Copy className="h-4 w-4 mr-2" />
+                      Copy Code
+                    </Button>
+                    {setupLink && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => copyToClipboard(setupLink, "Setup link copied")}
+                        data-testid="button-copy-setup-link"
+                      >
+                        <Link2 className="h-4 w-4 mr-2" />
+                        Copy Setup Link
+                      </Button>
+                    )}
+                  </div>
+                  <p className="text-xs text-amber-700 dark:text-amber-300 text-center">
+                    This code is single-use and will not be shown again after you leave this page.
+                  </p>
+                </div>
+              ) : generateClaimMutation.isPending ? (
+                <p className="text-sm text-gray-500">Generating claim code...</p>
+              ) : (
+                <>
+                  <Button
+                    className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                    disabled={!selectedOfficeId || generateClaimMutation.isPending}
+                    onClick={() => generateClaimMutation.mutate()}
+                    data-testid="button-generate-claim"
+                  >
+                    Generate Claim Code
+                  </Button>
+
+                  {latestClaim && (
+                    <p className="text-xs text-gray-500">
+                      Last code: ····{latestClaim.tokenLast4} ({latestClaim.status})
+                      {latestClaim.status === "issued" ? `, expires ${formatDate(latestClaim.expiresAt)}` : ""}
+                    </p>
+                  )}
+                </>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Step 2: Download */}
+        {!activeHost && (
+          <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Download className="h-5 w-5" />
+                Step 2: Download Otto Desktop
+              </CardTitle>
+              <CardDescription>Choose the installer for this device.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Button
+                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                onClick={() => downloadInstaller(primaryDownload)}
+                data-testid="button-primary-download"
+              >
+                <Laptop className="h-4 w-4 mr-2" />
+                {primaryDownload.label}
+              </Button>
+
+              <div className="text-sm text-gray-600 dark:text-gray-400">
+                Detected device: <span className="font-medium">{platform === "mac" ? `Mac${macArch === "x64" ? " (Intel)" : ""}` : platform === "windows" ? "Windows" : "Unknown"}</span>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                {otherDownloads.map((d) => (
+                  <Button
+                    key={d.id}
+                    variant="outline"
+                    onClick={() => downloadInstaller(d)}
+                    data-testid={`button-download-${d.id}`}
+                  >
+                    {d.label}
+                  </Button>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Step 3: Activate instructions */}
+        {!activeHost && (
+          <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Monitor className="h-5 w-5" />
+                Step 3: Activate on Host computer
+              </CardTitle>
+              <CardDescription>
+                Open Otto on the Host computer and paste the claim code. Desktop users then sign in locally with Login ID, password, and PIN.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-gray-600 dark:text-gray-400">
+                If this office already has an active Host computer, use Replace Host computer in dashboard settings before activating new hardware.
               </p>
-            )}
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        )}
 
-        <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Monitor className="h-5 w-5" />
-              Step 3: Activate on Host computer
-            </CardTitle>
-            <CardDescription>
-              Open Otto on the Host computer and paste the claim code. Desktop users then sign in locally with Login ID, password, and PIN.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <p className="text-sm text-gray-600 dark:text-gray-400">
-              If this office already has an active Host computer, use Replace Host computer in dashboard settings before activating new hardware.
-            </p>
-          </CardContent>
-        </Card>
-
+        {/* Setup and recovery guides */}
         <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">

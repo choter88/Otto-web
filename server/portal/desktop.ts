@@ -150,6 +150,7 @@ async function createAuditEvent(
     eventType:
       | "claim_code_created"
       | "claim_code_verified"
+      | "claim_code_validated"
       | "claim_code_consumed"
       | "claim_code_expired"
       | "host_replaced_started"
@@ -244,6 +245,137 @@ function toConsumeErrorResponse(error: unknown) {
     status: 500,
     body: consumeErrorBody("Request failed. Please retry.", "REQUEST_FAILED"),
   };
+}
+
+type ValidatedClaim = {
+  claim: typeof portalDesktopClaims.$inferSelect;
+  office: typeof portalOffices.$inferSelect;
+};
+
+async function lookupAndValidateClaim(tokenHash: string, tx: any = db): Promise<ValidatedClaim> {
+  const [claim] = await tx
+    .select()
+    .from(portalDesktopClaims)
+    .where(eq(portalDesktopClaims.tokenHash, tokenHash))
+    .limit(1);
+
+  if (!claim) {
+    throw new ApiError(404, "CLAIM_NOT_FOUND", "Claim code was not found. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+  }
+
+  if (claim.status === "consumed") {
+    throw new ApiError(409, "CLAIM_ALREADY_CONSUMED", "This claim code was already used. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+  }
+
+  if (claim.status === "revoked") {
+    throw new ApiError(400, "CLAIM_REVOKED", "This claim code is no longer valid. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+  }
+
+  if (claim.status === "expired" || claim.expiresAt.getTime() <= Date.now()) {
+    await expireClaimIfNeeded(claim.id, claim.officeId, claim.tokenLast4, tx);
+    throw new ApiError(410, "CLAIM_EXPIRED", "This claim code has expired. Generate a new code in the portal.", "GENERATE_NEW_CODE");
+  }
+
+  const [office] = await tx
+    .select()
+    .from(portalOffices)
+    .where(eq(portalOffices.id, claim.officeId))
+    .limit(1);
+
+  if (!office) {
+    throw new ApiError(404, "CLAIM_NOT_FOUND", "Claim code is not linked to an active office.");
+  }
+
+  return { claim, office };
+}
+
+const validateClaimSchema = z.object({
+  claimCode: z.string().min(8, "Claim code is required"),
+});
+
+function validateErrorBody(message: string, code: string) {
+  return {
+    valid: false,
+    error: code,
+    message,
+  };
+}
+
+function toValidateErrorResponse(error: unknown) {
+  if (error instanceof ApiError) {
+    return {
+      status: error.status,
+      body: validateErrorBody(error.message, error.code),
+    };
+  }
+
+  if (error instanceof z.ZodError) {
+    const message = error.errors[0]?.message ?? "Invalid request.";
+    return {
+      status: 400,
+      body: validateErrorBody(message, "CLAIM_INVALID"),
+    };
+  }
+
+  return {
+    status: 500,
+    body: validateErrorBody("Request failed. Please retry.", "REQUEST_FAILED"),
+  };
+}
+
+async function validateClaimHandler(req: any, res: any) {
+  try {
+    const data = validateClaimSchema.parse(req.body);
+    const normalized = normalizeClaimCode(data.claimCode);
+    const tokenHash = hashClaimCode(normalized);
+
+    const codeRateKey = `validate:code:${tokenHash.slice(0, 8)}`;
+    if (isRateLimited(codeRateKey, 10, 60 * 60 * 1000)) {
+      throw new ApiError(429, "RATE_LIMITED", "Too many validation attempts for this code. Please wait and retry.", "RETRY_LATER");
+    }
+
+    const ipRateKey = `validate:ip:${req.ip}`;
+    if (isRateLimited(ipRateKey, 30, 60 * 60 * 1000)) {
+      throw new ApiError(429, "RATE_LIMITED", "Too many validation attempts. Please wait and retry.", "RETRY_LATER");
+    }
+
+    const { claim, office } = await lookupAndValidateClaim(tokenHash);
+
+    let claimCreator: { email: string } | null = null;
+    if (claim.createdByUserId) {
+      const [creator] = await db
+        .select({ email: portalUsers.email })
+        .from(portalUsers)
+        .where(eq(portalUsers.id, claim.createdByUserId))
+        .limit(1);
+      claimCreator = creator ?? null;
+    }
+
+    await createAuditEvent({
+      officeId: office.id,
+      eventType: "claim_code_validated",
+      metadata: {
+        claimId: claim.id,
+        tokenLast4: claim.tokenLast4,
+      },
+    });
+
+    res.json({
+      valid: true,
+      claimCode: formatClaimCode(normalized),
+      expiresAt: claim.expiresAt.toISOString(),
+      office: {
+        name: office.name,
+        address: office.address,
+        phone: office.phone,
+        portalOfficeId: office.id,
+      },
+      portalUser: claimCreator ? { email: claimCreator.email } : null,
+    });
+  } catch (error) {
+    const formatted = toValidateErrorResponse(error);
+    res.status(formatted.status).json(formatted.body);
+  }
 }
 
 type ConsumeBody = z.infer<typeof consumeClaimSchema>;
@@ -372,6 +504,16 @@ async function consumeClaimHandler(req: any, res: any) {
         });
       }
 
+      let claimCreator: { email: string } | null = null;
+      if (claim.createdByUserId) {
+        const [creator] = await tx
+          .select({ email: portalUsers.email })
+          .from(portalUsers)
+          .where(eq(portalUsers.id, claim.createdByUserId))
+          .limit(1);
+        claimCreator = creator ?? null;
+      }
+
       const status = desktopStatus(office.status);
       const serverTime = Date.now();
       const nextCheckinDueAt = getNextCheckinDueAt(serverTime);
@@ -382,6 +524,13 @@ async function consumeClaimHandler(req: any, res: any) {
         serverTime,
         nextCheckinDueAt,
         status,
+        office: {
+          name: office.name,
+          address: office.address,
+          phone: office.phone,
+          portalOfficeId: office.id,
+        },
+        portalUser: claimCreator ? { email: claimCreator.email } : null,
       };
     });
 
@@ -689,5 +838,6 @@ export function createDesktopConsumeRouter(): Router {
   });
 
   router.post("/claims/consume", consumeClaimHandler);
+  router.post("/claims/validate", validateClaimHandler);
   return router;
 }

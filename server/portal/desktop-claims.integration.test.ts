@@ -69,14 +69,6 @@ async function createPortalTestContext(): Promise<TestContext> {
     })
     .returning({ id: portalUsers.id });
 
-  await db.insert(portalAccessRequests).values({
-    userId: user.id,
-    email,
-    status: "approved",
-    reviewedAt: new Date(),
-    reviewedByUserId: user.id,
-  });
-
   const [office] = await db
     .insert(portalOffices)
     .values({
@@ -158,7 +150,13 @@ function assertConsumeSuccessShape(payload: any) {
   assert.equal(typeof payload.nextCheckinDueAt, "number");
   assert.equal(payload.nextCheckinDueAt > payload.serverTime, true);
   assert.equal(["ACTIVE", "DISABLED"].includes(payload.status), true);
-  assert.deepEqual(Object.keys(payload).sort(), ["hostToken", "nextCheckinDueAt", "ok", "serverTime", "status"]);
+  assert.equal(typeof payload.office, "object");
+  assert.equal(typeof payload.office.name, "string");
+  assert.equal(typeof payload.office.address, "string");
+  assert.equal(typeof payload.office.phone, "string");
+  assert.equal(typeof payload.office.portalOfficeId, "string");
+  assert.ok(payload.portalUser === null || typeof payload.portalUser.email === "string");
+  assert.deepEqual(Object.keys(payload).sort(), ["hostToken", "nextCheckinDueAt", "office", "ok", "portalUser", "serverTime", "status"]);
   assert.equal("patient" in payload, false);
 }
 
@@ -171,6 +169,30 @@ function assertConsumeError(
   assert.equal(response.data.code, expectedCode);
   assert.equal(response.data.errorCode, expectedCode);
   assert.equal(typeof response.data.error, "string");
+  assert.equal(typeof response.data.message, "string");
+}
+
+function assertValidateSuccessShape(payload: any) {
+  assert.equal(payload.valid, true);
+  assert.equal(typeof payload.claimCode, "string");
+  assert.equal(typeof payload.expiresAt, "string");
+  assert.equal(typeof payload.office, "object");
+  assert.equal(typeof payload.office.name, "string");
+  assert.equal(typeof payload.office.address, "string");
+  assert.equal(typeof payload.office.phone, "string");
+  assert.equal(typeof payload.office.portalOfficeId, "string");
+  assert.ok(payload.portalUser === null || typeof payload.portalUser.email === "string");
+  assert.deepEqual(Object.keys(payload).sort(), ["claimCode", "expiresAt", "office", "portalUser", "valid"]);
+}
+
+function assertValidateError(
+  response: { status: number; data: any },
+  expectedStatus: number,
+  expectedError: "CLAIM_EXPIRED" | "CLAIM_ALREADY_CONSUMED" | "CLAIM_NOT_FOUND" | "CLAIM_REVOKED" | "RATE_LIMITED",
+) {
+  assert.equal(response.status, expectedStatus);
+  assert.equal(response.data.valid, false);
+  assert.equal(response.data.error, expectedError);
   assert.equal(typeof response.data.message, "string");
 }
 
@@ -420,6 +442,134 @@ integrationTest("replace host revokes old host token immediately", async () => {
     assert.equal(eventTypes.includes("host_replaced_completed"), true);
     assert.equal(eventTypes.includes("claim_code_consumed"), true);
     assert.equal(eventTypes.includes("claim_code_created"), true);
+  } finally {
+    await server.close();
+  }
+});
+
+// ==================== validate endpoint tests ====================
+
+integrationTest("validate returns success shape for valid claim", async () => {
+  const context = await createPortalTestContext();
+  const server = await startDesktopApiServer(context.userId);
+
+  try {
+    const issue = await postJson(server.baseUrl, "/portal/api/desktop/claims", { officeId: context.officeId });
+    assert.equal(issue.status, 201);
+
+    const validate = await postJson(server.baseUrl, "/api/desktop/claims/validate", {
+      claimCode: issue.data.claimCode,
+    });
+
+    assert.equal(validate.status, 200);
+    assertValidateSuccessShape(validate.data);
+    assert.equal(validate.data.claimCode, issue.data.claimCode);
+    assert.equal(validate.data.office.portalOfficeId, context.officeId);
+
+    const events = await db
+      .select({ eventType: portalAuditEvents.eventType })
+      .from(portalAuditEvents)
+      .where(and(eq(portalAuditEvents.officeId, context.officeId), eq(portalAuditEvents.eventType, "claim_code_validated")));
+
+    assert.equal(events.length >= 1, true);
+  } finally {
+    await server.close();
+  }
+});
+
+integrationTest("validate does not mutate claim state", async () => {
+  const context = await createPortalTestContext();
+  const server = await startDesktopApiServer(context.userId);
+
+  try {
+    const issue = await postJson(server.baseUrl, "/portal/api/desktop/claims", { officeId: context.officeId });
+    assert.equal(issue.status, 201);
+
+    // Validate multiple times
+    for (let i = 0; i < 3; i++) {
+      const validate = await postJson(server.baseUrl, "/api/desktop/claims/validate", {
+        claimCode: issue.data.claimCode,
+      });
+      assert.equal(validate.status, 200);
+      assert.equal(validate.data.valid, true);
+    }
+
+    // Claim should still be consumable after validations
+    const consume = await postJson(server.baseUrl, "/api/desktop/claims/consume", {
+      claimCode: issue.data.claimCode,
+      installationId: `install-${randomToken(4)}`,
+      hostFingerprint256: `host-fingerprint-${randomToken(6)}`,
+    });
+    assert.equal(consume.status, 200);
+    assertConsumeSuccessShape(consume.data);
+  } finally {
+    await server.close();
+  }
+});
+
+integrationTest("validate returns CLAIM_NOT_FOUND for unknown code", async () => {
+  const context = await createPortalTestContext();
+  const server = await startDesktopApiServer(context.userId);
+
+  try {
+    const validate = await postJson(server.baseUrl, "/api/desktop/claims/validate", {
+      claimCode: randomClaimCode(),
+    });
+
+    assertValidateError(validate, 404, "CLAIM_NOT_FOUND");
+  } finally {
+    await server.close();
+  }
+});
+
+integrationTest("validate returns CLAIM_ALREADY_CONSUMED for used code", async () => {
+  const context = await createPortalTestContext();
+  const server = await startDesktopApiServer(context.userId);
+
+  try {
+    const issue = await postJson(server.baseUrl, "/portal/api/desktop/claims", { officeId: context.officeId });
+    assert.equal(issue.status, 201);
+
+    const consume = await postJson(server.baseUrl, "/api/desktop/claims/consume", {
+      claimCode: issue.data.claimCode,
+      installationId: `install-${randomToken(4)}`,
+      hostFingerprint256: `host-fingerprint-${randomToken(6)}`,
+    });
+    assert.equal(consume.status, 200);
+
+    const validate = await postJson(server.baseUrl, "/api/desktop/claims/validate", {
+      claimCode: issue.data.claimCode,
+    });
+
+    assertValidateError(validate, 409, "CLAIM_ALREADY_CONSUMED");
+  } finally {
+    await server.close();
+  }
+});
+
+integrationTest("validate returns CLAIM_EXPIRED for expired code", async () => {
+  const context = await createPortalTestContext();
+  const server = await startDesktopApiServer(context.userId);
+
+  try {
+    const claimCode = randomClaimCode();
+    const normalized = normalizeClaimCode(claimCode);
+
+    await db.insert(portalDesktopClaims).values({
+      officeId: context.officeId,
+      tokenHash: sha256(normalized),
+      tokenLast4: normalized.slice(-4),
+      status: "issued",
+      purpose: "host_setup",
+      expiresAt: new Date(Date.now() - 60_000),
+      createdByUserId: context.userId,
+    });
+
+    const validate = await postJson(server.baseUrl, "/api/desktop/claims/validate", {
+      claimCode,
+    });
+
+    assertValidateError(validate, 410, "CLAIM_EXPIRED");
   } finally {
     await server.close();
   }
