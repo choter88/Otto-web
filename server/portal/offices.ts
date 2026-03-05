@@ -176,6 +176,65 @@ export function createPortalOfficesRouter(): Router {
     }
   });
 
+  router.get("/:officeId/host-connection", async (req, res) => {
+    try {
+      const userId = req.session.portalUserId!;
+      const { officeId } = req.params;
+
+      const [admin] = await db.select()
+        .from(portalOfficeAdmins)
+        .where(and(eq(portalOfficeAdmins.officeId, officeId), eq(portalOfficeAdmins.userId, userId)))
+        .limit(1);
+
+      if (!admin || !["owner", "admin"].includes(admin.role)) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+
+      const [office] = await db.select({ id: portalOffices.id, name: portalOffices.name })
+        .from(portalOffices)
+        .where(eq(portalOffices.id, officeId))
+        .limit(1);
+
+      if (!office) {
+        return res.status(404).json({ error: "Office not found" });
+      }
+
+      const [activeHost] = await db.select({
+        localAddresses: portalHosts.localAddresses,
+        pairingCode: portalHosts.pairingCode,
+        tlsFingerprint256: portalHosts.tlsFingerprint256,
+        connectionInfoUpdatedAt: portalHosts.connectionInfoUpdatedAt,
+        lastCheckinAt: portalHosts.lastCheckinAt,
+      })
+        .from(portalHosts)
+        .where(and(eq(portalHosts.officeId, officeId), isNull(portalHosts.deactivatedAt)))
+        .limit(1);
+
+      if (!activeHost || !activeHost.localAddresses) {
+        return res.json({ officeId: office.id, officeName: office.name, host: null });
+      }
+
+      const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+      const stale = activeHost.connectionInfoUpdatedAt
+        ? (Date.now() - new Date(activeHost.connectionInfoUpdatedAt).getTime()) > SEVEN_DAYS_MS
+        : true;
+
+      res.json({
+        officeId: office.id,
+        officeName: office.name,
+        host: {
+          localAddresses: activeHost.localAddresses,
+          pairingCode: activeHost.pairingCode,
+          tlsFingerprint256: activeHost.tlsFingerprint256,
+          lastCheckinAt: activeHost.lastCheckinAt,
+          stale,
+        },
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
   router.post("/:officeId/toggle-status", async (req, res) => {
     try {
       const userId = req.session.portalUserId!;

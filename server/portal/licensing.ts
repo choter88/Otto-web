@@ -19,6 +19,9 @@ const checkinSchema = z.object({
   installationId: z.string().min(1),
   hostFingerprint256: z.string().min(1),
   appVersion: z.string().optional(),
+  localAddresses: z.array(z.string()).optional(),
+  pairingCode: z.string().max(32).optional(),
+  tlsFingerprint256: z.string().max(255).optional(),
 });
 
 function generateHostToken(): string {
@@ -229,12 +232,28 @@ export function createLicensingRouter(): Router {
       const now = new Date();
       const clientIp = req.ip || req.socket.remoteAddress || null;
 
+      const updateSet: Record<string, any> = {
+        lastCheckinAt: now,
+        appVersion: data.appVersion || matchedHost.appVersion,
+        lastSeenIp: clientIp,
+      };
+
+      if (data.localAddresses !== undefined) {
+        updateSet.localAddresses = data.localAddresses;
+      }
+      if (data.pairingCode !== undefined) {
+        updateSet.pairingCode = data.pairingCode;
+      }
+      if (data.tlsFingerprint256 !== undefined) {
+        updateSet.tlsFingerprint256 = data.tlsFingerprint256;
+      }
+
+      if (data.localAddresses !== undefined || data.pairingCode !== undefined || data.tlsFingerprint256 !== undefined) {
+        updateSet.connectionInfoUpdatedAt = now;
+      }
+
       await db.update(portalHosts)
-        .set({
-          lastCheckinAt: now,
-          appVersion: data.appVersion || matchedHost.appVersion,
-          lastSeenIp: clientIp,
-        })
+        .set(updateSet)
         .where(eq(portalHosts.id, matchedHost.id));
 
       res.json({

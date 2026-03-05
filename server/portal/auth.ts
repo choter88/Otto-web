@@ -1,10 +1,10 @@
 import { Router } from "express";
-import { scrypt, randomBytes, timingSafeEqual } from "crypto";
+import { scrypt, randomBytes, timingSafeEqual, createHmac } from "crypto";
 import { promisify } from "util";
 import { z } from "zod";
 import { db } from "../db";
-import { portalAccessRequests, portalOfficeAdmins, portalUsers } from "@shared/schema";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { portalAccessRequests, portalHosts, portalOfficeAdmins, portalOffices, portalUsers } from "@shared/schema";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 
 const scryptAsync = promisify(scrypt);
 
@@ -30,12 +30,6 @@ const loginSchema = z.object({
   email: z.string().email(),
   password: z.string(),
 });
-
-const ACCESS_PENDING = "pending";
-const ACCESS_APPROVED = "approved";
-const ACCESS_REJECTED = "rejected";
-
-type PortalAccessStatus = typeof ACCESS_PENDING | typeof ACCESS_APPROVED | typeof ACCESS_REJECTED;
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -86,35 +80,38 @@ async function canManagePortalAccess(userId: string, email: string): Promise<boo
   return hasOfficeAdminPrivileges(userId);
 }
 
-async function getLatestPortalAccessRequest(userId: string) {
-  const [request] = await db
-    .select()
-    .from(portalAccessRequests)
-    .where(eq(portalAccessRequests.userId, userId))
-    .orderBy(desc(portalAccessRequests.requestedAt))
-    .limit(1);
+const DESKTOP_TOKEN_TTL_MS = 15 * 60 * 1000;
 
-  return request ?? null;
+function createDesktopToken(userId: string, secret: string): { token: string; expiresAt: Date } {
+  const expiresAt = new Date(Date.now() + DESKTOP_TOKEN_TTL_MS);
+  const payload = `${userId}:${expiresAt.getTime()}`;
+  const hmac = createHmac("sha256", secret).update(payload).digest("base64url");
+  const token = Buffer.from(`${payload}:${hmac}`).toString("base64url");
+  return { token, expiresAt };
 }
 
-async function resolvePortalAccessStatus(user: { id: string; email: string }): Promise<PortalAccessStatus> {
-  if (isConfiguredApprover(user.email)) return ACCESS_APPROVED;
+const desktopTokenRateLimitMap = new Map<string, { count: number; resetAt: number }>();
 
-  const latestRequest = await getLatestPortalAccessRequest(user.id);
-  if (latestRequest?.status === ACCESS_APPROVED) return ACCESS_APPROVED;
-  if (latestRequest?.status === ACCESS_PENDING) return ACCESS_PENDING;
-  if (latestRequest?.status === ACCESS_REJECTED) return ACCESS_REJECTED;
+function isDesktopTokenRateLimited(email: string): boolean {
+  const now = Date.now();
+  const entry = desktopTokenRateLimitMap.get(email);
+  if (!entry || now > entry.resetAt) {
+    desktopTokenRateLimitMap.set(email, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    return false;
+  }
+  entry.count++;
+  return entry.count > 5;
+}
 
-  // Legacy compatibility: existing office admins without access request records stay active.
-  if (await hasOfficeAdminPrivileges(user.id)) return ACCESS_APPROVED;
-
-  await db.insert(portalAccessRequests).values({
-    userId: user.id,
-    email: user.email,
-    status: ACCESS_PENDING,
+const desktopTokenRateLimitCleanupTimer = setInterval(() => {
+  const now = Date.now();
+  desktopTokenRateLimitMap.forEach((entry, key) => {
+    if (now > entry.resetAt) desktopTokenRateLimitMap.delete(key);
   });
+}, 60_000);
 
-  return ACCESS_PENDING;
+if (typeof desktopTokenRateLimitCleanupTimer.unref === "function") {
+  desktopTokenRateLimitCleanupTimer.unref();
 }
 
 declare module "express-session" {
@@ -133,17 +130,6 @@ export async function portalAuthMiddleware(req: any, res: any, next: any) {
     if (!user) {
       req.session.portalUserId = undefined;
       return res.status(401).json({ error: "User not found" });
-    }
-
-    const accessStatus = await resolvePortalAccessStatus(user);
-    if (accessStatus !== ACCESS_APPROVED) {
-      req.session.portalUserId = undefined;
-      return res.status(403).json({
-        error: accessStatus === ACCESS_REJECTED
-          ? "Portal access request was declined. Contact support."
-          : "Portal access is pending approval.",
-        code: accessStatus === ACCESS_REJECTED ? "ACCESS_REJECTED" : "PENDING_APPROVAL",
-      });
     }
 
     req.portalUser = user;
@@ -166,38 +152,19 @@ export function createPortalAuthRouter(): Router {
         return res.status(400).json({ error: "Email already registered" });
       }
 
-      const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(portalUsers);
-      const isFirstPortalUser = Number(count) === 0;
-      const autoApprove = isFirstPortalUser || isConfiguredApprover(normalizedEmail);
-
       const passwordHash = await hashPassword(data.password);
       const [user] = await db.insert(portalUsers).values({
         email: normalizedEmail,
         passwordHash,
       }).returning();
 
-      await db.insert(portalAccessRequests).values({
-        userId: user.id,
+      req.session.portalUserId = user.id;
+      const canApproveAccess = await canManagePortalAccess(user.id, user.email);
+      res.status(201).json({
+        id: user.id,
         email: user.email,
-        status: autoApprove ? ACCESS_APPROVED : ACCESS_PENDING,
-        reviewedAt: autoApprove ? new Date() : null,
-        reviewedByUserId: autoApprove ? user.id : null,
-      });
-
-      if (autoApprove) {
-        req.session.portalUserId = user.id;
-        const canApproveAccess = await canManagePortalAccess(user.id, user.email);
-        return res.status(201).json({
-          id: user.id,
-          email: user.email,
-          canApproveAccess,
-          pendingApproval: false,
-        });
-      }
-
-      res.status(202).json({
-        pendingApproval: true,
-        message: "Thanks. Your request has been submitted for manual approval.",
+        canApproveAccess,
+        pendingApproval: false,
       });
     } catch (error: any) {
       if (error instanceof z.ZodError) {
@@ -214,16 +181,6 @@ export function createPortalAuthRouter(): Router {
       const [user] = await db.select().from(portalUsers).where(eq(portalUsers.email, normalizeEmail(data.email))).limit(1);
       if (!user || !(await comparePasswords(data.password, user.passwordHash))) {
         return res.status(401).json({ error: "Invalid email or password" });
-      }
-
-      const accessStatus = await resolvePortalAccessStatus(user);
-      if (accessStatus !== ACCESS_APPROVED) {
-        return res.status(403).json({
-          error: accessStatus === ACCESS_REJECTED
-            ? "Portal access request was declined. Contact support."
-            : "Your request is pending approval. We’ll unlock access after review.",
-          code: accessStatus === ACCESS_REJECTED ? "ACCESS_REJECTED" : "PENDING_APPROVAL",
-        });
       }
 
       const canApproveAccess = await canManagePortalAccess(user.id, user.email);
@@ -253,12 +210,6 @@ export function createPortalAuthRouter(): Router {
       return res.status(401).json({ error: "User not found" });
     }
 
-    const accessStatus = await resolvePortalAccessStatus(user);
-    if (accessStatus !== ACCESS_APPROVED) {
-      req.session.portalUserId = undefined;
-      return res.status(401).json({ error: "Portal access is pending approval" });
-    }
-
     const canApproveAccess = await canManagePortalAccess(user.id, user.email);
     res.json({ id: user.id, email: user.email, canApproveAccess });
   });
@@ -281,7 +232,7 @@ export function createPortalAuthRouter(): Router {
         requestedAt: portalAccessRequests.requestedAt,
       })
       .from(portalAccessRequests)
-      .where(eq(portalAccessRequests.status, ACCESS_PENDING))
+      .where(eq(portalAccessRequests.status, "pending"))
       .orderBy(asc(portalAccessRequests.requestedAt));
 
     res.json(requests);
@@ -308,14 +259,14 @@ export function createPortalAuthRouter(): Router {
       return res.status(404).json({ error: "Access request not found" });
     }
 
-    if (accessRequest.status !== ACCESS_PENDING) {
+    if (accessRequest.status !== "pending") {
       return res.status(400).json({ error: "Access request has already been reviewed" });
     }
 
     const [updated] = await db
       .update(portalAccessRequests)
       .set({
-        status: ACCESS_APPROVED,
+        status: "approved",
         reviewedAt: new Date(),
         reviewedByUserId: currentUser.id,
       })
@@ -332,6 +283,81 @@ export function createPortalAuthRouter(): Router {
       request: updated,
       message: `${updated.email} has been approved and can now sign in.`,
     });
+  });
+
+  router.post("/desktop-token", async (req, res) => {
+    try {
+      const data = loginSchema.parse(req.body);
+      const normalizedEmail = normalizeEmail(data.email);
+
+      if (isDesktopTokenRateLimited(normalizedEmail)) {
+        return res.status(429).json({ error: "Too many attempts. Please wait and try again." });
+      }
+
+      const [user] = await db.select().from(portalUsers).where(eq(portalUsers.email, normalizedEmail)).limit(1);
+      if (!user || !(await comparePasswords(data.password, user.passwordHash))) {
+        return res.status(401).json({ error: "Invalid email or password" });
+      }
+
+      const secret = process.env.SESSION_SECRET || "portal-fallback-secret";
+      const { token, expiresAt } = createDesktopToken(user.id, secret);
+
+      const adminRecords = await db.select({
+        officeId: portalOfficeAdmins.officeId,
+        role: portalOfficeAdmins.role,
+      })
+        .from(portalOfficeAdmins)
+        .where(eq(portalOfficeAdmins.userId, user.id));
+
+      const offices = [];
+      for (const admin of adminRecords) {
+        const [office] = await db.select({
+          id: portalOffices.id,
+          name: portalOffices.name,
+          status: portalOffices.status,
+        })
+          .from(portalOffices)
+          .where(eq(portalOffices.id, admin.officeId))
+          .limit(1);
+
+        if (!office) continue;
+
+        const [host] = await db.select({
+          localAddresses: portalHosts.localAddresses,
+          pairingCode: portalHosts.pairingCode,
+          tlsFingerprint256: portalHosts.tlsFingerprint256,
+          connectionInfoUpdatedAt: portalHosts.connectionInfoUpdatedAt,
+          lastCheckinAt: portalHosts.lastCheckinAt,
+        })
+          .from(portalHosts)
+          .where(and(eq(portalHosts.officeId, admin.officeId), isNull(portalHosts.deactivatedAt)))
+          .limit(1);
+
+        offices.push({
+          officeId: office.id,
+          officeName: office.name,
+          role: admin.role,
+          host: host?.localAddresses ? {
+            localAddresses: host.localAddresses,
+            pairingCode: host.pairingCode,
+            tlsFingerprint256: host.tlsFingerprint256,
+            lastCheckinAt: host.lastCheckinAt,
+          } : null,
+        });
+      }
+
+      res.json({
+        token,
+        expiresAt: expiresAt.toISOString(),
+        user: { id: user.id, email: user.email },
+        offices,
+      });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: error.message });
+    }
   });
 
   return router;

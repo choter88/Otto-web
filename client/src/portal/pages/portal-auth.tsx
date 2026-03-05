@@ -5,14 +5,13 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
-import { CheckCircle2, Clock3, Shield } from "lucide-react";
+import { CheckCircle2, Shield } from "lucide-react";
 import PortalHeader from "../components/portal-header";
 
 export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [pendingApprovalEmail, setPendingApprovalEmail] = useState<string | null>(null);
   const [postAuthDestination, setPostAuthDestination] = useState("/dashboard");
   const [loading, setLoading] = useState(false);
   const { login, signup, user } = usePortalAuth();
@@ -27,7 +26,6 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setPendingApprovalEmail(null);
 
     if (mode === "signup" && password !== confirmPassword) {
       toast({ title: "Error", description: "Passwords do not match", variant: "destructive" });
@@ -38,29 +36,12 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
     try {
       if (mode === "login") {
         setPostAuthDestination("/dashboard");
-        const result = await login(email, password);
-        if (result.pendingApproval) {
-          setPendingApprovalEmail(email.trim());
-        }
+        await login(email, password);
       } else {
         setPostAuthDestination("/dashboard?onboarding=signup");
-        const result = await signup(email, password);
-        if (result.pendingApproval) {
-          setPendingApprovalEmail(email.trim());
-          setPassword("");
-          setConfirmPassword("");
-          toast({
-            title: "Request submitted",
-            description: "Your account is pending manual approval. You can sign in after approval.",
-          });
-        }
+        await signup(email, password);
       }
     } catch (error: any) {
-      if (error?.code === "PENDING_APPROVAL") {
-        setPendingApprovalEmail(email.trim());
-        return;
-      }
-
       toast({ title: "Error", description: error.message, variant: "destructive" });
     } finally {
       setLoading(false);
@@ -78,13 +59,13 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
               <div className="flex items-center justify-center gap-2 mb-2">
                 <Shield className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
                 <CardTitle className="text-2xl font-bold text-gray-900 dark:text-white" data-testid="portal-auth-title">
-                  {mode === "login" ? "Portal Sign In" : "Request Portal Access"}
+                  {mode === "login" ? "Portal Sign In" : "Create Portal Account"}
                 </CardTitle>
               </div>
               <CardDescription className="text-gray-600 dark:text-gray-400">
                 {mode === "login"
                   ? "Manage offices, activation codes, and desktop downloads."
-                  : "Create your request. Access is manually approved before first sign-in."}
+                  : "Create your account to manage offices, activation codes, and desktop downloads."}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -132,15 +113,9 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
                   disabled={loading}
                   data-testid="button-submit"
                 >
-                  {loading ? "Loading..." : mode === "login" ? "Sign In" : "Submit Request"}
+                  {loading ? "Loading..." : mode === "login" ? "Sign In" : "Create Account"}
                 </Button>
               </form>
-
-              {mode === "signup" && (
-                <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-                  New portal accounts require manual approval.
-                </p>
-              )}
 
               <div className="mt-4 text-center text-sm">
                 {mode === "login" ? (
@@ -169,22 +144,6 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
               </div>
             </CardContent>
           </Card>
-
-          {pendingApprovalEmail && (
-            <Card className="bg-amber-50 dark:bg-amber-950 border-amber-200 dark:border-amber-900" data-testid="card-pending-approval">
-              <CardContent className="py-4">
-                <div className="flex items-start gap-2 text-amber-800 dark:text-amber-200">
-                  <Clock3 className="h-4 w-4 mt-0.5 shrink-0" />
-                  <div className="text-sm">
-                    <p className="font-semibold">Access pending approval</p>
-                    <p className="mt-1">
-                      {pendingApprovalEmail} is waiting for manual review. You can sign in after approval.
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          )}
 
           <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-5" data-testid="section-trust-copy">
             <p className="text-sm text-gray-700 dark:text-gray-300">
