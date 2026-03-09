@@ -2,12 +2,14 @@ import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import PortalHeader from "../components/portal-header";
-import { ArrowRight, ClipboardList, CreditCard, Download, KeyRound, Server, Users } from "lucide-react";
+import { usePortalAuth } from "../hooks/use-portal-auth";
+import { ArrowRight, ClipboardList, Download, KeyRound, Server, Users } from "lucide-react";
 import worklistPreview from "../../../../attached_assets/image_1760236403902.png";
 import logoSymbol from "../assets/otto-symbol-logo.webp";
 
 export default function PortalLanding() {
   const [, setLocation] = useLocation();
+  const { user, isLoading } = usePortalAuth();
 
   return (
     <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100">
@@ -28,26 +30,40 @@ export default function PortalLanding() {
           <p className="text-lg text-gray-600 dark:text-gray-400 max-w-3xl mx-auto">
             Otto keeps your team in sync as jobs move through your office.
           </p>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-            <Button
-              size="lg"
-              className="bg-indigo-600 hover:bg-indigo-700 text-white px-8"
-              onClick={() => setLocation("/signup")}
-              data-testid="button-hero-request-access"
-            >
-              Request Access
-              <ArrowRight className="h-4 w-4 ml-2" />
-            </Button>
-            <Button
-              variant="outline"
-              size="lg"
-              className="px-8 border-gray-300 dark:border-gray-700"
-              onClick={() => setLocation("/login")}
-              data-testid="button-hero-sign-in"
-            >
-              Sign In
-            </Button>
-          </div>
+          {!isLoading && user ? (
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+              <Button
+                size="lg"
+                className="bg-indigo-600 hover:bg-indigo-700 text-white px-8"
+                onClick={() => setLocation("/dashboard")}
+                data-testid="button-hero-go-to-dashboard"
+              >
+                Go to Dashboard
+                <ArrowRight className="h-4 w-4 ml-2" />
+              </Button>
+            </div>
+          ) : (
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+              <Button
+                size="lg"
+                className="bg-indigo-600 hover:bg-indigo-700 text-white px-8"
+                onClick={() => setLocation("/signup")}
+                data-testid="button-hero-get-started"
+              >
+                Get Started
+                <ArrowRight className="h-4 w-4 ml-2" />
+              </Button>
+              <Button
+                variant="outline"
+                size="lg"
+                className="px-8 border-gray-300 dark:border-gray-700"
+                onClick={() => setLocation("/login")}
+                data-testid="button-hero-sign-in"
+              >
+                Sign In
+              </Button>
+            </div>
+          )}
         </section>
 
         <section className="grid grid-cols-1 md:grid-cols-2 gap-4" data-testid="section-what-otto-is-does">
@@ -98,7 +114,7 @@ export default function PortalLanding() {
           </Card>
         </section>
 
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-4" data-testid="section-at-a-glance">
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-4" data-testid="section-at-a-glance">
           <Card className="border-gray-200 dark:border-gray-800">
             <CardContent className="pt-6">
               <div className="flex items-center gap-2 mb-2">
@@ -115,17 +131,7 @@ export default function PortalLanding() {
                 <Download className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                 <p className="font-semibold">Desktop downloads</p>
               </div>
-              <p className="text-sm text-gray-600 dark:text-gray-400">Download the correct installer and activation package.</p>
-            </CardContent>
-          </Card>
-
-          <Card className="border-gray-200 dark:border-gray-800">
-            <CardContent className="pt-6">
-              <div className="flex items-center gap-2 mb-2">
-                <CreditCard className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                <p className="font-semibold">Billing</p>
-              </div>
-              <p className="text-sm text-gray-600 dark:text-gray-400">Handle subscription setup and payment review.</p>
+              <p className="text-sm text-gray-600 dark:text-gray-400">Download the correct installer for your office computer.</p>
             </CardContent>
           </Card>
         </section>
@@ -138,7 +144,7 @@ export default function PortalLanding() {
                 <div>
                   <p className="font-semibold text-green-900 dark:text-green-200">PHI stays local</p>
                   <p className="text-sm text-green-800 dark:text-green-300 mt-1">
-                    Patient data stays on your local office systems. The portal handles licensing and billing only.
+                    Patient data stays on your local office systems. The portal handles licensing only.
                   </p>
                 </div>
               </div>
