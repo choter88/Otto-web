@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,6 +11,16 @@ import logoSymbol from "../assets/otto-symbol-logo.webp";
 export default function PortalLanding() {
   const [, setLocation] = useLocation();
   const { user, isLoading } = usePortalAuth();
+
+  // Auto-redirect logged-in users to the dashboard
+  useEffect(() => {
+    if (!isLoading && user) {
+      setLocation("/dashboard");
+    }
+  }, [isLoading, user, setLocation]);
+
+  // Show nothing while checking auth (prevents flash of marketing page)
+  if (!isLoading && user) return null;
 
   return (
     <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100">
@@ -30,40 +41,26 @@ export default function PortalLanding() {
           <p className="text-lg text-gray-600 dark:text-gray-400 max-w-3xl mx-auto">
             Otto keeps your team in sync as jobs move through your office.
           </p>
-          {!isLoading && user ? (
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-              <Button
-                size="lg"
-                className="bg-indigo-600 hover:bg-indigo-700 text-white px-8"
-                onClick={() => setLocation("/dashboard")}
-                data-testid="button-hero-go-to-dashboard"
-              >
-                Go to Dashboard
-                <ArrowRight className="h-4 w-4 ml-2" />
-              </Button>
-            </div>
-          ) : (
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-              <Button
-                size="lg"
-                className="bg-indigo-600 hover:bg-indigo-700 text-white px-8"
-                onClick={() => setLocation("/signup")}
-                data-testid="button-hero-get-started"
-              >
-                Get Started
-                <ArrowRight className="h-4 w-4 ml-2" />
-              </Button>
-              <Button
-                variant="outline"
-                size="lg"
-                className="px-8 border-gray-300 dark:border-gray-700"
-                onClick={() => setLocation("/login")}
-                data-testid="button-hero-sign-in"
-              >
-                Sign In
-              </Button>
-            </div>
-          )}
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            <Button
+              size="lg"
+              className="bg-indigo-600 hover:bg-indigo-700 text-white px-8"
+              onClick={() => setLocation("/signup")}
+              data-testid="button-hero-get-started"
+            >
+              Get Started
+              <ArrowRight className="h-4 w-4 ml-2" />
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              className="px-8 border-gray-300 dark:border-gray-700"
+              onClick={() => setLocation("/login")}
+              data-testid="button-hero-sign-in"
+            >
+              Sign In
+            </Button>
+          </div>
         </section>
 
         <section className="grid grid-cols-1 md:grid-cols-2 gap-4" data-testid="section-what-otto-is-does">
