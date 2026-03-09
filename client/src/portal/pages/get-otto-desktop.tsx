@@ -270,19 +270,33 @@ export default function GetOttoDesktop() {
           </p>
         </div>
 
-        {/* Office selector */}
-        <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Monitor className="h-5 w-5" />
-              Office
-            </CardTitle>
-            <CardDescription>Select the office you are activating.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {officesQuery.isLoading ? (
+        {/* Office selector — only shown when user has multiple offices */}
+        {officesQuery.isLoading ? (
+          <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
+            <CardContent className="py-5">
               <p className="text-sm text-gray-500">Loading offices…</p>
-            ) : officesQuery.data?.length ? (
+            </CardContent>
+          </Card>
+        ) : !officesQuery.data?.length ? (
+          <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
+            <CardContent className="text-center py-8">
+              <Monitor className="h-8 w-8 mx-auto text-gray-400 mb-3" />
+              <p className="text-gray-600 dark:text-gray-400 mb-3">You need to create an office before setting up a Host computer.</p>
+              <Button onClick={() => setLocation("/dashboard")} data-testid="button-go-dashboard">
+                Create an Office
+              </Button>
+            </CardContent>
+          </Card>
+        ) : officesQuery.data.length > 1 ? (
+          <Card className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Monitor className="h-5 w-5" />
+                Select office
+              </CardTitle>
+              <CardDescription>Choose which office to activate.</CardDescription>
+            </CardHeader>
+            <CardContent>
               <Select value={selectedOfficeId ?? ""} onValueChange={(v) => setSelectedOfficeId(v)}>
                 <SelectTrigger id="select-office" data-testid="select-office">
                   <SelectValue placeholder="Select an office" />
@@ -295,19 +309,29 @@ export default function GetOttoDesktop() {
                   ))}
                 </SelectContent>
               </Select>
-            ) : (
-              <Button onClick={() => setLocation("/dashboard")} data-testid="button-go-dashboard">
-                Go to Dashboard
-              </Button>
+              {office && office.status !== "ACTIVE" && (
+                <div className="mt-3 text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-900 rounded-md px-3 py-2">
+                  This office is currently <span className="font-semibold">{office.status}</span>. Activation may be disabled.
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        ) : (
+          /* Single office — show name inline instead of a selector */
+          <>
+            {office && (
+              <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+                <Monitor className="h-4 w-4" />
+                Setting up: <span className="font-semibold text-gray-900 dark:text-white">{office.name}</span>
+              </div>
             )}
-
             {office && office.status !== "ACTIVE" && (
-              <div className="mt-3 text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-900 rounded-md px-3 py-2">
+              <div className="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950 border border-amber-200 dark:border-amber-900 rounded-md px-3 py-2">
                 This office is currently <span className="font-semibold">{office.status}</span>. Activation may be disabled.
               </div>
             )}
-          </CardContent>
-        </Card>
+          </>
+        )}
 
         {/* Active host guard */}
         {activeHost && (
@@ -452,13 +476,15 @@ export default function GetOttoDesktop() {
                 Step 3: Activate on Host computer
               </CardTitle>
               <CardDescription>
-                Open Otto on the Host computer and paste the claim code. Desktop users then sign in locally with Login ID, password, and PIN.
+                Open Otto Desktop on the Host computer. Enter the claim code when prompted to activate this office.
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <p className="text-sm text-gray-600 dark:text-gray-400">
-                If this office already has an active Host computer, use Replace Host computer in dashboard settings before activating new hardware.
-              </p>
+              <ol className="text-sm text-gray-600 dark:text-gray-400 list-decimal pl-5 space-y-1">
+                <li>Open the installer you downloaded and follow the on-screen prompts.</li>
+                <li>When Otto Desktop asks for a claim code, paste the code from Step 1.</li>
+                <li>Once activated, the Host computer will check in with the portal automatically.</li>
+              </ol>
             </CardContent>
           </Card>
         )}

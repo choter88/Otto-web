@@ -64,8 +64,8 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
               </div>
               <CardDescription className="text-gray-600 dark:text-gray-400">
                 {mode === "login"
-                  ? "Manage offices, activation codes, and desktop downloads."
-                  : "Create your account to manage offices, activation codes, and desktop downloads."}
+                  ? "Manage offices, claim codes, and desktop downloads."
+                  : "Create your account to manage offices, claim codes, and desktop downloads."}
               </CardDescription>
             </CardHeader>
             <CardContent>

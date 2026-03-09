@@ -122,10 +122,11 @@ function sanitizeBody(body: any, depth = 0): any {
   // this serves both the API and the client.
   // It is the only port that is not firewalled.
   const port = parseInt(process.env.PORT || '5000', 10);
+  const host = process.env.HOST || "0.0.0.0";
   server.listen({
     port,
-    host: "0.0.0.0",
-    reusePort: true,
+    host,
+    ...(host === "0.0.0.0" ? { reusePort: true } : {}),
   }, () => {
     log(`serving on port ${port}`);
     // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
