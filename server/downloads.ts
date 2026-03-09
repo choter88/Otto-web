@@ -3,33 +3,82 @@ import { Readable } from "node:stream";
 
 const OTTO_DESKTOP_ALLOWED_FILES = new Map<
   string,
-  { contentType: string; contentDispositionFilename: string }
+  { contentType: string; baseFilename: string }
 >([
   [
     "otto-tracker-mac-arm64.dmg",
     {
       contentType: "application/x-apple-diskimage",
-      contentDispositionFilename: "otto-tracker-mac-arm64.dmg",
+      baseFilename: "otto-tracker-mac-arm64.dmg",
     },
   ],
   [
     "otto-tracker-mac-x64.dmg",
     {
       contentType: "application/x-apple-diskimage",
-      contentDispositionFilename: "otto-tracker-mac-x64.dmg",
+      baseFilename: "otto-tracker-mac-x64.dmg",
     },
   ],
   [
     "otto-tracker-win-x64.exe",
     {
       contentType: "application/vnd.microsoft.portable-executable",
-      contentDispositionFilename: "otto-tracker-win-x64.exe",
+      baseFilename: "otto-tracker-win-x64.exe",
     },
   ],
 ]);
 
 function joinUrl(baseUrl: string, path: string): string {
   return `${baseUrl.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
+}
+
+/**
+ * Insert a version tag before the file extension.
+ * e.g. ("otto-tracker-mac-arm64.dmg", "v1.2.0") → "otto-tracker-mac-arm64-v1.2.0.dmg"
+ */
+function versionedFilename(base: string, version: string): string {
+  const dotIdx = base.lastIndexOf(".");
+  if (dotIdx === -1) return `${base}-${version}`;
+  return `${base.slice(0, dotIdx)}-${version}${base.slice(dotIdx)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Resolve the latest release version from GitHub by following the
+// /releases/latest redirect (e.g. → /releases/tag/v1.0.0).
+// Result is cached in-memory for 1 hour to avoid hitting GitHub on every download.
+// ---------------------------------------------------------------------------
+const VERSION_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+let cachedVersion: { version: string; fetchedAt: number } | null = null;
+
+async function resolveLatestVersion(baseUrl: string): Promise<string | null> {
+  // Only resolve for GitHub /releases/latest/download URLs
+  const match = baseUrl.match(
+    /^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\/latest\/download\/?$/,
+  );
+  if (!match) return null;
+
+  if (cachedVersion && Date.now() - cachedVersion.fetchedAt < VERSION_CACHE_TTL_MS) {
+    return cachedVersion.version;
+  }
+
+  const repo = match[1];
+  const latestUrl = `https://github.com/${repo}/releases/latest`;
+
+  try {
+    // HEAD with redirect: "manual" to read the Location header without downloading
+    const headRes = await fetch(latestUrl, { method: "HEAD", redirect: "manual" });
+    const location = headRes.headers.get("location"); // e.g. https://github.com/…/releases/tag/v1.0.0
+    if (!location) return null;
+
+    const tagMatch = location.match(/\/releases\/tag\/(.+)$/);
+    if (!tagMatch) return null;
+
+    const version = decodeURIComponent(tagMatch[1]);
+    cachedVersion = { version, fetchedAt: Date.now() };
+    return version;
+  } catch {
+    return cachedVersion?.version ?? null; // fall back to stale cache on error
+  }
 }
 
 export function mountDownloadRoutes(app: Express) {
@@ -61,11 +110,17 @@ export function mountDownloadRoutes(app: Express) {
         return res.status(502).send("Failed to fetch installer");
       }
 
+      // Resolve version for the download filename (best-effort, non-blocking on failure)
+      const version = await resolveLatestVersion(baseUrl);
+      const downloadFilename = version
+        ? versionedFilename(fileMeta.baseFilename, version)
+        : fileMeta.baseFilename;
+
       res.status(upstreamRes.status);
       res.setHeader("Content-Type", fileMeta.contentType);
       res.setHeader(
         "Content-Disposition",
-        `attachment; filename="${fileMeta.contentDispositionFilename}"`,
+        `attachment; filename="${downloadFilename}"`,
       );
       res.setHeader("Cache-Control", "public, max-age=86400");
       res.setHeader("X-Content-Type-Options", "nosniff");
