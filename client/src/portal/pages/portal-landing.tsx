@@ -121,7 +121,7 @@ export default function PortalLanding() {
                 <KeyRound className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                 <p className="font-semibold">Licensing</p>
               </div>
-              <p className="text-sm text-gray-600 dark:text-gray-400">Create offices and manage activation codes.</p>
+              <p className="text-sm text-gray-600 dark:text-gray-400">Create offices and manage claim codes.</p>
             </CardContent>
           </Card>
 
