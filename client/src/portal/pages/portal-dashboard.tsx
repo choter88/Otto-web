@@ -21,7 +21,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Copy, Download, LogOut, Plus, Building2, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle, UserPlus, Trash2, Users, Shield, KeyRound, History } from "lucide-react";
+import { Copy, Download, LogOut, Plus, Building2, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle, UserPlus, Trash2, Users, Shield, KeyRound, History, ChevronDown, ChevronUp } from "lucide-react";
 
 type PortalOffice = {
   id: string;
@@ -452,6 +452,7 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
   const [isClaimDialogOpen, setIsClaimDialogOpen] = useState(false);
   const [claimDialogMode, setClaimDialogMode] = useState<"host_setup" | "host_replace">("host_setup");
   const [freshClaim, setFreshClaim] = useState<ClaimIssueResponse | null>(null);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   const detailQuery = useQuery<OfficeDetail>({
     queryKey: ["/portal/api/offices", officeId],
@@ -613,200 +614,255 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        <div className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/20 p-4">
-          <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
-            <KeyRound className="h-4 w-4" />
-            Activate your Host computer
-          </h4>
-          <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">
-            Use one Host computer (Main computer) for your office. The claim code is single-use and expires in 24 hours.
-          </p>
-          <ol className="text-sm text-gray-600 dark:text-gray-400 list-decimal pl-5 space-y-1">
-            <li>Download Otto Desktop.</li>
-            <li>Open Otto on the Host computer.</li>
-            <li>Enter the claim code to activate this office.</li>
-          </ol>
-          <div className="mt-3 flex flex-wrap gap-2 items-center">
-            <Button
-              className="bg-indigo-600 hover:bg-indigo-700 text-white"
-              onClick={() => generateClaimMutation.mutate()}
-              disabled={generateClaimMutation.isPending}
-              data-testid={`button-generate-claim-${officeId}`}
-            >
-              {generateClaimMutation.isPending ? "Generating..." : "Generate Claim Code"}
-            </Button>
-            {latestClaim && (
-              <p className="text-xs text-gray-500">
-                Last code: ••••{latestClaim.tokenLast4} ({latestClaim.status}) {latestClaim.status === "issued" ? `expires ${formatDate(latestClaim.expiresAt)}` : ""}
+        {/* ---------- Un-activated office: simplified view ---------- */}
+        {!host ? (
+          <>
+            <div className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/20 p-4">
+              <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
+                <KeyRound className="h-4 w-4" />
+                Set up your Host computer
+              </h4>
+              <p className="text-sm text-gray-600 dark:text-gray-400 mb-3">
+                Generate a claim code, download Otto Desktop, and enter the code on the Host computer to activate this office.
               </p>
-            )}
-          </div>
-          {office.hostReplacementPending && (
-            <p className="text-xs text-amber-700 dark:text-amber-300 mt-2">
-              Host replacement is in progress. Use the recovery claim code before resuming normal operations.
-            </p>
-          )}
-        </div>
-
-        <div>
-          <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
-            <Monitor className="h-4 w-4" />
-            Host computer status
-          </h4>
-          {host ? (
-            <div className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-gray-600 dark:text-gray-400">Status</span>
-                {(() => {
-                  const status = getCheckinStatus(host.lastCheckinAt);
-                  const Icon = status.icon;
-                  return (
-                    <span className={`flex items-center gap-1 ${status.color}`} data-testid={`text-host-status-${officeId}`}>
-                      <Icon className="h-3.5 w-3.5" />
-                      {status.label}
-                    </span>
-                  );
-                })()}
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-600 dark:text-gray-400">Installation ID</span>
-                <span className="font-mono text-xs">{host.installationId.slice(0, 12)}...</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-600 dark:text-gray-400">Fingerprint</span>
-                <span className="font-mono text-xs">{host.hostFingerprint256.slice(0, 12)}...</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-600 dark:text-gray-400">Activated</span>
-                <span>{formatDate(host.activatedAt)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-600 dark:text-gray-400">Last Check-in</span>
-                <span data-testid={`text-last-checkin-${officeId}`}>{formatDate(host.lastCheckinAt)}</span>
-              </div>
-              {host.appVersion && (
-                <div className="flex justify-between">
-                  <span className="text-gray-600 dark:text-gray-400">App Version</span>
-                  <span>{host.appVersion}</span>
-                </div>
-              )}
-              {host.lastSeenIp && (
-                <div className="flex justify-between">
-                  <span className="text-gray-600 dark:text-gray-400">Last Seen IP</span>
-                  <span className="font-mono text-xs">{host.lastSeenIp}</span>
-                </div>
-              )}
-            </div>
-          ) : (
-            <p className="text-sm text-gray-500 flex items-center gap-1" data-testid={`text-no-host-${officeId}`}>
-              <XCircle className="h-4 w-4" />
-              No active Host computer yet.
-            </p>
-          )}
-        </div>
-
-        <div>
-          <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
-            <History className="h-4 w-4" />
-            View activation history
-          </h4>
-          {activationHistoryQuery.isLoading ? (
-            <p className="text-sm text-gray-500">Loading history...</p>
-          ) : (activationHistoryQuery.data?.length ?? 0) === 0 ? (
-            <p className="text-sm text-gray-500">No activation events yet.</p>
-          ) : (
-            <div className="max-h-40 overflow-auto rounded border border-gray-200 dark:border-gray-800 divide-y divide-gray-200 dark:divide-gray-800">
-              {activationHistoryQuery.data?.map((event) => (
-                <div key={event.id} className="px-3 py-2 text-xs text-gray-600 dark:text-gray-300" data-testid={`event-${event.id}`}>
-                  <div className="font-medium">{eventLabel(event.eventType)}</div>
-                  <div>{formatDate(event.createdAt)}{event.actorEmail ? ` • ${event.actorEmail}` : ""}</div>
-                  {event.metadata?.tokenLast4 && <div>Code: ••••{String(event.metadata.tokenLast4)}</div>}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div>
-          <h4 className="text-sm font-semibold mb-2">Office admin settings</h4>
-          <div className="flex flex-wrap gap-2">
-            <AlertDialog>
-              <AlertDialogTrigger asChild>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                  onClick={() => onOpenDesktopFlow(officeId)}
+                  data-testid={`button-setup-host-${officeId}`}
+                >
+                  <Download className="h-4 w-4 mr-1" />
+                  Set up Host Computer
+                </Button>
                 <Button
                   variant="outline"
-                  size="sm"
-                  data-testid={`button-replace-host-${officeId}`}
+                  onClick={() => generateClaimMutation.mutate()}
+                  disabled={generateClaimMutation.isPending}
+                  data-testid={`button-generate-claim-${officeId}`}
                 >
-                  Replace Host computer
+                  <KeyRound className="h-4 w-4 mr-1" />
+                  {generateClaimMutation.isPending ? "Generating..." : "Generate Claim Code"}
                 </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Replace Host computer?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    This starts a replacement flow and issues a single-use recovery claim code. The current Host computer is deactivated.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction
-                    onClick={() => replaceHostMutation.mutate()}
-                    disabled={replaceHostMutation.isPending}
-                    data-testid={`button-confirm-replace-host-${officeId}`}
-                  >
-                    {replaceHostMutation.isPending ? "Generating..." : "Generate Recovery Claim Code"}
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          </div>
-        </div>
+              </div>
+              {latestClaim && (
+                <p className="text-xs text-gray-500 mt-2">
+                  Last code: ••••{latestClaim.tokenLast4} ({latestClaim.status}) {latestClaim.status === "issued" ? `expires ${formatDate(latestClaim.expiresAt)}` : ""}
+                </p>
+              )}
+            </div>
 
-        <AdminsSection officeId={officeId} admins={admins || []} isOwner={isOwner} />
-
-        <div className="pt-2 border-t flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onOpenDesktopFlow(officeId)}
-            data-testid={`button-open-desktop-flow-${officeId}`}
-          >
-            <Download className="h-3.5 w-3.5 mr-1" />
-            Get Otto Desktop
-          </Button>
-          <Button
-            variant={isActive ? "destructive" : "default"}
-            size="sm"
-            onClick={() => {
-              const action = isActive ? "disable" : "enable";
-              if (confirm(`Are you sure you want to ${action} this office? ${isActive ? "The desktop app will become read-only after the grace period." : ""}`)) {
-                toggleMutation.mutate();
-              }
-            }}
-            disabled={toggleMutation.isPending}
-            data-testid={`button-toggle-office-${officeId}`}
-          >
-            <Power className="h-3.5 w-3.5 mr-1" />
-            {toggleMutation.isPending ? "Updating..." : isActive ? "Disable Office" : "Enable Office"}
-          </Button>
-          {isOwner && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950"
-              onClick={() => {
-                if (confirm(`Permanently remove "${office.name}"? This will delete the office, host claims, host connection, and all admin access. This cannot be undone.`)) {
-                  removeOfficeMutation.mutate();
-                }
-              }}
-              disabled={removeOfficeMutation.isPending}
-              data-testid={`button-remove-office-${officeId}`}
+            {/* Collapsible advanced section for un-activated offices */}
+            <button
+              type="button"
+              className="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
+              onClick={() => setShowAdvanced(!showAdvanced)}
             >
-              <Trash2 className="h-3.5 w-3.5 mr-1" />
-              {removeOfficeMutation.isPending ? "Removing..." : "Remove Office"}
-            </Button>
-          )}
-        </div>
+              {showAdvanced ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              {showAdvanced ? "Hide" : "Show"} admin settings
+            </button>
+
+            {showAdvanced && (
+              <>
+                <AdminsSection officeId={officeId} admins={admins || []} isOwner={isOwner} />
+                <div className="pt-2 border-t flex items-center gap-2">
+                  <Button
+                    variant={isActive ? "destructive" : "default"}
+                    size="sm"
+                    onClick={() => {
+                      const action = isActive ? "disable" : "enable";
+                      if (confirm(`Are you sure you want to ${action} this office? ${isActive ? "The desktop app will become read-only after the grace period." : ""}`)) {
+                        toggleMutation.mutate();
+                      }
+                    }}
+                    disabled={toggleMutation.isPending}
+                    data-testid={`button-toggle-office-${officeId}`}
+                  >
+                    <Power className="h-3.5 w-3.5 mr-1" />
+                    {toggleMutation.isPending ? "Updating..." : isActive ? "Disable Office" : "Enable Office"}
+                  </Button>
+                  {isOwner && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950"
+                      onClick={() => {
+                        if (confirm(`Permanently remove "${office.name}"? This will delete the office, host claims, host connection, and all admin access. This cannot be undone.`)) {
+                          removeOfficeMutation.mutate();
+                        }
+                      }}
+                      disabled={removeOfficeMutation.isPending}
+                      data-testid={`button-remove-office-${officeId}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 mr-1" />
+                      {removeOfficeMutation.isPending ? "Removing..." : "Remove Office"}
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
+          </>
+        ) : (
+          /* ---------- Activated office: full view ---------- */
+          <>
+            <div>
+              <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
+                <Monitor className="h-4 w-4" />
+                Host computer status
+              </h4>
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-gray-600 dark:text-gray-400">Status</span>
+                  {(() => {
+                    const status = getCheckinStatus(host.lastCheckinAt);
+                    const Icon = status.icon;
+                    return (
+                      <span className={`flex items-center gap-1 ${status.color}`} data-testid={`text-host-status-${officeId}`}>
+                        <Icon className="h-3.5 w-3.5" />
+                        {status.label}
+                      </span>
+                    );
+                  })()}
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600 dark:text-gray-400">Installation ID</span>
+                  <span className="font-mono text-xs">{host.installationId.slice(0, 12)}...</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600 dark:text-gray-400">Fingerprint</span>
+                  <span className="font-mono text-xs">{host.hostFingerprint256.slice(0, 12)}...</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600 dark:text-gray-400">Activated</span>
+                  <span>{formatDate(host.activatedAt)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600 dark:text-gray-400">Last Check-in</span>
+                  <span data-testid={`text-last-checkin-${officeId}`}>{formatDate(host.lastCheckinAt)}</span>
+                </div>
+                {host.appVersion && (
+                  <div className="flex justify-between">
+                    <span className="text-gray-600 dark:text-gray-400">App Version</span>
+                    <span>{host.appVersion}</span>
+                  </div>
+                )}
+                {host.lastSeenIp && (
+                  <div className="flex justify-between">
+                    <span className="text-gray-600 dark:text-gray-400">Last Seen IP</span>
+                    <span className="font-mono text-xs">{host.lastSeenIp}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
+                <History className="h-4 w-4" />
+                Activation history
+              </h4>
+              {activationHistoryQuery.isLoading ? (
+                <p className="text-sm text-gray-500">Loading history...</p>
+              ) : (activationHistoryQuery.data?.length ?? 0) === 0 ? (
+                <p className="text-sm text-gray-500">No activation events yet.</p>
+              ) : (
+                <div className="max-h-40 overflow-auto rounded border border-gray-200 dark:border-gray-800 divide-y divide-gray-200 dark:divide-gray-800">
+                  {activationHistoryQuery.data?.map((event) => (
+                    <div key={event.id} className="px-3 py-2 text-xs text-gray-600 dark:text-gray-300" data-testid={`event-${event.id}`}>
+                      <div className="font-medium">{eventLabel(event.eventType)}</div>
+                      <div>{formatDate(event.createdAt)}{event.actorEmail ? ` • ${event.actorEmail}` : ""}</div>
+                      {event.metadata?.tokenLast4 && <div>Code: ••••{String(event.metadata.tokenLast4)}</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <h4 className="text-sm font-semibold mb-2">Office admin settings</h4>
+              <div className="flex flex-wrap gap-2">
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      data-testid={`button-replace-host-${officeId}`}
+                    >
+                      Replace Host computer
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Replace Host computer?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        This starts a replacement flow and issues a single-use recovery claim code. The current Host computer is deactivated.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction
+                        onClick={() => replaceHostMutation.mutate()}
+                        disabled={replaceHostMutation.isPending}
+                        data-testid={`button-confirm-replace-host-${officeId}`}
+                      >
+                        {replaceHostMutation.isPending ? "Generating..." : "Generate Recovery Claim Code"}
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </div>
+              {office.hostReplacementPending && (
+                <p className="text-xs text-amber-700 dark:text-amber-300 mt-2">
+                  Host replacement is in progress. Use the recovery claim code before resuming normal operations.
+                </p>
+              )}
+            </div>
+
+            <AdminsSection officeId={officeId} admins={admins || []} isOwner={isOwner} />
+
+            <div className="pt-2 border-t flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onOpenDesktopFlow(officeId)}
+                data-testid={`button-open-desktop-flow-${officeId}`}
+              >
+                <Download className="h-3.5 w-3.5 mr-1" />
+                Get Otto Desktop
+              </Button>
+              <Button
+                variant={isActive ? "destructive" : "default"}
+                size="sm"
+                onClick={() => {
+                  const action = isActive ? "disable" : "enable";
+                  if (confirm(`Are you sure you want to ${action} this office? ${isActive ? "The desktop app will become read-only after the grace period." : ""}`)) {
+                    toggleMutation.mutate();
+                  }
+                }}
+                disabled={toggleMutation.isPending}
+                data-testid={`button-toggle-office-${officeId}`}
+              >
+                <Power className="h-3.5 w-3.5 mr-1" />
+                {toggleMutation.isPending ? "Updating..." : isActive ? "Disable Office" : "Enable Office"}
+              </Button>
+              {isOwner && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-red-500 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950"
+                  onClick={() => {
+                    if (confirm(`Permanently remove "${office.name}"? This will delete the office, host claims, host connection, and all admin access. This cannot be undone.`)) {
+                      removeOfficeMutation.mutate();
+                    }
+                  }}
+                  disabled={removeOfficeMutation.isPending}
+                  data-testid={`button-remove-office-${officeId}`}
+                >
+                  <Trash2 className="h-3.5 w-3.5 mr-1" />
+                  {removeOfficeMutation.isPending ? "Removing..." : "Remove Office"}
+                </Button>
+              )}
+            </div>
+          </>
+        )}
       </CardContent>
 
       <Dialog open={isClaimDialogOpen} onOpenChange={setIsClaimDialogOpen}>
@@ -918,38 +974,11 @@ export default function PortalDashboard() {
       <div className="bg-indigo-50 dark:bg-indigo-950 border-b border-indigo-100 dark:border-indigo-900 px-6 py-3" data-testid="trust-banner">
         <div className="max-w-4xl mx-auto flex items-center gap-2 text-sm text-indigo-700 dark:text-indigo-300">
           <Shield className="h-4 w-4 flex-shrink-0" />
-          <span>You're managing licenses and billing. Patient data is never stored here.</span>
+          <span>You're managing office licenses. Patient data is never stored here.</span>
         </div>
       </div>
 
       <main className="max-w-4xl mx-auto p-6 space-y-6">
-        {(onboardingFromSignup || (officesQuery.data?.length ?? 0) > 0) && (
-          <Card className="border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/30" data-testid="card-desktop-onboarding">
-            <CardContent className="py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-              <div>
-                <p className="font-semibold text-gray-900 dark:text-gray-100">Activate your Host computer</p>
-                <p className="text-sm text-gray-600 dark:text-gray-400">
-                  Download Otto Desktop, open it on the Host computer, then enter a single-use claim code from this portal.
-                </p>
-              </div>
-              <Button
-                className="bg-indigo-600 hover:bg-indigo-700 text-white"
-                onClick={() => {
-                  const firstOfficeId = officesQuery.data?.[0]?.id;
-                  if (!firstOfficeId) return;
-                  const trigger = document.querySelector<HTMLButtonElement>(`[data-testid="button-generate-claim-${firstOfficeId}"]`);
-                  if (trigger) {
-                    trigger.click();
-                  }
-                }}
-                data-testid="button-open-desktop-flow"
-              >
-                Generate Claim Code
-              </Button>
-            </CardContent>
-          </Card>
-        )}
-
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Your Offices</h2>
           <Button onClick={() => setShowCreate(!showCreate)} data-testid="button-show-create-office">
@@ -976,10 +1005,12 @@ export default function PortalDashboard() {
           <Card>
             <CardContent className="text-center py-12">
               <Building2 className="h-12 w-12 mx-auto text-gray-400 mb-4" />
-              <p className="text-gray-600 dark:text-gray-400 mb-4">No offices yet. Create one to get started.</p>
+              <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Create your first office</h3>
+              <p className="text-gray-600 dark:text-gray-400 mb-1">An office represents your physical practice location.</p>
+              <p className="text-sm text-gray-500 dark:text-gray-500 mb-6">Each office gets one Host computer license that runs the Otto Desktop app.</p>
               <Button onClick={() => setShowCreate(true)} data-testid="button-create-first-office">
                 <Plus className="h-4 w-4 mr-1" />
-                Create Your First Office
+                Create Office
               </Button>
             </CardContent>
           </Card>
