@@ -32,6 +32,13 @@ function joinUrl(baseUrl: string, path: string): string {
   return `${baseUrl.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
 }
 
+/** Build auth headers for GitHub API/release requests (private repos). */
+function githubAuthHeaders(): Record<string, string> {
+  const token = process.env.GITHUB_TOKEN;
+  if (!token) return {};
+  return { Authorization: `token ${token}`, Accept: "application/octet-stream" };
+}
+
 /**
  * Insert a version tag before the file extension.
  * e.g. ("otto-tracker-mac-arm64.dmg", "v1.2.0") → "otto-tracker-mac-arm64-v1.2.0.dmg"
@@ -66,7 +73,11 @@ async function resolveLatestVersion(baseUrl: string): Promise<string | null> {
 
   try {
     // HEAD with redirect: "manual" to read the Location header without downloading
-    const headRes = await fetch(latestUrl, { method: "HEAD", redirect: "manual" });
+    const headRes = await fetch(latestUrl, {
+      method: "HEAD",
+      redirect: "manual",
+      headers: githubAuthHeaders(),
+    });
     const location = headRes.headers.get("location"); // e.g. https://github.com/…/releases/tag/v1.0.0
     if (!location) return null;
 
@@ -100,6 +111,7 @@ export function mountDownloadRoutes(app: Express) {
       const range = req.headers.range;
       const upstreamRes = await fetch(upstreamUrl, {
         headers: {
+          ...githubAuthHeaders(),
           ...(range ? { range } : {}),
         },
         redirect: "follow",
