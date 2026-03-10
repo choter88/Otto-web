@@ -1,5 +1,4 @@
 import type { Express, Request, Response } from "express";
-import { Readable } from "node:stream";
 
 const OTTO_DESKTOP_ALLOWED_FILES = new Map<
   string,
@@ -34,11 +33,6 @@ function githubAuthHeaders(): Record<string, string> {
   return { Authorization: `token ${token}` };
 }
 
-/**
- * Extract the GitHub repo path (owner/repo) from a releases/latest/download URL.
- * e.g. "https://github.com/choter88/otto-job-tracker/releases/latest/download"
- * → "choter88/otto-job-tracker"
- */
 function extractGithubRepo(baseUrl: string): string | null {
   const match = baseUrl.match(
     /^https:\/\/github\.com\/([^/]+\/[^/]+)\/releases\/latest\/download\/?$/,
@@ -46,11 +40,11 @@ function extractGithubRepo(baseUrl: string): string | null {
   return match ? match[1] : null;
 }
 
-// Cache the latest release API response for 1 hour
+// Cache the latest release info for 1 hour
 const VERSION_CACHE_TTL_MS = 60 * 60 * 1000;
 interface ReleaseCache {
   tagName: string;
-  assets: Array<{ name: string; url: string }>;
+  assets: Array<{ name: string; id: number }>;
   fetchedAt: number;
 }
 let releaseCache: ReleaseCache | null = null;
@@ -75,12 +69,12 @@ async function fetchLatestRelease(repo: string): Promise<ReleaseCache | null> {
 
     const data = await res.json() as {
       tag_name: string;
-      assets: Array<{ name: string; url: string }>;
+      assets: Array<{ name: string; id: number }>;
     };
 
     releaseCache = {
       tagName: data.tag_name,
-      assets: data.assets.map((a) => ({ name: a.name, url: a.url })),
+      assets: data.assets.map((a) => ({ name: a.name, id: a.id })),
       fetchedAt: Date.now(),
     };
     return releaseCache;
@@ -89,10 +83,38 @@ async function fetchLatestRelease(repo: string): Promise<ReleaseCache | null> {
   }
 }
 
-function versionedFilename(base: string, version: string): string {
-  const dotIdx = base.lastIndexOf(".");
-  if (dotIdx === -1) return `${base}-${version}`;
-  return `${base.slice(0, dotIdx)}-${version}${base.slice(dotIdx)}`;
+/**
+ * Get the pre-signed download URL for a GitHub release asset.
+ * GitHub API returns a 302 to a pre-signed CDN URL — capture the Location header
+ * and redirect the browser there directly instead of proxying the bytes.
+ */
+async function resolveAssetDownloadUrl(repo: string, assetId: number): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${repo}/releases/assets/${assetId}`,
+      {
+        headers: {
+          ...githubAuthHeaders(),
+          Accept: "application/octet-stream",
+          "X-GitHub-Api-Version": "2022-11-28",
+        },
+        redirect: "manual",
+      },
+    );
+
+    if (res.status === 302) {
+      return res.headers.get("location");
+    }
+
+    // Some environments follow the redirect — in that case fall back to the URL
+    if (res.ok) {
+      return res.url;
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export function mountDownloadRoutes(app: Express) {
@@ -109,90 +131,31 @@ export function mountDownloadRoutes(app: Express) {
     }
 
     const repo = extractGithubRepo(baseUrl);
+    if (!repo) {
+      return res.status(503).send("Otto Desktop downloads are not configured");
+    }
 
     try {
-      let assetApiUrl: string;
-
-      if (repo) {
-        // Private repo: use GitHub API to resolve the asset URL
-        const release = await fetchLatestRelease(repo);
-        if (!release) {
-          return res.status(502).send("Failed to fetch installer");
-        }
-
-        const asset = release.assets.find((a) => a.name === filename);
-        if (!asset) {
-          return res.status(404).send("Not found");
-        }
-
-        // Stream the asset via the API endpoint with Accept: application/octet-stream
-        const range = req.headers.range;
-        const upstreamRes = await fetch(asset.url, {
-          headers: {
-            ...githubAuthHeaders(),
-            Accept: "application/octet-stream",
-            ...(range ? { range } : {}),
-          },
-          redirect: "follow",
-        });
-
-        if (!upstreamRes.ok) {
-          return res.status(502).send("Failed to fetch installer");
-        }
-
-        const downloadFilename = versionedFilename(fileMeta.baseFilename, release.tagName);
-
-        res.status(upstreamRes.status);
-        res.setHeader("Content-Type", fileMeta.contentType);
-        res.setHeader("Content-Disposition", `attachment; filename="${downloadFilename}"`);
-        res.setHeader("Cache-Control", "public, max-age=86400");
-        res.setHeader("X-Content-Type-Options", "nosniff");
-
-        const contentLength = upstreamRes.headers.get("content-length");
-        if (contentLength) res.setHeader("Content-Length", contentLength);
-
-        const acceptRanges = upstreamRes.headers.get("accept-ranges");
-        if (acceptRanges) res.setHeader("Accept-Ranges", acceptRanges);
-
-        const contentRange = upstreamRes.headers.get("content-range");
-        if (contentRange) res.setHeader("Content-Range", contentRange);
-
-        const body = upstreamRes.body;
-        if (!body) return res.end();
-
-        Readable.fromWeb(body as any).pipe(res);
-      } else {
-        // Non-GitHub or public URL: fetch directly
-        const upstreamUrl = `${baseUrl.replace(/\/+$/, "")}/${filename}`;
-        const range = req.headers.range;
-        const upstreamRes = await fetch(upstreamUrl, {
-          headers: {
-            ...githubAuthHeaders(),
-            ...(range ? { range } : {}),
-          },
-          redirect: "follow",
-        });
-
-        if (!upstreamRes.ok) {
-          return res.status(502).send("Failed to fetch installer");
-        }
-
-        res.status(upstreamRes.status);
-        res.setHeader("Content-Type", fileMeta.contentType);
-        res.setHeader("Content-Disposition", `attachment; filename="${fileMeta.baseFilename}"`);
-        res.setHeader("Cache-Control", "public, max-age=86400");
-        res.setHeader("X-Content-Type-Options", "nosniff");
-
-        const contentLength = upstreamRes.headers.get("content-length");
-        if (contentLength) res.setHeader("Content-Length", contentLength);
-
-        const body = upstreamRes.body;
-        if (!body) return res.end();
-
-        Readable.fromWeb(body as any).pipe(res);
+      const release = await fetchLatestRelease(repo);
+      if (!release) {
+        return res.status(502).send("Failed to fetch installer info");
       }
+
+      const asset = release.assets.find((a) => a.name === filename);
+      if (!asset) {
+        return res.status(404).send("Installer not found");
+      }
+
+      const downloadUrl = await resolveAssetDownloadUrl(repo, asset.id);
+      if (!downloadUrl) {
+        return res.status(502).send("Failed to resolve installer URL");
+      }
+
+      // Redirect the browser directly to the pre-signed CDN URL.
+      // No auth needed — the URL itself is the credential.
+      return res.redirect(302, downloadUrl);
     } catch {
-      res.status(502).send("Failed to fetch installer");
+      return res.status(502).send("Failed to fetch installer");
     }
   });
 }
