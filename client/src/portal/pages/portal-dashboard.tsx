@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { Copy, Download, LogOut, Plus, Building2, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle, UserPlus, Trash2, Users, Shield, KeyRound, History, ChevronDown, ChevronUp } from "lucide-react";
+import { BillingBanner } from "./portal-billing";
 
 type PortalOffice = {
   id: string;
@@ -32,6 +33,9 @@ type PortalOffice = {
   status: string;
   hostReplacementPending: boolean;
   hostReplacementStartedAt: string | null;
+  subscriptionStatus: string | null;
+  trialEndsAt: string | null;
+  currentPeriodEnd: string | null;
   createdAt: string;
 };
 
@@ -979,6 +983,8 @@ export default function PortalDashboard() {
       </div>
 
       <main className="max-w-4xl mx-auto p-6 space-y-6">
+        <BillingBanner offices={officesQuery.data ?? []} />
+
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Your Offices</h2>
           <Button onClick={() => setShowCreate(!showCreate)} data-testid="button-show-create-office">
