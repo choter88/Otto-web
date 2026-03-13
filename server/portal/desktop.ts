@@ -11,7 +11,8 @@ import {
   portalOffices,
   portalUsers,
 } from "@shared/schema";
-import { portalAuthMiddleware } from "./auth";
+import { portalAuthMiddleware, verifyDesktopToken } from "./auth";
+import { checkRateLimit } from "../rate-limit";
 
 const CLAIM_CODE_TTL_MS = 24 * 60 * 60 * 1000;
 const CHECKIN_INTERVAL_DAYS = 7;
@@ -34,8 +35,6 @@ const consumeClaimSchema = z.object({
   hostFingerprint256: z.string().min(8, "Host fingerprint is required"),
   appVersion: z.string().max(64).optional(),
 });
-
-const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
 
 class ApiError extends Error {
   status: number;
@@ -107,29 +106,8 @@ function getClaimLast4(normalizedClaim: string): string {
   return normalizedClaim.slice(-4);
 }
 
-function isRateLimited(key: string, maxRequests = 20, windowMs = 60_000): boolean {
-  const now = Date.now();
-  const existing = rateLimitMap.get(key);
-  if (!existing || now > existing.resetAt) {
-    rateLimitMap.set(key, { count: 1, resetAt: now + windowMs });
-    return false;
-  }
-
-  existing.count += 1;
-  return existing.count > maxRequests;
-}
-
-const rateLimitCleanupTimer = setInterval(() => {
-  const now = Date.now();
-  rateLimitMap.forEach((value, key) => {
-    if (now > value.resetAt) {
-      rateLimitMap.delete(key);
-    }
-  });
-}, 60_000);
-
-if (typeof rateLimitCleanupTimer.unref === "function") {
-  rateLimitCleanupTimer.unref();
+async function isRateLimited(key: string, maxRequests = 20, windowMs = 60_000): Promise<boolean> {
+  return checkRateLimit(key, "desktop-claims", maxRequests, Math.floor(windowMs / 1000));
 }
 
 async function assertOfficeAdmin(userId: string, officeId: string) {
@@ -330,12 +308,12 @@ async function validateClaimHandler(req: any, res: any) {
     const tokenHash = hashClaimCode(normalized);
 
     const codeRateKey = `validate:code:${tokenHash.slice(0, 8)}`;
-    if (isRateLimited(codeRateKey, 10, 60 * 60 * 1000)) {
+    if (await isRateLimited(codeRateKey, 10, 60 * 60 * 1000)) {
       throw new ApiError(429, "RATE_LIMITED", "Too many validation attempts for this code. Please wait and retry.", "RETRY_LATER");
     }
 
     const ipRateKey = `validate:ip:${req.ip}`;
-    if (isRateLimited(ipRateKey, 30, 60 * 60 * 1000)) {
+    if (await isRateLimited(ipRateKey, 30, 60 * 60 * 1000)) {
       throw new ApiError(429, "RATE_LIMITED", "Too many validation attempts. Please wait and retry.", "RETRY_LATER");
     }
 
@@ -391,7 +369,7 @@ async function consumeClaimHandler(req: any, res: any) {
     const tokenHash = hashClaimCode(normalized);
     const rateKey = consumeRateLimitKey(req, data, tokenHash);
 
-    if (isRateLimited(rateKey, 20, 60_000)) {
+    if (await isRateLimited(rateKey, 20, 60_000)) {
       throw new ApiError(429, "RATE_LIMITED", "Too many activation attempts. Please wait and retry.", "RETRY_LATER");
     }
 
@@ -661,7 +639,7 @@ export function createPortalDesktopRouter(): Router {
       const tokenHash = hashClaimCode(normalized);
       const rateKey = `verify:${req.ip}:${data.hostFingerprint}:${tokenHash.slice(0, 8)}`;
 
-      if (isRateLimited(rateKey, 20, 60_000)) {
+      if (await isRateLimited(rateKey, 20, 60_000)) {
         throw new ApiError(429, "RATE_LIMITED", "Too many verification attempts. Please wait and retry.", "RETRY_LATER");
       }
 
@@ -822,6 +800,166 @@ export function createPortalDesktopRouter(): Router {
       res.json(events);
     } catch (error) {
       const formatted = toErrorResponse(error);
+      res.status(formatted.status).json(formatted.body);
+    }
+  });
+
+  // POST /portal/api/desktop/claims/issue-and-consume
+  // Auth: Bearer <desktop-token> (HMAC token from /portal/api/auth/desktop-token)
+  const issueAndConsumeSchema = z.object({
+    officeId: z.string().uuid("Valid officeId is required"),
+    installationId: z.string().min(3, "Installation ID is required"),
+    hostFingerprint256: z.string().min(8, "Host fingerprint is required"),
+    appVersion: z.string().max(64).optional(),
+  });
+
+  router.post("/claims/issue-and-consume", async (req: any, res) => {
+    try {
+      // Rate limit: 5 requests per 15 minutes per IP
+      const ip = req.ip || req.socket?.remoteAddress || "unknown";
+      if (await checkRateLimit(ip, "issue-and-consume", 5, 15 * 60)) {
+        return res.status(429).json({ error: "Too many activation attempts. Please wait and retry." });
+      }
+
+      // Validate Bearer token
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return res.status(401).json({ error: "Missing or invalid Authorization header" });
+      }
+
+      const token = authHeader.slice(7);
+      const secret = process.env.SESSION_SECRET || "portal-fallback-secret";
+      const verified = verifyDesktopToken(token, secret);
+      if (!verified) {
+        return res.status(401).json({ error: "Invalid or expired desktop token" });
+      }
+
+      const data = issueAndConsumeSchema.parse(req.body);
+
+      // Verify user is admin/owner of this office
+      await assertOfficeAdmin(verified.userId, data.officeId);
+
+      const result = await db.transaction(async (tx) => {
+        // Check office status and subscription
+        const [office] = await tx
+          .select()
+          .from(portalOffices)
+          .where(eq(portalOffices.id, data.officeId))
+          .limit(1);
+
+        if (!office) {
+          throw new ApiError(404, "OFFICE_NOT_FOUND", "Office not found.");
+        }
+
+        const isActive = office.status === "ACTIVE";
+        const isTrialing = office.subscriptionStatus === "trialing";
+        if (!isActive && !isTrialing) {
+          throw new ApiError(402, "SUBSCRIPTION_REQUIRED", "An active subscription is required to activate a Host computer.");
+        }
+
+        // Check no active host
+        const [activeHost] = await tx
+          .select({ id: portalHosts.id })
+          .from(portalHosts)
+          .where(and(eq(portalHosts.officeId, data.officeId), isNull(portalHosts.deactivatedAt)))
+          .limit(1);
+
+        if (activeHost) {
+          throw new ApiError(
+            409,
+            "HOST_ALREADY_ACTIVE",
+            "Use Replace Host to move Otto to a new computer",
+          );
+        }
+
+        // Issue claim internally
+        const { claimCode, claim } = await issueClaimCode({
+          officeId: data.officeId,
+          createdByUserId: verified.userId,
+          purpose: "host_setup",
+        }, tx);
+
+        // Immediately consume it
+        const normalized = normalizeClaimCode(claimCode);
+        const now = new Date();
+
+        await tx
+          .update(portalDesktopClaims)
+          .set({
+            status: "consumed",
+            consumedAt: now,
+            consumedByHostFingerprint: data.hostFingerprint256,
+          })
+          .where(eq(portalDesktopClaims.id, claim.id));
+
+        const hostToken = generateHostToken();
+        const hostTokenHash = hashHostToken(hostToken);
+        const clientIp = req.ip || req.socket?.remoteAddress || null;
+
+        await tx.insert(portalHosts).values({
+          officeId: office.id,
+          installationId: data.installationId,
+          hostFingerprint256: data.hostFingerprint256,
+          hostTokenHash,
+          appVersion: data.appVersion || null,
+          activatedAt: now,
+          lastCheckinAt: now,
+          lastSeenIp: clientIp,
+        });
+
+        await tx
+          .update(portalOffices)
+          .set({
+            hostReplacementPending: false,
+            hostReplacementStartedAt: null,
+          })
+          .where(eq(portalOffices.id, office.id));
+
+        await tx.insert(portalAuditEvents).values({
+          officeId: office.id,
+          eventType: "claim_code_consumed",
+          actorUserId: verified.userId,
+          metadata: {
+            claimId: claim.id,
+            tokenLast4: claim.tokenLast4,
+            purpose: "host_setup",
+            method: "issue-and-consume",
+            hostFingerprintPrefix: data.hostFingerprint256.slice(0, 16),
+          },
+        });
+
+        // Get portal user info
+        let portalUser: { email: string } | null = null;
+        const [user] = await tx
+          .select({ email: portalUsers.email })
+          .from(portalUsers)
+          .where(eq(portalUsers.id, verified.userId))
+          .limit(1);
+        portalUser = user ?? null;
+
+        const status = desktopStatus(office.status);
+        const serverTime = Date.now();
+        const nextCheckinDueAt = getNextCheckinDueAt(serverTime);
+
+        return {
+          ok: true,
+          hostToken,
+          serverTime,
+          nextCheckinDueAt,
+          status,
+          office: {
+            name: office.name,
+            address: office.address,
+            phone: office.phone,
+            portalOfficeId: office.id,
+          },
+          portalUser: portalUser ? { email: portalUser.email } : null,
+        };
+      });
+
+      res.status(200).json(result);
+    } catch (error) {
+      const formatted = toConsumeErrorResponse(error);
       res.status(formatted.status).json(formatted.body);
     }
   });

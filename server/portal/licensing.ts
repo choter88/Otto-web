@@ -2,8 +2,9 @@ import { Router } from "express";
 import { randomBytes, createHash, timingSafeEqual } from "crypto";
 import { z } from "zod";
 import { db } from "../db";
-import { portalActivationCodes, portalOffices, portalHosts } from "@shared/schema";
+import { portalActivationCodes, portalOffices, portalHosts, portalInviteCodes } from "@shared/schema";
 import { eq, and, isNull } from "drizzle-orm";
+import { checkRateLimit } from "../rate-limit";
 
 const CHECKIN_INTERVAL_DAYS = 7;
 
@@ -43,33 +44,6 @@ function getNextCheckinDueAt(): number {
   return Date.now() + CHECKIN_INTERVAL_DAYS * 24 * 60 * 60 * 1000;
 }
 
-const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
-
-function rateLimit(key: string, maxRequests: number = 30, windowMs: number = 60000): boolean {
-  const now = Date.now();
-  const entry = rateLimitMap.get(key);
-  if (!entry || now > entry.resetAt) {
-    rateLimitMap.set(key, { count: 1, resetAt: now + windowMs });
-    return false;
-  }
-  entry.count++;
-  if (entry.count > maxRequests) {
-    return true;
-  }
-  return false;
-}
-
-const licensingRateLimitCleanupTimer = setInterval(() => {
-  const now = Date.now();
-  rateLimitMap.forEach((entry, key) => {
-    if (now > entry.resetAt) rateLimitMap.delete(key);
-  });
-}, 60000);
-
-if (typeof licensingRateLimitCleanupTimer.unref === "function") {
-  licensingRateLimitCleanupTimer.unref();
-}
-
 export function createLicensingRouter(): Router {
   const router = Router();
 
@@ -83,7 +57,7 @@ export function createLicensingRouter(): Router {
       const data = activateSchema.parse(req.body);
 
       const rateLimitKey = `activate:${data.installationId}:${req.ip}`;
-      if (rateLimit(rateLimitKey, 10, 60000)) {
+      if (await checkRateLimit(rateLimitKey, "license-activate", 10, 60)) {
         return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
       }
 
@@ -195,7 +169,7 @@ export function createLicensingRouter(): Router {
       const data = checkinSchema.parse(req.body);
 
       const rateLimitKey = `checkin:${data.hostToken.slice(0, 8)}:${req.ip}`;
-      if (rateLimit(rateLimitKey, 30, 60000)) {
+      if (await checkRateLimit(rateLimitKey, "license-checkin", 30, 60)) {
         return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
       }
 
@@ -256,10 +230,18 @@ export function createLicensingRouter(): Router {
         .set(updateSet)
         .where(eq(portalHosts.id, matchedHost.id));
 
+      // Look up active invite code for this office
+      const [activeInvite] = await db
+        .select({ codeLast4: portalInviteCodes.codeLast4 })
+        .from(portalInviteCodes)
+        .where(and(eq(portalInviteCodes.officeId, office.id), eq(portalInviteCodes.status, "active")))
+        .limit(1);
+
       res.json({
         serverTime: Date.now(),
         nextCheckinDueAt: getNextCheckinDueAt(),
         status: office.status,
+        currentInviteCodeLast4: activeInvite?.codeLast4 ?? null,
       });
     } catch (error: any) {
       if (error instanceof z.ZodError) {

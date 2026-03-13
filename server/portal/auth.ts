@@ -1,10 +1,12 @@
 import { Router } from "express";
-import { scrypt, randomBytes, timingSafeEqual, createHmac } from "crypto";
+import { scrypt, randomBytes, timingSafeEqual, createHmac, createHash } from "crypto";
 import { promisify } from "util";
 import { z } from "zod";
+import Stripe from "stripe";
 import { db } from "../db";
 import { portalAccessRequests, portalHosts, portalOfficeAdmins, portalOffices, portalUsers } from "@shared/schema";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { checkRateLimit } from "../rate-limit";
 
 const scryptAsync = promisify(scrypt);
 
@@ -90,28 +92,8 @@ function createDesktopToken(userId: string, secret: string): { token: string; ex
   return { token, expiresAt };
 }
 
-const desktopTokenRateLimitMap = new Map<string, { count: number; resetAt: number }>();
-
-function isDesktopTokenRateLimited(email: string): boolean {
-  const now = Date.now();
-  const entry = desktopTokenRateLimitMap.get(email);
-  if (!entry || now > entry.resetAt) {
-    desktopTokenRateLimitMap.set(email, { count: 1, resetAt: now + 15 * 60 * 1000 });
-    return false;
-  }
-  entry.count++;
-  return entry.count > 5;
-}
-
-const desktopTokenRateLimitCleanupTimer = setInterval(() => {
-  const now = Date.now();
-  desktopTokenRateLimitMap.forEach((entry, key) => {
-    if (now > entry.resetAt) desktopTokenRateLimitMap.delete(key);
-  });
-}, 60_000);
-
-if (typeof desktopTokenRateLimitCleanupTimer.unref === "function") {
-  desktopTokenRateLimitCleanupTimer.unref();
+async function isDesktopTokenRateLimited(email: string): Promise<boolean> {
+  return checkRateLimit(email, "desktop-token", 5, 15 * 60);
 }
 
 declare module "express-session" {
@@ -290,7 +272,7 @@ export function createPortalAuthRouter(): Router {
       const data = loginSchema.parse(req.body);
       const normalizedEmail = normalizeEmail(data.email);
 
-      if (isDesktopTokenRateLimited(normalizedEmail)) {
+      if (await isDesktopTokenRateLimited(normalizedEmail)) {
         return res.status(429).json({ error: "Too many attempts. Please wait and try again." });
       }
 
@@ -360,5 +342,238 @@ export function createPortalAuthRouter(): Router {
     }
   });
 
+  // POST /portal/api/auth/signup-and-checkout
+  const signupAndCheckoutSchema = z.object({
+    email: z.string().email("Invalid email"),
+    password: z.string().min(8, "Password must be at least 8 characters"),
+    practiceName: z.string().min(1, "Practice name is required"),
+  });
+
+  router.post("/signup-and-checkout", async (req, res) => {
+    try {
+      const data = signupAndCheckoutSchema.parse(req.body);
+      const normalizedEmail = normalizeEmail(data.email);
+
+      const existing = await db.select().from(portalUsers).where(eq(portalUsers.email, normalizedEmail)).limit(1);
+      if (existing.length > 0) {
+        return res.status(400).json({ error: "Email already registered" });
+      }
+
+      const trialEndsAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+      const passwordHash = await hashPassword(data.password);
+
+      const result = await db.transaction(async (tx) => {
+        const [user] = await tx.insert(portalUsers).values({
+          email: normalizedEmail,
+          passwordHash,
+        }).returning();
+
+        const [office] = await tx.insert(portalOffices).values({
+          name: data.practiceName,
+          address: "",
+          phone: "",
+          status: "ACTIVE",
+          subscriptionStatus: "trialing",
+          trialEndsAt,
+        }).returning();
+
+        await tx.insert(portalOfficeAdmins).values({
+          officeId: office.id,
+          userId: user.id,
+          role: "owner",
+        });
+
+        return { user, office };
+      });
+
+      // Create Stripe Checkout session
+      const priceId = process.env.STRIPE_PRICE_ID;
+      if (!priceId) {
+        // No Stripe configured — return without checkout URL (trial still active)
+        return res.status(201).json({ checkoutUrl: null, officeId: result.office.id });
+      }
+
+      const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+      const customer = await stripe.customers.create({
+        email: normalizedEmail,
+        metadata: { portalOfficeId: result.office.id },
+      });
+
+      await db
+        .update(portalOffices)
+        .set({ stripeCustomerId: customer.id })
+        .where(eq(portalOffices.id, result.office.id));
+
+      const origin = `${req.protocol}://${req.get("host")}`;
+      const session = await stripe.checkout.sessions.create({
+        customer: customer.id,
+        mode: "subscription",
+        line_items: [{ price: priceId, quantity: 1 }],
+        subscription_data: { trial_period_days: 14 },
+        success_url: `${origin}/portal/billing?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${origin}/portal/billing`,
+        client_reference_id: result.office.id,
+      });
+
+      res.status(201).json({ checkoutUrl: session.url, officeId: result.office.id });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // GET /portal/api/auth/signup-status?email=
+  router.get("/signup-status", async (req, res) => {
+    try {
+      const email = z.string().email().parse(req.query.email);
+      const normalizedEmail = normalizeEmail(email);
+
+      const [user] = await db.select().from(portalUsers).where(eq(portalUsers.email, normalizedEmail)).limit(1);
+      if (!user) {
+        return res.json({ hasSubscription: false, officeStatus: null });
+      }
+
+      const [admin] = await db
+        .select({ officeId: portalOfficeAdmins.officeId })
+        .from(portalOfficeAdmins)
+        .where(eq(portalOfficeAdmins.userId, user.id))
+        .limit(1);
+
+      if (!admin) {
+        return res.json({ hasSubscription: false, officeStatus: null });
+      }
+
+      const [office] = await db
+        .select({
+          subscriptionStatus: portalOffices.subscriptionStatus,
+          status: portalOffices.status,
+        })
+        .from(portalOffices)
+        .where(eq(portalOffices.id, admin.officeId))
+        .limit(1);
+
+      const subStatus = office?.subscriptionStatus ?? null;
+      const hasSubscription = subStatus === "active" || subStatus === "trialing";
+
+      res.json({
+        hasSubscription,
+        officeStatus: office?.status ?? null,
+      });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid email parameter" });
+      }
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // POST /portal/api/auth/request-reset
+  router.post("/request-reset", async (req, res) => {
+    try {
+      const { email } = z.object({ email: z.string().email() }).parse(req.body);
+      const normalizedEmail = normalizeEmail(email);
+
+      // Always return ok to prevent email enumeration
+      const [user] = await db.select().from(portalUsers).where(eq(portalUsers.email, normalizedEmail)).limit(1);
+      if (!user) {
+        return res.json({ ok: true });
+      }
+
+      const token = randomBytes(32).toString("base64url");
+      const tokenHash = createHash("sha256").update(token).digest("hex");
+      const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+
+      await db
+        .update(portalUsers)
+        .set({
+          passwordResetTokenHash: tokenHash,
+          passwordResetExpiresAt: expiresAt,
+        })
+        .where(eq(portalUsers.id, user.id));
+
+      // TODO: Wire up transactional email (e.g. SendGrid, Resend) to send the reset link
+      const resetUrl = `${req.protocol}://${req.get("host")}/portal/reset-password?token=${token}`;
+      console.log(`[PASSWORD RESET] Reset URL for ${normalizedEmail}: ${resetUrl}`);
+
+      res.json({ ok: true });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // POST /portal/api/auth/reset-password
+  const resetPasswordSchema = z.object({
+    token: z.string().min(1, "Token is required"),
+    newPassword: z.string().min(8, "Password must be at least 8 characters"),
+  });
+
+  router.post("/reset-password", async (req, res) => {
+    try {
+      const data = resetPasswordSchema.parse(req.body);
+      const tokenHash = createHash("sha256").update(data.token).digest("hex");
+
+      const [user] = await db
+        .select()
+        .from(portalUsers)
+        .where(eq(portalUsers.passwordResetTokenHash, tokenHash))
+        .limit(1);
+
+      if (!user) {
+        return res.status(400).json({ error: "Invalid or expired reset token" });
+      }
+
+      if (!user.passwordResetExpiresAt || user.passwordResetExpiresAt.getTime() < Date.now()) {
+        return res.status(400).json({ error: "Invalid or expired reset token" });
+      }
+
+      const newPasswordHash = await hashPassword(data.newPassword);
+      await db
+        .update(portalUsers)
+        .set({
+          passwordHash: newPasswordHash,
+          passwordResetTokenHash: null,
+          passwordResetExpiresAt: null,
+        })
+        .where(eq(portalUsers.id, user.id));
+
+      res.json({ ok: true });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      res.status(500).json({ error: error.message });
+    }
+  });
+
   return router;
+}
+
+/**
+ * Verify a desktop token and return the userId if valid.
+ * Exported for use by the issue-and-consume endpoint.
+ */
+export function verifyDesktopToken(token: string, secret: string): { userId: string; expiresAt: number } | null {
+  try {
+    const decoded = Buffer.from(token, "base64url").toString();
+    const parts = decoded.split(":");
+    if (parts.length !== 3) return null;
+
+    const [userId, expiresAtStr, providedHmac] = parts;
+    const payload = `${userId}:${expiresAtStr}`;
+    const expectedHmac = createHmac("sha256", secret).update(payload).digest("base64url");
+
+    if (providedHmac !== expectedHmac) return null;
+
+    const expiresAt = parseInt(expiresAtStr, 10);
+    if (isNaN(expiresAt) || Date.now() > expiresAt) return null;
+
+    return { userId, expiresAt };
+  } catch {
+    return null;
+  }
 }

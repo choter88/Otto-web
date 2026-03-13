@@ -272,6 +272,8 @@ export const portalUsers = pgTable("portal_users", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
   email: varchar("email", { length: 255 }).notNull().unique(),
   passwordHash: text("password_hash").notNull(),
+  passwordResetTokenHash: text("password_reset_token_hash"),
+  passwordResetExpiresAt: timestamp("password_reset_expires_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -294,6 +296,13 @@ export const portalOffices = pgTable("portal_offices", {
   status: varchar("status", { length: 20 }).default("ACTIVE").notNull(),
   hostReplacementPending: boolean("host_replacement_pending").default(false).notNull(),
   hostReplacementStartedAt: timestamp("host_replacement_started_at"),
+  // Stripe subscription fields
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
+  subscriptionStatus: text("subscription_status").default("trialing"),
+  trialEndsAt: timestamp("trial_ends_at"),
+  currentPeriodEnd: timestamp("current_period_end"),
+  planTier: text("plan_tier").default("standard"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -350,6 +359,30 @@ export const portalAuditEvents = pgTable("portal_audit_events", {
   actorUserId: uuid("actor_user_id").references(() => portalUsers.id, { onDelete: "set null" }),
   metadata: jsonb("metadata").default({}).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+// Invite codes for Client computers joining an office
+export const portalInviteCodes = pgTable("portal_invite_codes", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: "cascade" }).notNull(),
+  codeHash: text("code_hash").notNull(),
+  codeLast4: text("code_last4").notNull(),
+  createdBy: uuid("created_by").references(() => portalUsers.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedCount: integer("used_count").default(0).notNull(),
+  maxUses: integer("max_uses").default(999).notNull(),
+  revokedAt: timestamp("revoked_at"),
+  status: text("status").default("active").notNull(),
+});
+
+// Rate limiting table (replaces in-memory Maps)
+export const rateLimitLog = pgTable("rate_limit_log", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  ip: text("ip").notNull(),
+  endpoint: text("endpoint").notNull(),
+  windowStart: timestamp("window_start").notNull(),
+  requestCount: integer("request_count").default(1).notNull(),
 });
 
 // Portal relations

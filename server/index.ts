@@ -4,6 +4,7 @@ import { setupVite, serveStatic, log } from "./vite";
 import { logError } from "./error-logger";
 import { mountPortalRoutes } from "./portal";
 import { mountDownloadRoutes } from "./downloads";
+import { cleanupRateLimitLog } from "./rate-limit";
 // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
 // import { setupWebSocket } from "./websocket";
 // import { startBackgroundJobs } from "./background-jobs";
@@ -123,6 +124,11 @@ function sanitizeBody(body: any, depth = 0): any {
   // It is the only port that is not firewalled.
   const port = parseInt(process.env.PORT || '5000', 10);
   const host = process.env.HOST || "0.0.0.0";
+  // Clean up stale rate limit records on startup and every hour
+  cleanupRateLimitLog().catch(() => {});
+  const rateLimitCleanupTimer = setInterval(() => cleanupRateLimitLog().catch(() => {}), 60 * 60 * 1000);
+  if (typeof rateLimitCleanupTimer.unref === "function") rateLimitCleanupTimer.unref();
+
   server.listen({
     port,
     host,
