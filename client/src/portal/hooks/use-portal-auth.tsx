@@ -85,7 +85,8 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
       await portalFetch("/portal/api/auth/logout", { method: "POST" });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/portal/api/auth/session"] });
+      // Clear ALL cached data (offices, billing, etc.) so the next login starts fresh
+      queryClient.clear();
     },
   });
 
