@@ -451,7 +451,7 @@ function AdminsSection({ officeId, admins, isOwner }: { officeId: string; admins
   );
 }
 
-function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenDesktopFlow: (officeId: string) => void }) {
+function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenDesktopFlow: () => void }) {
   const { toast } = useToast();
   const [isClaimDialogOpen, setIsClaimDialogOpen] = useState(false);
   const [claimDialogMode, setClaimDialogMode] = useState<"host_setup" | "host_replace">("host_setup");
@@ -632,7 +632,7 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
               </p>
               <Button
                 className="bg-indigo-600 hover:bg-indigo-700 text-white"
-                onClick={() => onOpenDesktopFlow(officeId)}
+                onClick={() => onOpenDesktopFlow()}
                 data-testid={`button-setup-host-${officeId}`}
               >
                 <Download className="h-4 w-4 mr-1" />
@@ -811,7 +811,7 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => onOpenDesktopFlow(officeId)}
+                onClick={() => onOpenDesktopFlow()}
                 data-testid={`button-open-desktop-flow-${officeId}`}
               >
                 <Download className="h-3.5 w-3.5 mr-1" />
@@ -928,9 +928,8 @@ export default function PortalDashboard() {
     },
   });
 
-  function openDesktopFlow(officeId?: string) {
-    const officeQuery = officeId ? `?officeId=${encodeURIComponent(officeId)}` : "";
-    setLocation(`/get-desktop${officeQuery}`);
+  function openDesktopFlow() {
+    setLocation("/get-desktop");
   }
 
   return (
@@ -945,7 +944,7 @@ export default function PortalDashboard() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => openDesktopFlow(officesQuery.data?.[0]?.id)}
+              onClick={() => openDesktopFlow()}
               data-testid="button-header-get-desktop"
             >
               <Download className="h-4 w-4 mr-1" />
@@ -992,7 +991,7 @@ export default function PortalDashboard() {
             onCreated={(officeId) => {
               setShowCreate(false);
               queryClient.invalidateQueries({ queryKey: ["/portal/api/offices"] });
-              openDesktopFlow(officeId);
+              openDesktopFlow();
             }}
           />
         )}

@@ -347,6 +347,8 @@ export function createPortalAuthRouter(): Router {
     email: z.string().email("Invalid email"),
     password: z.string().min(8, "Password must be at least 8 characters"),
     practiceName: z.string().min(1, "Practice name is required"),
+    address: z.string().min(1, "Address is required"),
+    phone: z.string().min(10, "Phone number is required"),
   });
 
   router.post("/signup-and-checkout", async (req, res) => {
@@ -370,8 +372,8 @@ export function createPortalAuthRouter(): Router {
 
         const [office] = await tx.insert(portalOffices).values({
           name: data.practiceName,
-          address: "",
-          phone: "",
+          address: data.address,
+          phone: data.phone,
           status: "ACTIVE",
           subscriptionStatus: "trialing",
           trialEndsAt,
