@@ -21,7 +21,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Copy, CreditCard, Download, LogOut, Plus, Building2, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle, UserPlus, Trash2, Users, Shield, KeyRound, History, ChevronDown, ChevronUp } from "lucide-react";
+import { Copy, CreditCard, Download, LogOut, Plus, Building2, Power, Monitor, Clock, CheckCircle2, AlertTriangle, UserPlus, Trash2, Users, Shield, History, ChevronDown, ChevronUp } from "lucide-react";
 import { BillingBanner } from "./portal-billing";
 
 type PortalOffice = {
@@ -201,7 +201,7 @@ function CreateOfficeForm({ onCreated }: { onCreated: (officeId: string) => void
           <Plus className="h-5 w-5" />
           Create Office
         </CardTitle>
-        <CardDescription>Register an office to manage its desktop license and activation</CardDescription>
+        <CardDescription>Add a new practice location</CardDescription>
       </CardHeader>
       <CardContent>
         <form
@@ -612,10 +612,11 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
             {office.status}
           </span>
         </div>
-        <CardDescription>
-          {office.address} &middot; {office.phone}
-          {office.email && <> &middot; {office.email}</>}
-        </CardDescription>
+        {(office.address || office.phone || office.email) && (
+          <CardDescription>
+            {[office.address, office.phone, office.email].filter(Boolean).join(" · ")}
+          </CardDescription>
+        )}
       </CardHeader>
       <CardContent className="space-y-6">
         {/* ---------- Un-activated office: simplified view ---------- */}
@@ -623,36 +624,20 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
           <>
             <div className="rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/20 p-4">
               <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
-                <KeyRound className="h-4 w-4" />
-                Set up your Host computer
+                <Download className="h-4 w-4" />
+                Download &amp; install Otto Desktop
               </h4>
               <p className="text-sm text-gray-600 dark:text-gray-400 mb-3">
-                Generate a claim code, download Otto Desktop, and enter the code on the Host computer to activate this office.
+                Download Otto Desktop and run the installer on the computer that will be your office Host.
               </p>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white"
-                  onClick={() => onOpenDesktopFlow(officeId)}
-                  data-testid={`button-setup-host-${officeId}`}
-                >
-                  <Download className="h-4 w-4 mr-1" />
-                  Set up Host Computer
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => generateClaimMutation.mutate()}
-                  disabled={generateClaimMutation.isPending}
-                  data-testid={`button-generate-claim-${officeId}`}
-                >
-                  <KeyRound className="h-4 w-4 mr-1" />
-                  {generateClaimMutation.isPending ? "Generating..." : "Generate Claim Code"}
-                </Button>
-              </div>
-              {latestClaim && (
-                <p className="text-xs text-gray-500 mt-2">
-                  Last code: ••••{latestClaim.tokenLast4} ({latestClaim.status}) {latestClaim.status === "issued" ? `expires ${formatDate(latestClaim.expiresAt)}` : ""}
-                </p>
-              )}
+              <Button
+                className="bg-indigo-600 hover:bg-indigo-700 text-white"
+                onClick={() => onOpenDesktopFlow(officeId)}
+                data-testid={`button-setup-host-${officeId}`}
+              >
+                <Download className="h-4 w-4 mr-1" />
+                Download &amp; Install
+              </Button>
             </div>
 
             {/* Collapsible advanced section for un-activated offices */}
@@ -1020,9 +1005,9 @@ export default function PortalDashboard() {
           <Card>
             <CardContent className="text-center py-12">
               <Building2 className="h-12 w-12 mx-auto text-gray-400 mb-4" />
-              <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Create your first office</h3>
-              <p className="text-gray-600 dark:text-gray-400 mb-1">An office represents your physical practice location.</p>
-              <p className="text-sm text-gray-500 dark:text-gray-500 mb-6">Each office gets one Host computer that runs Otto Desktop.</p>
+              <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">No offices yet</h3>
+              <p className="text-gray-600 dark:text-gray-400 mb-1">Create an office to get started with Otto Desktop.</p>
+              <p className="text-sm text-gray-500 dark:text-gray-500 mb-6">Each office gets one Host computer that runs the Otto Desktop app.</p>
               <Button onClick={() => setShowCreate(true)} data-testid="button-create-first-office">
                 <Plus className="h-4 w-4 mr-1" />
                 Create Office
