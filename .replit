@@ -41,3 +41,8 @@ author = "agent"
 task = "shell.exec"
 args = "npm run dev"
 waitForPort = 5000
+
+[userenv]
+
+[userenv.shared]
+OTTO_DESKTOP_DOWNLOADS_BASE_URL = "https://github.com/choter88/otto-job-tracker/releases/latest/download"
