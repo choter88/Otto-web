@@ -21,7 +21,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Copy, Download, LogOut, Plus, Building2, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle, UserPlus, Trash2, Users, Shield, KeyRound, History, ChevronDown, ChevronUp } from "lucide-react";
+import { Copy, CreditCard, Download, LogOut, Plus, Building2, Power, Monitor, Clock, CheckCircle2, XCircle, AlertTriangle, UserPlus, Trash2, Users, Shield, KeyRound, History, ChevronDown, ChevronUp } from "lucide-react";
 import { BillingBanner } from "./portal-billing";
 
 type PortalOffice = {
@@ -954,7 +954,7 @@ export default function PortalDashboard() {
         <div className="max-w-4xl mx-auto flex items-center justify-between">
           <div>
             <h1 className="text-xl font-bold text-gray-900 dark:text-white" data-testid="portal-dashboard-title">Otto Portal</h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Office & License Management</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Manage your practice</p>
           </div>
           <div className="flex items-center gap-4">
             <Button
@@ -965,6 +965,15 @@ export default function PortalDashboard() {
             >
               <Download className="h-4 w-4 mr-1" />
               Get Otto Desktop
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setLocation("/billing")}
+              data-testid="button-header-billing"
+            >
+              <CreditCard className="h-4 w-4 mr-1" />
+              Billing
             </Button>
             <span className="text-sm text-gray-600 dark:text-gray-400" data-testid="text-user-email">{user?.email}</span>
             <Button variant="ghost" size="sm" onClick={logout} data-testid="button-logout">
@@ -1013,7 +1022,7 @@ export default function PortalDashboard() {
               <Building2 className="h-12 w-12 mx-auto text-gray-400 mb-4" />
               <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Create your first office</h3>
               <p className="text-gray-600 dark:text-gray-400 mb-1">An office represents your physical practice location.</p>
-              <p className="text-sm text-gray-500 dark:text-gray-500 mb-6">Each office gets one Host computer license that runs the Otto Desktop app.</p>
+              <p className="text-sm text-gray-500 dark:text-gray-500 mb-6">Each office gets one Host computer that runs Otto Desktop.</p>
               <Button onClick={() => setShowCreate(true)} data-testid="button-create-first-office">
                 <Plus className="h-4 w-4 mr-1" />
                 Create Office

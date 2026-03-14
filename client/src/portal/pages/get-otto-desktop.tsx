@@ -266,7 +266,7 @@ export default function GetOttoDesktop() {
             Set up Host computer
           </h1>
           <p className="text-gray-600 dark:text-gray-400 mt-2">
-            Copy the claim code, download Otto Desktop, then paste the code when prompted.
+            Download Otto Desktop and activate your office.
           </p>
         </div>
 
