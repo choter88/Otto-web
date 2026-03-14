@@ -51,6 +51,14 @@ export default function PortalHeader() {
                 Dashboard
               </Button>
               <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setLocation("/billing")}
+                data-testid="link-header-billing"
+              >
+                Billing
+              </Button>
+              <Button
                 variant="outline"
                 size="sm"
                 onClick={logout}

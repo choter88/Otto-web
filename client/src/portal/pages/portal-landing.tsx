@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import PortalHeader from "../components/portal-header";
 import { usePortalAuth } from "../hooks/use-portal-auth";
-import { ArrowRight, ClipboardList, Download, KeyRound, Server, Users } from "lucide-react";
+import { ArrowRight, ClipboardList, Clock, Download, Server, Users } from "lucide-react";
 import worklistPreview from "../../../../attached_assets/image_1760236403902.png";
 import logoSymbol from "../assets/otto-symbol-logo.webp";
 
@@ -115,10 +115,10 @@ export default function PortalLanding() {
           <Card className="border-gray-200 dark:border-gray-800">
             <CardContent className="pt-6">
               <div className="flex items-center gap-2 mb-2">
-                <KeyRound className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                <p className="font-semibold">Licensing</p>
+                <Clock className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                <p className="font-semibold">14-day free trial</p>
               </div>
-              <p className="text-sm text-gray-600 dark:text-gray-400">Create offices and manage claim codes.</p>
+              <p className="text-sm text-gray-600 dark:text-gray-400">Get started immediately. No credit card required.</p>
             </CardContent>
           </Card>
 
@@ -141,7 +141,7 @@ export default function PortalLanding() {
                 <div>
                   <p className="font-semibold text-green-900 dark:text-green-200">PHI stays local</p>
                   <p className="text-sm text-green-800 dark:text-green-300 mt-1">
-                    Patient data stays on your local office systems. The portal handles licensing only.
+                    Patient data stays on your local office systems. The portal handles licensing and billing only.
                   </p>
                 </div>
               </div>

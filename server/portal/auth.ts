@@ -386,6 +386,9 @@ export function createPortalAuthRouter(): Router {
         return { user, office };
       });
 
+      // Set session so the user is authenticated immediately
+      req.session.portalUserId = result.user.id;
+
       // Create Stripe Checkout session
       const priceId = process.env.STRIPE_PRICE_ID;
       if (!priceId) {
@@ -410,8 +413,8 @@ export function createPortalAuthRouter(): Router {
         mode: "subscription",
         line_items: [{ price: priceId, quantity: 1 }],
         subscription_data: { trial_period_days: 14 },
-        success_url: `${origin}/portal/billing?session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${origin}/portal/billing`,
+        success_url: `${origin}/portal/get-desktop?officeId=${result.office.id}`,
+        cancel_url: `${origin}/portal/dashboard`,
         client_reference_id: result.office.id,
       });
 

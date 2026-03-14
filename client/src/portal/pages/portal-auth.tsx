@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { usePortalAuth } from "../hooks/use-portal-auth";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,9 +13,11 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [practiceName, setPracticeName] = useState("");
   const [postAuthDestination, setPostAuthDestination] = useState("/dashboard");
   const [loading, setLoading] = useState(false);
-  const { login, signup, user } = usePortalAuth();
+  const { login, user } = usePortalAuth();
+  const queryClient = useQueryClient();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
 
@@ -38,8 +41,23 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
         setPostAuthDestination("/dashboard");
         await login(email, password);
       } else {
-        setPostAuthDestination("/dashboard?onboarding=signup");
-        await signup(email, password);
+        const res = await fetch("/portal/api/auth/signup-and-checkout", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password, practiceName }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Signup failed");
+
+        // Session is set server-side; invalidate so auth context picks up the user
+        await queryClient.invalidateQueries({ queryKey: ["/portal/api/auth/session"] });
+
+        if (data.checkoutUrl) {
+          window.location.href = data.checkoutUrl;
+        } else {
+          setPostAuthDestination(`/get-desktop?officeId=${data.officeId}`);
+        }
       }
     } catch (error: any) {
       toast({ title: "Error", description: error.message, variant: "destructive" });
@@ -59,17 +77,30 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
               <div className="flex items-center justify-center gap-2 mb-2">
                 <Shield className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
                 <CardTitle className="text-2xl font-bold text-gray-900 dark:text-white" data-testid="portal-auth-title">
-                  {mode === "login" ? "Portal Sign In" : "Create Portal Account"}
+                  {mode === "login" ? "Portal Sign In" : "Get Started with Otto"}
                 </CardTitle>
               </div>
               <CardDescription className="text-gray-600 dark:text-gray-400">
                 {mode === "login"
-                  ? "Manage offices, claim codes, and desktop downloads."
-                  : "Create your account to manage offices, claim codes, and desktop downloads."}
+                  ? "Sign in to manage your practice."
+                  : "Start your 14-day free trial. No credit card required."}
               </CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleSubmit} className="space-y-4">
+                {mode === "signup" && (
+                  <div>
+                    <Input
+                      type="text"
+                      placeholder="Practice Name"
+                      value={practiceName}
+                      onChange={(e) => setPracticeName(e.target.value)}
+                      required
+                      className="bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-600"
+                      data-testid="input-practice-name"
+                    />
+                  </div>
+                )}
                 <div>
                   <Input
                     type="email"
@@ -113,7 +144,7 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
                   disabled={loading}
                   data-testid="button-submit"
                 >
-                  {loading ? "Loading..." : mode === "login" ? "Sign In" : "Create Account"}
+                  {loading ? "Loading..." : mode === "login" ? "Sign In" : "Start Free Trial"}
                 </Button>
               </form>
 
