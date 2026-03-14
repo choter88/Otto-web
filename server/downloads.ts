@@ -36,7 +36,7 @@ function joinUrl(baseUrl: string, path: string): string {
 function githubAuthHeaders(): Record<string, string> {
   const token = process.env.GITHUB_TOKEN;
   if (!token) return {};
-  return { Authorization: `token ${token}`, Accept: "application/octet-stream" };
+  return { Authorization: `token ${token}` };
 }
 
 /**
@@ -47,6 +47,57 @@ function versionedFilename(base: string, version: string): string {
   const dotIdx = base.lastIndexOf(".");
   if (dotIdx === -1) return `${base}-${version}`;
   return `${base.slice(0, dotIdx)}-${version}${base.slice(dotIdx)}`;
+}
+
+/**
+ * Follow redirects manually so we can strip Authorization on cross-origin hops.
+ *
+ * GitHub release download URLs redirect from github.com → objects.githubusercontent.com.
+ * If we send the Authorization header to the CDN, it rejects the request because the
+ * signed URL already contains its own auth. Node fetch with `redirect: "follow"` may
+ * or may not strip auth on cross-origin redirects depending on the version.
+ */
+async function fetchFollowingRedirects(
+  url: string,
+  headers: Record<string, string>,
+  maxRedirects = 10,
+): Promise<globalThis.Response> {
+  let currentUrl = url;
+  let currentHeaders = { ...headers };
+  const initialOrigin = new URL(url).origin;
+
+  for (let i = 0; i < maxRedirects; i++) {
+    const res = await fetch(currentUrl, {
+      headers: currentHeaders,
+      redirect: "manual",
+    });
+
+    const status = res.status;
+    if (status >= 300 && status < 400) {
+      const location = res.headers.get("location");
+      if (!location) {
+        // Redirect without Location — return as-is
+        return res;
+      }
+      // Resolve relative redirects
+      currentUrl = new URL(location, currentUrl).href;
+
+      // Strip auth headers when redirected to a different origin (e.g. GitHub → S3 CDN)
+      const newOrigin = new URL(currentUrl).origin;
+      if (newOrigin !== initialOrigin) {
+        const { Authorization: _, ...safeHeaders } = currentHeaders;
+        currentHeaders = safeHeaders;
+      }
+
+      // Consume the redirect response body to avoid memory leak
+      await res.text().catch(() => {});
+      continue;
+    }
+
+    return res;
+  }
+
+  throw new Error(`Too many redirects (max ${maxRedirects})`);
 }
 
 // ---------------------------------------------------------------------------
@@ -109,16 +160,21 @@ export function mountDownloadRoutes(app: Express) {
 
     try {
       const range = req.headers.range;
-      const upstreamRes = await fetch(upstreamUrl, {
-        headers: {
-          ...githubAuthHeaders(),
-          ...(range ? { range } : {}),
-        },
-        redirect: "follow",
-      });
+      const requestHeaders: Record<string, string> = {
+        ...githubAuthHeaders(),
+        Accept: "application/octet-stream",
+        ...(range ? { Range: range } : {}),
+      };
 
-      // If upstream responds with an error, avoid reflecting any upstream HTML/error pages.
+      const upstreamRes = await fetchFollowingRedirects(upstreamUrl, requestHeaders);
+
+      // If upstream responds with an error, log it and return a clear message.
       if (!upstreamRes.ok) {
+        const errorBody = await upstreamRes.text().catch(() => "");
+        console.error(
+          `[downloads] Failed to fetch ${filename}: upstream ${upstreamRes.status} from ${upstreamUrl}`,
+          errorBody.slice(0, 500),
+        );
         return res.status(502).send("Failed to fetch installer");
       }
 
@@ -152,9 +208,9 @@ export function mountDownloadRoutes(app: Express) {
       }
 
       Readable.fromWeb(body as any).pipe(res);
-    } catch {
+    } catch (err) {
+      console.error(`[downloads] Error fetching ${filename} from ${upstreamUrl}:`, err);
       res.status(502).send("Failed to fetch installer");
     }
   });
 }
-
