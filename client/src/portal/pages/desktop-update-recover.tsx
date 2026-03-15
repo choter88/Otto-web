@@ -29,10 +29,10 @@ export default function DesktopUpdateRecoverPage() {
       <DesktopOnboardingSection title="Replace Host computer (new hardware)">
         <ol className="list-decimal ml-5 space-y-2">
           <li>Install Otto on the replacement machine.</li>
-          <li>Choose Host and complete setup with a claim code from the Otto Portal.</li>
+          <li>Choose Host and sign in with your Otto Portal account.</li>
           <li>
-            If activation says the office is already activated on another Host, go to the Otto Portal dashboard and use &quot;Replace Host computer,&quot; then
-            retry activation with the recovery claim code.
+            If activation says the office already has an active Host, go to the Otto Portal dashboard and use &quot;Replace Host computer&quot; first,
+            then retry signing in on the new machine.
           </li>
           <li>
             Restore data: <code>File → Restore Data…</code> and select the latest backup from the network folder.

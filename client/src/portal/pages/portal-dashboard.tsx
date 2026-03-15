@@ -782,7 +782,7 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
                     <AlertDialogHeader>
                       <AlertDialogTitle>Replace Host computer?</AlertDialogTitle>
                       <AlertDialogDescription>
-                        This starts a replacement flow and issues a single-use recovery claim code. The current Host computer is deactivated.
+                        This deactivates the current Host computer. After replacing, sign in to Otto Desktop on the new machine with your portal account to reactivate.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
@@ -792,7 +792,7 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
                         disabled={replaceHostMutation.isPending}
                         data-testid={`button-confirm-replace-host-${officeId}`}
                       >
-                        {replaceHostMutation.isPending ? "Generating..." : "Generate Recovery Claim Code"}
+                        {replaceHostMutation.isPending ? "Replacing..." : "Replace Host"}
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
@@ -800,7 +800,7 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
               </div>
               {office.hostReplacementPending && (
                 <p className="text-xs text-amber-700 dark:text-amber-300 mt-2">
-                  Host replacement is in progress. Use the recovery claim code before resuming normal operations.
+                  Host replacement is in progress. Sign in to Otto Desktop on the new machine to complete setup.
                 </p>
               )}
             </div>

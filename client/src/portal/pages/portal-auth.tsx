@@ -35,6 +35,8 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [practiceName, setPracticeName] = useState("");
   const [street, setStreet] = useState("");
   const [suite, setSuite] = useState("");
@@ -83,6 +85,8 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
           body: JSON.stringify({
             email,
             password,
+            firstName: firstName.trim(),
+            lastName: lastName.trim(),
             practiceName,
             address: buildAddress(),
             phone: phone.trim(),
@@ -108,6 +112,8 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
   }
 
   const signupFormValid = mode !== "signup" || (
+    firstName.trim().length >= 1 &&
+    lastName.trim().length >= 1 &&
     practiceName.trim().length >= 2 &&
     street.trim().length >= 3 &&
     city.trim().length >= 2 &&
@@ -140,6 +146,32 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
               <form onSubmit={handleSubmit} className="space-y-4">
                 {mode === "signup" && (
                   <>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="signup-first-name">First Name</Label>
+                        <Input
+                          id="signup-first-name"
+                          placeholder="Jane"
+                          value={firstName}
+                          onChange={(e) => setFirstName(autoCapitalize(e.target.value))}
+                          required
+                          className="bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-600"
+                          data-testid="input-first-name"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="signup-last-name">Last Name</Label>
+                        <Input
+                          id="signup-last-name"
+                          placeholder="Smith"
+                          value={lastName}
+                          onChange={(e) => setLastName(autoCapitalize(e.target.value))}
+                          required
+                          className="bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-600"
+                          data-testid="input-last-name"
+                        />
+                      </div>
+                    </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="signup-practice-name">Practice Name</Label>
                       <Input

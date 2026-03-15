@@ -14,7 +14,7 @@ export default function DesktopInstallSetupPage() {
         <ol className="list-decimal ml-5 space-y-2">
           <li>All computers must be on the same office network (same Wi-Fi or Ethernet).</li>
           <li>Pick one computer to be the Host computer. It should stay on during business hours.</li>
-          <li>Have your claim code ready from the Otto Portal.</li>
+          <li>Have your Otto Portal account credentials (email and password) ready.</li>
           <li>If migrating from Otto Web, export your migration snapshot before starting Host setup.</li>
         </ol>
       </DesktopOnboardingSection>
@@ -35,8 +35,8 @@ export default function DesktopInstallSetupPage() {
           <li>
             Complete one-time setup:
             <ul className="list-disc ml-5 mt-1 space-y-1">
-              <li>Claim code (from the Otto Portal)</li>
-              <li>First admin login</li>
+              <li>Sign in with your Otto Portal email and password</li>
+              <li>Select your office (auto-selected if you only have one)</li>
             </ul>
           </li>
           <li>If migrating, import snapshot during this setup flow.</li>
