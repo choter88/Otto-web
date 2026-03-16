@@ -297,6 +297,10 @@ export function createPortalAuthRouter(): Router {
           id: portalOffices.id,
           name: portalOffices.name,
           status: portalOffices.status,
+          address: portalOffices.address,
+          phone: portalOffices.phone,
+          email: portalOffices.email,
+          subscriptionStatus: portalOffices.subscriptionStatus,
         })
           .from(portalOffices)
           .where(eq(portalOffices.id, admin.officeId))
@@ -319,6 +323,10 @@ export function createPortalAuthRouter(): Router {
           officeId: office.id,
           officeName: office.name,
           role: admin.role,
+          address: office.address,
+          phone: office.phone,
+          email: office.email,
+          subscriptionStatus: office.subscriptionStatus,
           host: host?.localAddresses ? {
             localAddresses: host.localAddresses,
             pairingCode: host.pairingCode,
@@ -331,7 +339,7 @@ export function createPortalAuthRouter(): Router {
       res.json({
         token,
         expiresAt: expiresAt.toISOString(),
-        user: { id: user.id, email: user.email },
+        user: { id: user.id, email: user.email, firstName: user.firstName ?? null, lastName: user.lastName ?? null },
         offices,
       });
     } catch (error: any) {
@@ -346,6 +354,8 @@ export function createPortalAuthRouter(): Router {
   const signupAndCheckoutSchema = z.object({
     email: z.string().email("Invalid email"),
     password: z.string().min(8, "Password must be at least 8 characters"),
+    firstName: z.string().min(1, "First name is required"),
+    lastName: z.string().min(1, "Last name is required"),
     practiceName: z.string().min(1, "Practice name is required"),
     address: z.string().min(1, "Address is required"),
     phone: z.string().min(10, "Phone number is required"),
@@ -367,6 +377,8 @@ export function createPortalAuthRouter(): Router {
       const result = await db.transaction(async (tx) => {
         const [user] = await tx.insert(portalUsers).values({
           email: normalizedEmail,
+          firstName: data.firstName.trim(),
+          lastName: data.lastName.trim(),
           passwordHash,
         }).returning();
 

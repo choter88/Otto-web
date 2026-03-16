@@ -271,6 +271,8 @@ export const phiAccessLogs = pgTable("phi_access_logs", {
 export const portalUsers = pgTable("portal_users", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
   email: varchar("email", { length: 255 }).notNull().unique(),
+  firstName: varchar("first_name", { length: 100 }),
+  lastName: varchar("last_name", { length: 100 }),
   passwordHash: text("password_hash").notNull(),
   passwordResetTokenHash: text("password_reset_token_hash"),
   passwordResetExpiresAt: timestamp("password_reset_expires_at"),

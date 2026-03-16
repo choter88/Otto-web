@@ -929,13 +929,11 @@ export function createPortalDesktopRouter(): Router {
         });
 
         // Get portal user info
-        let portalUser: { email: string } | null = null;
         const [user] = await tx
-          .select({ email: portalUsers.email })
+          .select({ email: portalUsers.email, firstName: portalUsers.firstName, lastName: portalUsers.lastName })
           .from(portalUsers)
           .where(eq(portalUsers.id, verified.userId))
           .limit(1);
-        portalUser = user ?? null;
 
         const status = desktopStatus(office.status);
         const serverTime = Date.now();
@@ -951,9 +949,10 @@ export function createPortalDesktopRouter(): Router {
             name: office.name,
             address: office.address,
             phone: office.phone,
+            email: office.email,
             portalOfficeId: office.id,
           },
-          portalUser: portalUser ? { email: portalUser.email } : null,
+          portalUser: user ? { email: user.email, firstName: user.firstName ?? null, lastName: user.lastName ?? null } : null,
         };
       });
 
