@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { randomBytes, createHash, timingSafeEqual } from "crypto";
+import { randomBytes, createHash, randomInt, timingSafeEqual } from "crypto";
 import { z } from "zod";
 import { db } from "../db";
 import { portalActivationCodes, portalOffices, portalHosts, portalInviteCodes } from "@shared/schema";
@@ -42,6 +42,48 @@ function constantTimeCompare(a: string, b: string): boolean {
 
 function getNextCheckinDueAt(): number {
   return Date.now() + CHECKIN_INTERVAL_DAYS * 24 * 60 * 60 * 1000;
+}
+
+function generateInviteCode(): string {
+  return String(randomInt(0, 1_000_000)).padStart(6, "0");
+}
+
+function hashInviteCode(code: string): string {
+  return createHash("sha256").update(code).digest("hex");
+}
+
+const hostTokenSchema = z.object({
+  hostToken: z.string().min(1),
+});
+
+/**
+ * Verify a hostToken from the request body and return the matched host + office.
+ * Returns null if invalid, or { host, office } on success.
+ */
+async function verifyHostToken(hostToken: string): Promise<{ host: typeof portalHosts.$inferSelect; office: typeof portalOffices.$inferSelect } | null> {
+  const incomingHash = hashToken(hostToken);
+
+  const activeHosts = await db.select()
+    .from(portalHosts)
+    .where(isNull(portalHosts.deactivatedAt));
+
+  let matchedHost = null;
+  for (const host of activeHosts) {
+    if (constantTimeCompare(host.hostTokenHash, incomingHash)) {
+      matchedHost = host;
+      break;
+    }
+  }
+
+  if (!matchedHost) return null;
+
+  const [office] = await db.select()
+    .from(portalOffices)
+    .where(eq(portalOffices.id, matchedHost.officeId));
+
+  if (!office) return null;
+
+  return { host: matchedHost, office };
 }
 
 export function createLicensingRouter(): Router {
@@ -242,6 +284,104 @@ export function createLicensingRouter(): Router {
         nextCheckinDueAt: getNextCheckinDueAt(),
         status: office.status,
         currentInviteCodeLast4: activeInvite?.codeLast4 ?? null,
+      });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
+      }
+      res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
+    }
+  });
+
+  // POST /license/v1/invite-code — get or create an invite code for this host's office
+  router.post("/invite-code", async (req, res) => {
+    try {
+      const data = hostTokenSchema.parse(req.body);
+
+      const rateLimitKey = `invite-code:${data.hostToken.slice(0, 8)}:${req.ip}`;
+      if (await checkRateLimit(rateLimitKey, "invite-code", 20, 60)) {
+        return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
+      }
+
+      const verified = await verifyHostToken(data.hostToken);
+      if (!verified) {
+        return res.status(401).json({ error: "Invalid or deactivated host token", code: "INVALID_HOST_TOKEN" });
+      }
+
+      const { office } = verified;
+
+      // We can't recover the original code from the hash, so always generate a fresh one.
+      // Revoke any existing active codes first.
+      await db
+        .update(portalInviteCodes)
+        .set({ status: "revoked", revokedAt: new Date() })
+        .where(and(eq(portalInviteCodes.officeId, office.id), eq(portalInviteCodes.status, "active")));
+
+      const code = generateInviteCode();
+      const codeHash = hashInviteCode(code);
+      const codeLast4 = code.slice(-4);
+      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
+
+      await db.insert(portalInviteCodes).values({
+        officeId: office.id,
+        codeHash,
+        codeLast4,
+        expiresAt,
+        maxUses: 999,
+      });
+
+      res.json({
+        inviteCode: code,
+        expiresAt: expiresAt.toISOString(),
+      });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
+      }
+      res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
+    }
+  });
+
+  // POST /license/v1/invite-code/regenerate — revoke existing and create a new invite code
+  router.post("/invite-code/regenerate", async (req, res) => {
+    try {
+      const data = hostTokenSchema.parse(req.body);
+
+      const rateLimitKey = `invite-regen:${data.hostToken.slice(0, 8)}:${req.ip}`;
+      if (await checkRateLimit(rateLimitKey, "invite-code-regen", 10, 60)) {
+        return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
+      }
+
+      const verified = await verifyHostToken(data.hostToken);
+      if (!verified) {
+        return res.status(401).json({ error: "Invalid or deactivated host token", code: "INVALID_HOST_TOKEN" });
+      }
+
+      const { office } = verified;
+
+      // Revoke all active codes
+      await db
+        .update(portalInviteCodes)
+        .set({ status: "revoked", revokedAt: new Date() })
+        .where(and(eq(portalInviteCodes.officeId, office.id), eq(portalInviteCodes.status, "active")));
+
+      // Create new code
+      const code = generateInviteCode();
+      const codeHash = hashInviteCode(code);
+      const codeLast4 = code.slice(-4);
+      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
+
+      await db.insert(portalInviteCodes).values({
+        officeId: office.id,
+        codeHash,
+        codeLast4,
+        expiresAt,
+        maxUses: 999,
+      });
+
+      res.json({
+        inviteCode: code,
+        expiresAt: expiresAt.toISOString(),
       });
     } catch (error: any) {
       if (error instanceof z.ZodError) {
