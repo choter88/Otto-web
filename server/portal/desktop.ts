@@ -410,12 +410,59 @@ async function consumeClaimHandler(req: any, res: any) {
       }
 
       const [activeHost] = await tx
-        .select({ id: portalHosts.id })
+        .select()
         .from(portalHosts)
         .where(and(eq(portalHosts.officeId, office.id), isNull(portalHosts.deactivatedAt)))
         .limit(1);
 
       if (activeHost) {
+        // Idempotency: same installation retrying after a crash → re-issue token
+        if (activeHost.installationId === data.installationId && activeHost.hostFingerprint256 === data.hostFingerprint256) {
+          const hostToken = generateHostToken();
+          const hostTokenHash = hashHostToken(hostToken);
+          const clientIp = req.ip || req.socket.remoteAddress || null;
+          const now = new Date();
+
+          await tx.update(portalHosts)
+            .set({
+              hostTokenHash,
+              lastCheckinAt: now,
+              appVersion: data.appVersion || activeHost.appVersion,
+              lastSeenIp: clientIp,
+            })
+            .where(eq(portalHosts.id, activeHost.id));
+
+          let claimCreator: { email: string } | null = null;
+          if (claim.createdByUserId) {
+            const [creator] = await tx
+              .select({ email: portalUsers.email })
+              .from(portalUsers)
+              .where(eq(portalUsers.id, claim.createdByUserId))
+              .limit(1);
+            claimCreator = creator ?? null;
+          }
+
+          const status = desktopStatus(office.status);
+          const serverTime = Date.now();
+          const nextCheckinDueAt = getNextCheckinDueAt(serverTime);
+
+          return {
+            ok: true,
+            hostToken,
+            serverTime,
+            nextCheckinDueAt,
+            status,
+            office: {
+              name: office.name,
+              address: office.address,
+              phone: office.phone,
+              portalOfficeId: office.id,
+            },
+            portalUser: claimCreator ? { email: claimCreator.email } : null,
+          };
+        }
+
+        // Different installation trying to activate → real conflict
         throw new ApiError(
           409,
           "HOST_ALREADY_ACTIVATED",
@@ -860,14 +907,61 @@ export function createPortalDesktopRouter(): Router {
           throw new ApiError(402, "SUBSCRIPTION_REQUIRED", "An active subscription is required to activate a Host computer.");
         }
 
-        // Check no active host
+        // Check for existing active host
         const [activeHost] = await tx
-          .select({ id: portalHosts.id })
+          .select()
           .from(portalHosts)
           .where(and(eq(portalHosts.officeId, data.officeId), isNull(portalHosts.deactivatedAt)))
           .limit(1);
 
+        // Get portal user info (needed for both paths)
+        const [user] = await tx
+          .select({ email: portalUsers.email, firstName: portalUsers.firstName, lastName: portalUsers.lastName })
+          .from(portalUsers)
+          .where(eq(portalUsers.id, verified.userId))
+          .limit(1);
+
         if (activeHost) {
+          // Idempotency: if the SAME installation is retrying (e.g. desktop crashed
+          // after portal committed but before persisting the hostToken), re-issue a
+          // new token for the existing host instead of returning 409.
+          if (activeHost.installationId === data.installationId && activeHost.hostFingerprint256 === data.hostFingerprint256) {
+            const hostToken = generateHostToken();
+            const hostTokenHash = hashHostToken(hostToken);
+            const clientIp = req.ip || req.socket?.remoteAddress || null;
+            const now = new Date();
+
+            await tx.update(portalHosts)
+              .set({
+                hostTokenHash,
+                lastCheckinAt: now,
+                appVersion: data.appVersion || activeHost.appVersion,
+                lastSeenIp: clientIp,
+              })
+              .where(eq(portalHosts.id, activeHost.id));
+
+            const status = desktopStatus(office.status);
+            const serverTime = Date.now();
+            const nextCheckinDueAt = getNextCheckinDueAt(serverTime);
+
+            return {
+              ok: true,
+              hostToken,
+              serverTime,
+              nextCheckinDueAt,
+              status,
+              office: {
+                name: office.name,
+                address: office.address,
+                phone: office.phone,
+                email: office.email,
+                portalOfficeId: office.id,
+              },
+              portalUser: user ? { email: user.email, firstName: user.firstName ?? null, lastName: user.lastName ?? null } : null,
+            };
+          }
+
+          // Different installation trying to activate → real conflict
           throw new ApiError(
             409,
             "HOST_ALREADY_ACTIVE",
@@ -875,14 +969,13 @@ export function createPortalDesktopRouter(): Router {
           );
         }
 
-        // Issue claim internally
+        // No active host — proceed with fresh activation
         const { claimCode, claim } = await issueClaimCode({
           officeId: data.officeId,
           createdByUserId: verified.userId,
           purpose: "host_setup",
         }, tx);
 
-        // Immediately consume it
         const normalized = normalizeClaimCode(claimCode);
         const now = new Date();
 
@@ -930,13 +1023,6 @@ export function createPortalDesktopRouter(): Router {
             hostFingerprintPrefix: data.hostFingerprint256.slice(0, 16),
           },
         });
-
-        // Get portal user info
-        const [user] = await tx
-          .select({ email: portalUsers.email, firstName: portalUsers.firstName, lastName: portalUsers.lastName })
-          .from(portalUsers)
-          .where(eq(portalUsers.id, verified.userId))
-          .limit(1);
 
         const status = desktopStatus(office.status);
         const serverTime = Date.now();
