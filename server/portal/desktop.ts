@@ -397,10 +397,12 @@ async function consumeClaimHandler(req: any, res: any) {
         throw new ApiError(410, "CLAIM_EXPIRED", "This claim code has expired. Generate a new code in the portal.", "GENERATE_NEW_CODE");
       }
 
+      // Lock the office row to serialize concurrent activation attempts
       const [office] = await tx
         .select()
         .from(portalOffices)
         .where(eq(portalOffices.id, claim.officeId))
+        .for("update")
         .limit(1);
 
       if (!office) {
@@ -840,11 +842,12 @@ export function createPortalDesktopRouter(): Router {
       await assertOfficeAdmin(verified.userId, data.officeId);
 
       const result = await db.transaction(async (tx) => {
-        // Check office status and subscription
+        // Lock the office row to serialize concurrent activation attempts
         const [office] = await tx
           .select()
           .from(portalOffices)
           .where(eq(portalOffices.id, data.officeId))
+          .for("update")
           .limit(1);
 
         if (!office) {

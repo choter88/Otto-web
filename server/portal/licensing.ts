@@ -133,71 +133,91 @@ export function createLicensingRouter(): Router {
         return res.status(400).json({ error: "Invalid activation code", code: "INVALID_CODE" });
       }
 
-      const [office] = await db.select()
-        .from(portalOffices)
-        .where(eq(portalOffices.id, codeFound.officeId));
+      // Wrap in a transaction with FOR UPDATE to prevent race conditions
+      const activationResult = await db.transaction(async (tx) => {
+        // Lock the office row to serialize concurrent activation attempts
+        const [office] = await tx.select()
+          .from(portalOffices)
+          .where(eq(portalOffices.id, codeFound!.officeId))
+          .for("update");
 
-      if (!office || office.status !== "ACTIVE") {
-        return res.status(400).json({ error: "Office is disabled", code: "OFFICE_DISABLED" });
-      }
-
-      const [existingHost] = await db.select()
-        .from(portalHosts)
-        .where(and(eq(portalHosts.officeId, office.id), isNull(portalHosts.deactivatedAt)));
-
-      if (existingHost) {
-        if (existingHost.installationId !== data.installationId || existingHost.hostFingerprint256 !== data.hostFingerprint256) {
-          return res.status(409).json({
-            error: "Another Host is already activated for this office. Use 'Replace Host' in the portal to deactivate the existing Host first.",
-            code: "HOST_ALREADY_ACTIVATED",
-            message: "Host already activated for this office",
-          });
+        if (!office || office.status !== "ACTIVE") {
+          return { error: true, status: 400, body: { error: "Office is disabled", code: "OFFICE_DISABLED" } } as const;
         }
 
-        const newToken = generateHostToken();
-        const newTokenHash = hashToken(newToken);
+        const [existingHost] = await tx.select()
+          .from(portalHosts)
+          .where(and(eq(portalHosts.officeId, office.id), isNull(portalHosts.deactivatedAt)));
+
+        if (existingHost) {
+          if (existingHost.installationId !== data.installationId || existingHost.hostFingerprint256 !== data.hostFingerprint256) {
+            return {
+              error: true,
+              status: 409,
+              body: {
+                error: "Another Host is already activated for this office. Use 'Replace Host' in the portal to deactivate the existing Host first.",
+                code: "HOST_ALREADY_ACTIVATED",
+                message: "Host already activated for this office",
+              },
+            } as const;
+          }
+
+          const newToken = generateHostToken();
+          const newTokenHash = hashToken(newToken);
+          const now = new Date();
+          const clientIp = req.ip || req.socket.remoteAddress || null;
+
+          await tx.update(portalHosts)
+            .set({
+              hostTokenHash: newTokenHash,
+              lastCheckinAt: now,
+              appVersion: data.appVersion || existingHost.appVersion,
+              lastSeenIp: clientIp,
+            })
+            .where(eq(portalHosts.id, existingHost.id));
+
+          return {
+            error: false,
+            body: {
+              hostToken: newToken,
+              serverTime: Date.now(),
+              nextCheckinDueAt: getNextCheckinDueAt(),
+              status: office.status,
+            },
+          } as const;
+        }
+
+        const hostToken = generateHostToken();
+        const hostTokenHash = hashToken(hostToken);
         const now = new Date();
         const clientIp = req.ip || req.socket.remoteAddress || null;
 
-        await db.update(portalHosts)
-          .set({
-            hostTokenHash: newTokenHash,
-            lastCheckinAt: now,
-            appVersion: data.appVersion || existingHost.appVersion,
-            lastSeenIp: clientIp,
-          })
-          .where(eq(portalHosts.id, existingHost.id));
-
-        return res.json({
-          hostToken: newToken,
-          serverTime: Date.now(),
-          nextCheckinDueAt: getNextCheckinDueAt(),
-          status: office.status,
+        await tx.insert(portalHosts).values({
+          officeId: office.id,
+          installationId: data.installationId,
+          hostFingerprint256: data.hostFingerprint256,
+          hostTokenHash,
+          appVersion: data.appVersion || null,
+          activatedAt: now,
+          lastCheckinAt: now,
+          lastSeenIp: clientIp,
         });
+
+        return {
+          error: false,
+          body: {
+            hostToken,
+            serverTime: Date.now(),
+            nextCheckinDueAt: getNextCheckinDueAt(),
+            status: office.status,
+          },
+        } as const;
+      });
+
+      if (activationResult.error) {
+        return res.status(activationResult.status).json(activationResult.body);
       }
-
-      const hostToken = generateHostToken();
-      const hostTokenHash = hashToken(hostToken);
-      const now = new Date();
-      const clientIp = req.ip || req.socket.remoteAddress || null;
-
-      await db.insert(portalHosts).values({
-        officeId: office.id,
-        installationId: data.installationId,
-        hostFingerprint256: data.hostFingerprint256,
-        hostTokenHash,
-        appVersion: data.appVersion || null,
-        activatedAt: now,
-        lastCheckinAt: now,
-        lastSeenIp: clientIp,
-      });
-
-      res.json({
-        hostToken,
-        serverTime: Date.now(),
-        nextCheckinDueAt: getNextCheckinDueAt(),
-        status: office.status,
-      });
+      res.json(activationResult.body);
     } catch (error: any) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
