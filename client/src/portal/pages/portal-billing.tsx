@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useState, useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { ArrowLeft, CreditCard, ExternalLink, AlertTriangle, Clock } from "lucide-react";
 
@@ -57,6 +57,26 @@ function statusLabel(status: string | null): { text: string; color: string } {
 export default function PortalBilling() {
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+
+  // When Stripe redirects back with ?session_id=..., the subscription may not have
+  // updated yet (webhook is async). Poll a few times to pick up the change.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has("session_id")) return;
+
+    // Remove the query param from the URL without navigating
+    window.history.replaceState({}, "", window.location.pathname);
+
+    let attempts = 0;
+    const poll = setInterval(async () => {
+      attempts++;
+      await queryClient.invalidateQueries({ queryKey: ["/portal/api/offices"] });
+      if (attempts >= 6) clearInterval(poll);
+    }, 3000);
+
+    return () => clearInterval(poll);
+  }, [queryClient]);
 
   const officesQuery = useQuery<PortalOffice[]>({
     queryKey: ["/portal/api/offices"],

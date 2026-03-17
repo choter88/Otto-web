@@ -1,4 +1,4 @@
-import { Router, raw } from "express";
+import { Router } from "express";
 import Stripe from "stripe";
 import { z } from "zod";
 import { db } from "../db";
@@ -242,17 +242,22 @@ export function createBillingRouter(): Router {
 export function createStripeWebhookRouter(): Router {
   const router = Router();
 
-  router.post("/stripe", raw({ type: "application/json" }), async (req, res) => {
+  router.post("/stripe", async (req, res) => {
     const { webhookSecret } = stripeEnv();
     if (!webhookSecret) return res.status(503).send("Webhook not configured");
 
     const sig = req.headers["stripe-signature"];
     if (!sig) return res.status(400).send("Missing stripe-signature header");
 
+    // express.json() already parsed the body, but saved the raw buffer in req.rawBody
+    // via its verify callback. Stripe requires the raw bytes for signature verification.
+    const rawBody = (req as any).rawBody as Buffer | undefined;
+    if (!rawBody) return res.status(400).send("Raw body unavailable");
+
     let event: Stripe.Event;
     try {
       const stripe = getStripe();
-      event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret);
+      event = stripe.webhooks.constructEvent(rawBody, sig, webhookSecret);
     } catch (err: any) {
       return res.status(400).send(`Webhook signature verification failed: ${err.message}`);
     }
