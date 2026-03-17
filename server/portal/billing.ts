@@ -6,10 +6,28 @@ import { portalOfficeAdmins, portalOffices } from "@shared/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import { portalAuthMiddleware } from "./auth";
 
+const isProd = process.env.REPLIT_DEPLOYMENT === "1";
+
+function stripeEnv() {
+  const secretKey = isProd
+    ? process.env.STRIPE_SECRET_KEY_LIVE
+    : process.env.STRIPE_SECRET_KEY_TEST;
+  const priceId = isProd
+    ? process.env.STRIPE_PRICE_ID_LIVE
+    : process.env.STRIPE_PRICE_ID_TEST;
+  const webhookSecret = isProd
+    ? process.env.STRIPE_WEBHOOK_SECRET_LIVE
+    : process.env.STRIPE_WEBHOOK_SECRET_TEST;
+  return { secretKey, priceId, webhookSecret };
+}
+
 function getStripe(): Stripe {
-  const key = process.env.STRIPE_SECRET_KEY;
-  if (!key) throw new Error("STRIPE_SECRET_KEY is not configured");
-  return new Stripe(key);
+  const { secretKey } = stripeEnv();
+  if (!secretKey) {
+    const label = isProd ? "STRIPE_SECRET_KEY_LIVE" : "STRIPE_SECRET_KEY_TEST";
+    throw new Error(`${label} is not configured`);
+  }
+  return new Stripe(secretKey);
 }
 
 /** In Stripe v20, current_period_end moved from Subscription to SubscriptionItem */
@@ -83,7 +101,7 @@ export function createBillingRouter(): Router {
   // POST /portal/api/billing/create-checkout-session
   router.post("/create-checkout-session", portalAuthMiddleware, async (req: any, res) => {
     try {
-      const priceId = process.env.STRIPE_PRICE_ID;
+      const { priceId } = stripeEnv();
       if (!priceId) return res.status(503).json({ error: "Billing is not configured" });
 
       const userId = req.session.portalUserId as string;
@@ -180,7 +198,7 @@ export function createStripeWebhookRouter(): Router {
   const router = Router();
 
   router.post("/stripe", raw({ type: "application/json" }), async (req, res) => {
-    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    const { webhookSecret } = stripeEnv();
     if (!webhookSecret) return res.status(503).send("Webhook not configured");
 
     const sig = req.headers["stripe-signature"];
