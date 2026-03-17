@@ -962,6 +962,12 @@ export function createPortalDesktopRouter(): Router {
           }
 
           // Different installation trying to activate → real conflict
+          console.error(`[issue-and-consume] HOST_ALREADY_ACTIVE for office ${data.officeId}:`,
+            `existing installationId=${activeHost.installationId?.slice(0, 12)}…`,
+            `request installationId=${data.installationId?.slice(0, 12)}…`,
+            `existing fingerprint=${activeHost.hostFingerprint256?.slice(0, 12)}…`,
+            `request fingerprint=${data.hostFingerprint256?.slice(0, 12)}…`,
+            `host activated at=${activeHost.activatedAt}`);
           throw new ApiError(
             409,
             "HOST_ALREADY_ACTIVE",
