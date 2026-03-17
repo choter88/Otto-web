@@ -265,6 +265,28 @@ export function createLicensingRouter(): Router {
         return res.status(400).json({ error: "Office not found", code: "OFFICE_NOT_FOUND" });
       }
 
+      // Lazy grace period enforcement: if past_due and grace expired, disable now
+      const GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
+      let effectiveStatus = office.status;
+
+      if (office.subscriptionStatus === "past_due" && office.pastDueAt) {
+        if (Date.now() - office.pastDueAt.getTime() > GRACE_PERIOD_MS) {
+          // Grace period expired — disable office
+          effectiveStatus = "DISABLED";
+          await db.update(portalOffices)
+            .set({ status: "DISABLED" })
+            .where(eq(portalOffices.id, office.id));
+        } else if (office.status !== "DISABLED") {
+          // Within grace window — signal the desktop to show a warning
+          effectiveStatus = "GRACE";
+          if (office.status !== "GRACE") {
+            await db.update(portalOffices)
+              .set({ status: "GRACE" })
+              .where(eq(portalOffices.id, office.id));
+          }
+        }
+      }
+
       const now = new Date();
       const clientIp = req.ip || req.socket.remoteAddress || null;
 
@@ -302,7 +324,7 @@ export function createLicensingRouter(): Router {
       res.json({
         serverTime: Date.now(),
         nextCheckinDueAt: getNextCheckinDueAt(),
-        status: office.status,
+        status: effectiveStatus,
         currentInviteCodeLast4: activeInvite?.codeLast4 ?? null,
       });
     } catch (error: any) {

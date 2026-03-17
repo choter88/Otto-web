@@ -222,6 +222,28 @@ cron.schedule('0 1 * * *', async () => {
   }
 });
 
+// Grace period enforcement + webhook event cleanup — runs daily at 00:30 UTC
+cron.schedule('30 0 * * *', async () => {
+  console.log('Running grace period enforcement and webhook cleanup...');
+  try {
+    const { enforceExpiredGracePeriods, pruneOldWebhookEvents } = await import('./portal/billing');
+
+    const disabledCount = await enforceExpiredGracePeriods();
+    if (disabledCount > 0) {
+      console.log(`Grace period enforcement: disabled ${disabledCount} office(s) with expired grace periods.`);
+    }
+
+    const prunedCount = await pruneOldWebhookEvents();
+    if (prunedCount > 0) {
+      console.log(`Webhook cleanup: pruned ${prunedCount} event(s) older than 30 days.`);
+    }
+
+    console.log('Grace period enforcement and webhook cleanup completed.');
+  } catch (error) {
+    console.error('Grace period enforcement / webhook cleanup failed:', error);
+  }
+});
+
 export function startBackgroundJobs() {
-  console.log('Background jobs scheduled - Overdue detection at midnight, Analytics at 1 AM');
+  console.log('Background jobs scheduled - Overdue detection at midnight, Analytics at 1 AM, Grace period enforcement at 00:30');
 }

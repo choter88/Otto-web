@@ -305,7 +305,14 @@ export const portalOffices = pgTable("portal_offices", {
   trialEndsAt: timestamp("trial_ends_at"),
   currentPeriodEnd: timestamp("current_period_end"),
   planTier: text("plan_tier").default("standard"),
+  pastDueAt: timestamp("past_due_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const stripeWebhookEvents = pgTable("stripe_webhook_events", {
+  eventId: varchar("event_id", { length: 255 }).primaryKey(),
+  eventType: varchar("event_type", { length: 100 }).notNull(),
+  processedAt: timestamp("processed_at").defaultNow().notNull(),
 });
 
 export const portalOfficeAdmins = pgTable("portal_office_admins", {

@@ -2,11 +2,12 @@ import { Router, raw } from "express";
 import Stripe from "stripe";
 import { z } from "zod";
 import { db } from "../db";
-import { portalOfficeAdmins, portalOffices } from "@shared/schema";
-import { and, eq, inArray } from "drizzle-orm";
+import { portalOfficeAdmins, portalOffices, stripeWebhookEvents } from "@shared/schema";
+import { and, eq, inArray, lt, isNull, isNotNull, sql } from "drizzle-orm";
 import { portalAuthMiddleware } from "./auth";
 
 const isProd = process.env.REPLIT_DEPLOYMENT === "1";
+const GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 function stripeEnv() {
   const secretKey = isProd
@@ -54,7 +55,10 @@ function getInvoiceSubscriptionId(invoice: Stripe.Invoice): string | null {
  */
 export async function syncLicenseStatusFromSubscription(officeId: string): Promise<void> {
   const [office] = await db
-    .select({ subscriptionStatus: portalOffices.subscriptionStatus })
+    .select({
+      subscriptionStatus: portalOffices.subscriptionStatus,
+      pastDueAt: portalOffices.pastDueAt,
+    })
     .from(portalOffices)
     .where(eq(portalOffices.id, officeId))
     .limit(1);
@@ -69,10 +73,16 @@ export async function syncLicenseStatusFromSubscription(officeId: string): Promi
     case "active":
       newStatus = "ACTIVE";
       break;
-    case "past_due":
-      // Grace period — keep active, do not immediately disable
-      newStatus = "ACTIVE";
+    case "past_due": {
+      // Grace period — check if expired
+      const pastDueAt = office.pastDueAt;
+      if (pastDueAt && Date.now() - pastDueAt.getTime() > GRACE_PERIOD_MS) {
+        newStatus = "DISABLED";
+      } else {
+        newStatus = "GRACE";
+      }
       break;
+    }
     case "canceled":
     case "unpaid":
     default:
@@ -84,6 +94,41 @@ export async function syncLicenseStatusFromSubscription(officeId: string): Promi
     .update(portalOffices)
     .set({ status: newStatus })
     .where(eq(portalOffices.id, officeId));
+}
+
+/**
+ * Disables offices whose grace period has expired.
+ * Called by the daily cron job as a safety net for offices whose host isn't checking in.
+ */
+export async function enforceExpiredGracePeriods(): Promise<number> {
+  const cutoff = new Date(Date.now() - GRACE_PERIOD_MS);
+  const expired = await db
+    .update(portalOffices)
+    .set({ status: "DISABLED" })
+    .where(
+      and(
+        eq(portalOffices.subscriptionStatus, "past_due"),
+        isNotNull(portalOffices.pastDueAt),
+        lt(portalOffices.pastDueAt, cutoff),
+        sql`${portalOffices.status} != 'DISABLED'`
+      )
+    )
+    .returning({ id: portalOffices.id });
+
+  return expired.length;
+}
+
+/**
+ * Prunes webhook events older than 30 days.
+ */
+export async function pruneOldWebhookEvents(): Promise<number> {
+  const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const deleted = await db
+    .delete(stripeWebhookEvents)
+    .where(lt(stripeWebhookEvents.processedAt, cutoff))
+    .returning({ eventId: stripeWebhookEvents.eventId });
+
+  return deleted.length;
 }
 
 async function getFirstAdminOfficeId(userId: string): Promise<string | null> {
@@ -212,6 +257,17 @@ export function createStripeWebhookRouter(): Router {
       return res.status(400).send(`Webhook signature verification failed: ${err.message}`);
     }
 
+    // Webhook idempotency: skip already-processed events
+    const [existing] = await db
+      .select({ eventId: stripeWebhookEvents.eventId })
+      .from(stripeWebhookEvents)
+      .where(eq(stripeWebhookEvents.eventId, event.id))
+      .limit(1);
+
+    if (existing) {
+      return res.json({ received: true });
+    }
+
     try {
       switch (event.type) {
         case "checkout.session.completed": {
@@ -247,19 +303,27 @@ export function createStripeWebhookRouter(): Router {
         case "customer.subscription.updated": {
           const subscription = event.data.object as Stripe.Subscription;
           const [office] = await db
-            .select({ id: portalOffices.id })
+            .select({ id: portalOffices.id, pastDueAt: portalOffices.pastDueAt })
             .from(portalOffices)
             .where(eq(portalOffices.stripeSubscriptionId, subscription.id))
             .limit(1);
 
           if (office) {
+            const updates: Record<string, any> = {
+              subscriptionStatus: subscription.status,
+              currentPeriodEnd: getSubscriptionPeriodEnd(subscription),
+              trialEndsAt: subscription.trial_end ? new Date(subscription.trial_end * 1000) : null,
+            };
+
+            if (subscription.status === "past_due" && !office.pastDueAt) {
+              updates.pastDueAt = new Date();
+            } else if (subscription.status !== "past_due") {
+              updates.pastDueAt = null;
+            }
+
             await db
               .update(portalOffices)
-              .set({
-                subscriptionStatus: subscription.status,
-                currentPeriodEnd: getSubscriptionPeriodEnd(subscription),
-                trialEndsAt: subscription.trial_end ? new Date(subscription.trial_end * 1000) : null,
-              })
+              .set(updates)
               .where(eq(portalOffices.id, office.id));
 
             await syncLicenseStatusFromSubscription(office.id);
@@ -305,6 +369,7 @@ export function createStripeWebhookRouter(): Router {
               .set({
                 subscriptionStatus: "active",
                 currentPeriodEnd: getSubscriptionPeriodEnd(subscription),
+                pastDueAt: null, // Payment recovered — clear grace period
               })
               .where(eq(portalOffices.id, office.id));
 
@@ -319,21 +384,36 @@ export function createStripeWebhookRouter(): Router {
           if (!subscriptionId) break;
 
           const [office] = await db
-            .select({ id: portalOffices.id })
+            .select({ id: portalOffices.id, pastDueAt: portalOffices.pastDueAt })
             .from(portalOffices)
             .where(eq(portalOffices.stripeSubscriptionId, subscriptionId))
             .limit(1);
 
           if (office) {
+            const updates: Record<string, any> = { subscriptionStatus: "past_due" };
+            // Only set pastDueAt on first failure — preserve the original timestamp
+            if (!office.pastDueAt) {
+              updates.pastDueAt = new Date();
+            }
             await db
               .update(portalOffices)
-              .set({ subscriptionStatus: "past_due" })
+              .set(updates)
               .where(eq(portalOffices.id, office.id));
 
             await syncLicenseStatusFromSubscription(office.id);
           }
           break;
         }
+      }
+
+      // Record event as processed for idempotency
+      try {
+        await db.insert(stripeWebhookEvents).values({
+          eventId: event.id,
+          eventType: event.type,
+        });
+      } catch {
+        // Ignore unique constraint violation from concurrent duplicate delivery
       }
 
       res.json({ received: true });
