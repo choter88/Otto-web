@@ -59,23 +59,41 @@ export default function PortalBilling() {
   const [error, setError] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
-  // When Stripe redirects back with ?session_id=..., the subscription may not have
-  // updated yet (webhook is async). Poll a few times to pick up the change.
+  // Scenario A — this tab was redirected from Stripe (new tab flow).
+  // Poll until the webhook has updated the subscription, then broadcast to other tabs.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (!params.has("session_id")) return;
-
-    // Remove the query param from the URL without navigating
     window.history.replaceState({}, "", window.location.pathname);
 
     let attempts = 0;
     const poll = setInterval(async () => {
       attempts++;
       await queryClient.invalidateQueries({ queryKey: ["/portal/api/offices"] });
-      if (attempts >= 6) clearInterval(poll);
+      const data = queryClient.getQueryData<PortalOffice[]>(["/portal/api/offices"]);
+      const status = data?.[0]?.subscriptionStatus;
+      // Once no longer trialing/null, payment is confirmed — signal other tabs
+      if (status && status !== "trialing") {
+        localStorage.setItem("otto_subscription_updated", String(Date.now()));
+        clearInterval(poll);
+        return;
+      }
+      if (attempts >= 10) clearInterval(poll);
     }, 3000);
 
     return () => clearInterval(poll);
+  }, [queryClient]);
+
+  // Scenario B — this is the original tab that opened checkout in a new tab.
+  // Listen for the cross-tab localStorage signal and immediately refetch.
+  useEffect(() => {
+    function onStorage(e: StorageEvent) {
+      if (e.key === "otto_subscription_updated") {
+        queryClient.invalidateQueries({ queryKey: ["/portal/api/offices"] });
+      }
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, [queryClient]);
 
   const officesQuery = useQuery<PortalOffice[]>({
@@ -101,7 +119,7 @@ export default function PortalBilling() {
       });
       const data = await res.json();
       if (data.url) {
-        window.location.href = data.url;
+        window.open(data.url, "_blank", "noopener");
       } else {
         setError(data.error || "Failed to start checkout");
       }
