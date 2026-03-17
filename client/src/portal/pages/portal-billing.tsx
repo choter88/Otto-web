@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { ArrowLeft, CreditCard, ExternalLink, AlertTriangle } from "lucide-react";
+import { ArrowLeft, CreditCard, ExternalLink, AlertTriangle, Clock } from "lucide-react";
 
 type PortalOffice = {
   id: string;
@@ -31,6 +31,12 @@ function formatDate(iso: string | null): string {
   });
 }
 
+function trialDaysRemaining(trialEndsAt: string | null): number {
+  if (!trialEndsAt) return 0;
+  const ms = new Date(trialEndsAt).getTime() - Date.now();
+  return Math.max(0, Math.ceil(ms / (1000 * 60 * 60 * 24)));
+}
+
 function statusLabel(status: string | null): { text: string; color: string } {
   switch (status) {
     case "active":
@@ -44,12 +50,13 @@ function statusLabel(status: string | null): { text: string; color: string } {
     case "unpaid":
       return { text: "Unpaid", color: "text-red-700 bg-red-50 border-red-200" };
     default:
-      return { text: status || "Unknown", color: "text-gray-700 bg-gray-50 border-gray-200" };
+      return { text: status || "No subscription", color: "text-gray-700 bg-gray-50 border-gray-200" };
   }
 }
 
 export default function PortalBilling() {
   const [loading, setLoading] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const officesQuery = useQuery<PortalOffice[]>({
     queryKey: ["/portal/api/offices"],
@@ -61,30 +68,12 @@ export default function PortalBilling() {
   });
 
   const offices = officesQuery.data ?? [];
-  const office = offices[0]; // Primary office
+  const office = offices[0];
 
-  async function handleManageBilling() {
+  async function startCheckout() {
     if (!office) return;
-    setLoading("manage");
-    try {
-      const res = await portalFetch("/portal/api/billing/create-portal-session", {
-        method: "POST",
-        body: JSON.stringify({ officeId: office.id }),
-      });
-      const data = await res.json();
-      if (data.url) {
-        window.location.href = data.url;
-      } else {
-        alert(data.error || "Failed to open billing portal");
-      }
-    } finally {
-      setLoading(null);
-    }
-  }
-
-  async function handleReactivate() {
-    if (!office) return;
-    setLoading("reactivate");
+    setLoading("checkout");
+    setError(null);
     try {
       const res = await portalFetch("/portal/api/billing/create-checkout-session", {
         method: "POST",
@@ -94,7 +83,27 @@ export default function PortalBilling() {
       if (data.url) {
         window.location.href = data.url;
       } else {
-        alert(data.error || "Failed to start checkout");
+        setError(data.error || "Failed to start checkout");
+      }
+    } finally {
+      setLoading(null);
+    }
+  }
+
+  async function handleManageBilling() {
+    if (!office) return;
+    setLoading("manage");
+    setError(null);
+    try {
+      const res = await portalFetch("/portal/api/billing/create-portal-session", {
+        method: "POST",
+        body: JSON.stringify({ officeId: office.id }),
+      });
+      const data = await res.json();
+      if (data.url) {
+        window.location.href = data.url;
+      } else {
+        setError(data.error || "Failed to open billing portal");
       }
     } finally {
       setLoading(null);
@@ -122,10 +131,15 @@ export default function PortalBilling() {
     );
   }
 
-  const status = statusLabel(office.subscriptionStatus);
-  const isCanceledOrUnpaid = office.subscriptionStatus === "canceled" || office.subscriptionStatus === "unpaid";
-  const isTrialing = office.subscriptionStatus === "trialing";
+  const subStatus = office.subscriptionStatus;
+  const status = statusLabel(subStatus);
+  const isTrialing = subStatus === "trialing" || subStatus === null;
+  const isActive = subStatus === "active";
+  const isCanceledOrUnpaid = subStatus === "canceled" || subStatus === "unpaid";
+  const isPastDue = subStatus === "past_due";
   const hasStripeCustomer = !!office.stripeCustomerId;
+  const daysLeft = trialDaysRemaining(office.trialEndsAt);
+  const trialExpired = isTrialing && office.trialEndsAt && daysLeft === 0;
 
   return (
     <div className="min-h-screen bg-gray-50 p-8">
@@ -137,6 +151,72 @@ export default function PortalBilling() {
         <h1 className="text-2xl font-bold text-gray-900 mb-1">Billing</h1>
         <p className="text-gray-500 mb-8">{office.name}</p>
 
+        {/* Trial callout */}
+        {isTrialing && !trialExpired && (
+          <div className="bg-blue-50 border border-blue-200 rounded-lg p-5 mb-6">
+            <div className="flex items-start gap-3">
+              <Clock className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-blue-900">
+                  {office.trialEndsAt
+                    ? `${daysLeft} day${daysLeft !== 1 ? "s" : ""} remaining in your free trial`
+                    : "You're on a free trial"}
+                </p>
+                {office.trialEndsAt && (
+                  <p className="text-sm text-blue-700 mt-0.5">
+                    Trial ends {formatDate(office.trialEndsAt)}. Add a payment method to keep Otto running after your trial.
+                  </p>
+                )}
+                <button
+                  onClick={startCheckout}
+                  disabled={loading === "checkout"}
+                  data-testid="button-start-subscription"
+                  className="mt-3 inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 disabled:opacity-50"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  {loading === "checkout" ? "Opening checkout..." : "Add Payment Method"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Trial expired callout */}
+        {trialExpired && (
+          <div className="bg-red-50 border border-red-200 rounded-lg p-5 mb-6">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-red-900">Your free trial has ended</p>
+                <p className="text-sm text-red-700 mt-0.5">Subscribe to restore access to your Otto dashboard.</p>
+                <button
+                  onClick={startCheckout}
+                  disabled={loading === "checkout"}
+                  data-testid="button-subscribe-after-trial"
+                  className="mt-3 inline-flex items-center gap-2 px-4 py-2 bg-red-600 text-white text-sm font-medium rounded-lg hover:bg-red-700 disabled:opacity-50"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  {loading === "checkout" ? "Opening checkout..." : "Subscribe Now"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Past due callout */}
+        {isPastDue && (
+          <div className="bg-amber-50 border border-amber-200 rounded-lg p-5 mb-6">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-amber-900">Payment past due</p>
+                <p className="text-sm text-amber-700 mt-0.5">Please update your payment method to avoid losing access.</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Subscription info card */}
         <div className="bg-white rounded-lg border border-gray-200 p-6 mb-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-semibold text-gray-900">Subscription</h2>
@@ -158,7 +238,7 @@ export default function PortalBilling() {
               </div>
             )}
 
-            {!isTrialing && office.currentPeriodEnd && (
+            {isActive && office.currentPeriodEnd && (
               <div className="flex justify-between">
                 <dt className="text-gray-500">Next billing date</dt>
                 <dd className="text-gray-900 font-medium">{formatDate(office.currentPeriodEnd)}</dd>
@@ -167,11 +247,13 @@ export default function PortalBilling() {
           </dl>
         </div>
 
+        {/* Actions */}
         <div className="space-y-3">
-          {hasStripeCustomer && !isCanceledOrUnpaid && (
+          {hasStripeCustomer && (isActive || isPastDue) && (
             <button
               onClick={handleManageBilling}
               disabled={loading === "manage"}
+              data-testid="button-manage-billing"
               className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
             >
               <CreditCard className="w-4 h-4" />
@@ -182,48 +264,54 @@ export default function PortalBilling() {
 
           {isCanceledOrUnpaid && (
             <button
-              onClick={handleReactivate}
-              disabled={loading === "reactivate"}
+              onClick={startCheckout}
+              disabled={loading === "checkout"}
+              data-testid="button-reactivate"
               className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 border border-blue-600 rounded-lg text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
             >
-              {loading === "reactivate" ? "Opening checkout..." : "Reactivate Subscription"}
+              {loading === "checkout" ? "Opening checkout..." : "Reactivate Subscription"}
             </button>
           )}
         </div>
+
+        {error && (
+          <p className="mt-4 text-sm text-red-600">{error}</p>
+        )}
       </div>
     </div>
   );
 }
 
 /**
- * Banner component to show on the dashboard when billing needs attention.
- * Import and render this at the top of the dashboard page.
+ * Banner shown on the dashboard when billing needs attention.
  */
 export function BillingBanner({ offices }: { offices: Array<{ subscriptionStatus: string | null; trialEndsAt: string | null }> }) {
   const office = offices[0];
   if (!office) return null;
 
   const isPastDue = office.subscriptionStatus === "past_due";
-  const isTrialing = office.subscriptionStatus === "trialing";
-  const trialEndingSoon =
-    isTrialing &&
-    office.trialEndsAt &&
-    new Date(office.trialEndsAt).getTime() - Date.now() < 3 * 24 * 60 * 60 * 1000;
+  const isTrialing = office.subscriptionStatus === "trialing" || office.subscriptionStatus === null;
+  const daysLeft = trialDaysRemaining(office.trialEndsAt);
+  const trialEndingSoon = isTrialing && office.trialEndsAt && daysLeft <= 7;
 
   if (!isPastDue && !trialEndingSoon) return null;
 
+  const daysText = daysLeft === 0
+    ? "today"
+    : daysLeft === 1
+    ? "tomorrow"
+    : `in ${daysLeft} days`;
+
   return (
     <div className={`rounded-lg border p-4 mb-6 flex items-start gap-3 ${
-      isPastDue
-        ? "bg-amber-50 border-amber-200"
-        : "bg-blue-50 border-blue-200"
+      isPastDue ? "bg-amber-50 border-amber-200" : "bg-blue-50 border-blue-200"
     }`}>
       <AlertTriangle className={`w-5 h-5 flex-shrink-0 mt-0.5 ${isPastDue ? "text-amber-600" : "text-blue-600"}`} />
       <div>
         <p className={`text-sm font-medium ${isPastDue ? "text-amber-800" : "text-blue-800"}`}>
           {isPastDue
             ? "Your payment is past due. Update your billing information to keep Otto running."
-            : `Your free trial ends ${formatDate(office.trialEndsAt)}. Add a payment method to continue using Otto.`
+            : `Your free trial ends ${daysText}. Add a payment method to continue using Otto.`
           }
         </p>
         <Link
