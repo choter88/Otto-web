@@ -922,57 +922,15 @@ export function createPortalDesktopRouter(): Router {
           .limit(1);
 
         if (activeHost) {
-          // Idempotency: if the SAME installation is retrying (e.g. desktop crashed
-          // after portal committed but before persisting the hostToken), re-issue a
-          // new token for the existing host instead of returning 409.
-          if (activeHost.installationId === data.installationId && activeHost.hostFingerprint256 === data.hostFingerprint256) {
-            const hostToken = generateHostToken();
-            const hostTokenHash = hashHostToken(hostToken);
-            const clientIp = req.ip || req.socket?.remoteAddress || null;
-            const now = new Date();
-
-            await tx.update(portalHosts)
-              .set({
-                hostTokenHash,
-                lastCheckinAt: now,
-                appVersion: data.appVersion || activeHost.appVersion,
-                lastSeenIp: clientIp,
-              })
-              .where(eq(portalHosts.id, activeHost.id));
-
-            const status = desktopStatus(office.status);
-            const serverTime = Date.now();
-            const nextCheckinDueAt = getNextCheckinDueAt(serverTime);
-
-            return {
-              ok: true,
-              hostToken,
-              serverTime,
-              nextCheckinDueAt,
-              status,
-              office: {
-                name: office.name,
-                address: office.address,
-                phone: office.phone,
-                email: office.email,
-                portalOfficeId: office.id,
-              },
-              portalUser: user ? { email: user.email, firstName: user.firstName ?? null, lastName: user.lastName ?? null } : null,
-            };
-          }
-
-          // Different installation trying to activate → real conflict
-          console.error(`[issue-and-consume] HOST_ALREADY_ACTIVE for office ${data.officeId}:`,
-            `existing installationId=${activeHost.installationId?.slice(0, 12)}…`,
-            `request installationId=${data.installationId?.slice(0, 12)}…`,
-            `existing fingerprint=${activeHost.hostFingerprint256?.slice(0, 12)}…`,
-            `request fingerprint=${data.hostFingerprint256?.slice(0, 12)}…`,
-            `host activated at=${activeHost.activatedAt}`);
-          throw new ApiError(
-            409,
-            "HOST_ALREADY_ACTIVE",
-            "Use Replace Host to move Otto to a new computer",
-          );
+          // This endpoint is owner/admin-authenticated (desktop token + assertOfficeAdmin).
+          // If the owner is explicitly setting up their office, deactivate the stale host
+          // and proceed with fresh activation. This handles the case where the desktop
+          // crashed after the portal committed a host row but before persisting the token,
+          // and the app generates new installationId/fingerprint on restart.
+          console.log(`[issue-and-consume] Deactivating stale host ${activeHost.id} for office ${data.officeId} (activated ${activeHost.activatedAt})`);
+          await tx.update(portalHosts)
+            .set({ deactivatedAt: new Date() })
+            .where(eq(portalHosts.id, activeHost.id));
         }
 
         // No active host — proceed with fresh activation
