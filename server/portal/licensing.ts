@@ -183,6 +183,7 @@ export function createLicensingRouter(): Router {
               serverTime: Date.now(),
               nextCheckinDueAt: getNextCheckinDueAt(),
               status: office.status,
+              currentPeriodEnd: office.currentPeriodEnd ? office.currentPeriodEnd.getTime() : null,
             },
           } as const;
         }
@@ -210,6 +211,7 @@ export function createLicensingRouter(): Router {
             serverTime: Date.now(),
             nextCheckinDueAt: getNextCheckinDueAt(),
             status: office.status,
+            currentPeriodEnd: office.currentPeriodEnd ? office.currentPeriodEnd.getTime() : null,
           },
         } as const;
       });
@@ -326,6 +328,7 @@ export function createLicensingRouter(): Router {
         nextCheckinDueAt: getNextCheckinDueAt(),
         status: effectiveStatus,
         currentInviteCodeLast4: activeInvite?.codeLast4 ?? null,
+        currentPeriodEnd: office.currentPeriodEnd ? office.currentPeriodEnd.getTime() : null,
       });
     } catch (error: any) {
       if (error instanceof z.ZodError) {

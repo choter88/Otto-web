@@ -21,7 +21,7 @@ export function mountPortalRoutes(app: any) {
     rolling: true,
     cookie: {
       httpOnly: true,
-      maxAge: 1000 * 60 * 60 * 24,
+      maxAge: 1000 * 60 * 60,
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
       path: "/portal",

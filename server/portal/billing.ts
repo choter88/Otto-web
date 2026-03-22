@@ -2,9 +2,10 @@ import { Router } from "express";
 import Stripe from "stripe";
 import { z } from "zod";
 import { db } from "../db";
-import { portalOfficeAdmins, portalOffices, stripeWebhookEvents } from "@shared/schema";
+import { portalIdempotencyCache, portalOfficeAdmins, portalOffices, stripeWebhookEvents } from "@shared/schema";
 import { and, eq, inArray, lt, isNull, isNotNull, sql } from "drizzle-orm";
 import { portalAuthMiddleware } from "./auth";
+import { retryStripeCall, stripeErrorResponse } from "./stripe-helpers";
 
 const isProd = process.env.REPLIT_DEPLOYMENT === "1";
 const GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -131,6 +132,18 @@ export async function pruneOldWebhookEvents(): Promise<number> {
   return deleted.length;
 }
 
+/**
+ * Prunes expired idempotency cache entries.
+ */
+export async function pruneExpiredIdempotencyCache(): Promise<number> {
+  const deleted = await db
+    .delete(portalIdempotencyCache)
+    .where(lt(portalIdempotencyCache.expiresAt, new Date()))
+    .returning({ key: portalIdempotencyCache.key });
+
+  return deleted.length;
+}
+
 async function getFirstAdminOfficeId(userId: string): Promise<string | null> {
   const [admin] = await db
     .select({ officeId: portalOfficeAdmins.officeId })
@@ -175,10 +188,12 @@ export function createBillingRouter(): Router {
       // Create or retrieve Stripe customer
       let customerId = office.stripeCustomerId;
       if (!customerId) {
-        const customer = await stripe.customers.create({
-          email: req.portalUser.email,
-          metadata: { portalOfficeId: officeId },
-        });
+        const customer = await retryStripeCall(() =>
+          stripe.customers.create(
+            { email: req.portalUser.email, metadata: { portalOfficeId: officeId } },
+            { idempotencyKey: `create-customer-${officeId}` },
+          ),
+        );
         customerId = customer.id;
         await db
           .update(portalOffices)
@@ -187,21 +202,23 @@ export function createBillingRouter(): Router {
       }
 
       const origin = `${req.protocol}://${req.get("host")}`;
-      const session = await stripe.checkout.sessions.create({
-        customer: customerId,
-        mode: "subscription",
-        line_items: [{ price: priceId, quantity: 1 }],
-        subscription_data: {
-          trial_period_days: 14,
-        },
-        success_url: `${origin}/portal/billing?session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${origin}/portal/billing`,
-        client_reference_id: officeId,
-      });
+      const session = await retryStripeCall(() =>
+        stripe.checkout.sessions.create({
+          customer: customerId!,
+          mode: "subscription",
+          line_items: [{ price: priceId, quantity: 1 }],
+          subscription_data: {
+            trial_period_days: 14,
+          },
+          success_url: `${origin}/portal/billing?session_id={CHECKOUT_SESSION_ID}`,
+          cancel_url: `${origin}/portal/billing`,
+          client_reference_id: officeId,
+        }),
+      );
 
       res.json({ url: session.url });
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      stripeErrorResponse(res, error);
     }
   });
 
@@ -224,14 +241,16 @@ export function createBillingRouter(): Router {
 
       const stripe = getStripe();
       const origin = `${req.protocol}://${req.get("host")}`;
-      const session = await stripe.billingPortal.sessions.create({
-        customer: office.stripeCustomerId,
-        return_url: `${origin}/portal/billing`,
-      });
+      const session = await retryStripeCall(() =>
+        stripe.billingPortal.sessions.create({
+          customer: office.stripeCustomerId!,
+          return_url: `${origin}/portal/billing`,
+        }),
+      );
 
       res.json({ url: session.url });
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      stripeErrorResponse(res, error);
     }
   });
 
@@ -288,7 +307,9 @@ export function createStripeWebhookRouter(): Router {
 
           if (!subscriptionId) break;
 
-          const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+          const subscription = await retryStripeCall(() =>
+            stripe.subscriptions.retrieve(subscriptionId!),
+          );
 
           await db
             .update(portalOffices)
@@ -368,7 +389,9 @@ export function createStripeWebhookRouter(): Router {
 
           if (office) {
             const stripe = getStripe();
-            const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+            const subscription = await retryStripeCall(() =>
+              stripe.subscriptions.retrieve(subscriptionId!),
+            );
             await db
               .update(portalOffices)
               .set({

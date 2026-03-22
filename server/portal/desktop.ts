@@ -1,12 +1,13 @@
 import { Router } from "express";
 import { createHash, randomBytes } from "crypto";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
 import {
   portalAuditEvents,
   portalDesktopClaims,
   portalHosts,
+  portalIdempotencyCache,
   portalOfficeAdmins,
   portalOffices,
   portalUsers,
@@ -860,6 +861,7 @@ export function createPortalDesktopRouter(): Router {
     installationId: z.string().min(3, "Installation ID is required"),
     hostFingerprint256: z.string().min(8, "Host fingerprint is required"),
     appVersion: z.string().max(64).optional(),
+    idempotencyKey: z.string().max(128).optional(),
   });
 
   router.post("/claims/issue-and-consume", async (req: any, res) => {
@@ -884,6 +886,23 @@ export function createPortalDesktopRouter(): Router {
       }
 
       const data = issueAndConsumeSchema.parse(req.body);
+
+      // Idempotency: if the client sent an idempotencyKey and we have a cached response, return it.
+      if (data.idempotencyKey) {
+        const cacheKey = `iac:${data.officeId}:${data.idempotencyKey}`;
+        const [cached] = await db
+          .select()
+          .from(portalIdempotencyCache)
+          .where(eq(portalIdempotencyCache.key, cacheKey))
+          .limit(1);
+        if (cached && cached.expiresAt > new Date()) {
+          try {
+            return res.status(200).json(JSON.parse(cached.responseJson));
+          } catch {
+            // corrupted cache entry — fall through to re-execute
+          }
+        }
+      }
 
       // Verify user is admin/owner of this office
       await assertOfficeAdmin(verified.userId, data.officeId);
@@ -1008,6 +1027,23 @@ export function createPortalDesktopRouter(): Router {
           portalUser: user ? { email: user.email, firstName: user.firstName ?? null, lastName: user.lastName ?? null } : null,
         };
       });
+
+      // Cache the response for idempotency replay
+      if (data.idempotencyKey) {
+        const cacheKey = `iac:${data.officeId}:${data.idempotencyKey}`;
+        const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour TTL
+        try {
+          await db
+            .insert(portalIdempotencyCache)
+            .values({ key: cacheKey, responseJson: JSON.stringify(result), expiresAt })
+            .onConflictDoUpdate({
+              target: portalIdempotencyCache.key,
+              set: { responseJson: JSON.stringify(result), expiresAt },
+            });
+        } catch {
+          // non-critical — activation succeeded, just cache failed
+        }
+      }
 
       res.status(200).json(result);
     } catch (error) {

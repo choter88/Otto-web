@@ -226,7 +226,7 @@ cron.schedule('0 1 * * *', async () => {
 cron.schedule('30 0 * * *', async () => {
   console.log('Running grace period enforcement and webhook cleanup...');
   try {
-    const { enforceExpiredGracePeriods, pruneOldWebhookEvents } = await import('./portal/billing');
+    const { enforceExpiredGracePeriods, pruneOldWebhookEvents, pruneExpiredIdempotencyCache } = await import('./portal/billing');
 
     const disabledCount = await enforceExpiredGracePeriods();
     if (disabledCount > 0) {
@@ -238,7 +238,12 @@ cron.schedule('30 0 * * *', async () => {
       console.log(`Webhook cleanup: pruned ${prunedCount} event(s) older than 30 days.`);
     }
 
-    console.log('Grace period enforcement and webhook cleanup completed.');
+    const idempotencyPruned = await pruneExpiredIdempotencyCache();
+    if (idempotencyPruned > 0) {
+      console.log(`Idempotency cache cleanup: pruned ${idempotencyPruned} expired entry/entries.`);
+    }
+
+    console.log('Grace period enforcement and cleanup completed.');
   } catch (error) {
     console.error('Grace period enforcement / webhook cleanup failed:', error);
   }

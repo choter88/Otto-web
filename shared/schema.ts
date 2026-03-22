@@ -457,6 +457,13 @@ export const insertPortalOfficeSchema = createInsertSchema(portalOffices).omit({
   status: true,
 });
 
+export const portalIdempotencyCache = pgTable("portal_idempotency_cache", {
+  key: varchar("key", { length: 255 }).primaryKey(),
+  responseJson: text("response_json").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+});
+
 // Portal type exports
 export type PortalUser = typeof portalUsers.$inferSelect;
 export type InsertPortalUser = z.infer<typeof insertPortalUserSchema>;
