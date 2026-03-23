@@ -7,6 +7,7 @@ import { db } from "../db";
 import { portalAccessRequests, portalHosts, portalOfficeAdmins, portalOffices, portalUsers } from "@shared/schema";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { checkRateLimit } from "../rate-limit";
+import { sendVerificationEmail } from "./email";
 
 const scryptAsync = promisify(scrypt);
 
@@ -135,17 +136,28 @@ export function createPortalAuthRouter(): Router {
       }
 
       const passwordHash = await hashPassword(data.password);
+      const verificationToken = randomBytes(32).toString("base64url");
+      const verificationTokenHash = createHash("sha256").update(verificationToken).digest("hex");
+      const verificationExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
       const [user] = await db.insert(portalUsers).values({
         email: normalizedEmail,
         passwordHash,
+        emailVerificationTokenHash: verificationTokenHash,
+        emailVerificationExpiresAt: verificationExpiresAt,
       }).returning();
 
       req.session.portalUserId = user.id;
+
+      // Fire-and-forget — don't let email failure block signup
+      sendVerificationEmail(normalizedEmail, verificationToken, null).catch(() => {});
+
       const canApproveAccess = await canManagePortalAccess(user.id, user.email);
       res.status(201).json({
         id: user.id,
         email: user.email,
         canApproveAccess,
+        emailVerified: false,
         pendingApproval: false,
       });
     } catch (error: any) {
@@ -193,7 +205,71 @@ export function createPortalAuthRouter(): Router {
     }
 
     const canApproveAccess = await canManagePortalAccess(user.id, user.email);
-    res.json({ id: user.id, email: user.email, canApproveAccess });
+    res.json({
+      id: user.id,
+      email: user.email,
+      canApproveAccess,
+      emailVerified: !!user.emailVerifiedAt,
+    });
+  });
+
+  // POST /portal/api/auth/verify-email
+  router.post("/verify-email", async (req, res) => {
+    try {
+      const { token } = z.object({ token: z.string().min(1) }).parse(req.body);
+      const tokenHash = createHash("sha256").update(token).digest("hex");
+
+      const [user] = await db
+        .select()
+        .from(portalUsers)
+        .where(eq(portalUsers.emailVerificationTokenHash, tokenHash))
+        .limit(1);
+
+      if (!user) return res.status(400).json({ error: "Invalid or expired verification link" });
+      if (user.emailVerifiedAt) return res.json({ ok: true, alreadyVerified: true });
+      if (user.emailVerificationExpiresAt && user.emailVerificationExpiresAt.getTime() < Date.now()) {
+        return res.status(400).json({ error: "Verification link has expired. Please request a new one." });
+      }
+
+      await db
+        .update(portalUsers)
+        .set({
+          emailVerifiedAt: new Date(),
+          emailVerificationTokenHash: null,
+          emailVerificationExpiresAt: null,
+        })
+        .where(eq(portalUsers.id, user.id));
+
+      res.json({ ok: true });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) return res.status(400).json({ error: "Invalid token" });
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // POST /portal/api/auth/resend-verification
+  router.post("/resend-verification", async (req, res) => {
+    try {
+      if (!req.session?.portalUserId) return res.status(401).json({ error: "Not authenticated" });
+
+      const [user] = await db.select().from(portalUsers).where(eq(portalUsers.id, req.session.portalUserId)).limit(1);
+      if (!user) return res.status(401).json({ error: "User not found" });
+      if (user.emailVerifiedAt) return res.json({ ok: true, alreadyVerified: true });
+
+      const token = randomBytes(32).toString("base64url");
+      const tokenHash = createHash("sha256").update(token).digest("hex");
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+      await db
+        .update(portalUsers)
+        .set({ emailVerificationTokenHash: tokenHash, emailVerificationExpiresAt: expiresAt })
+        .where(eq(portalUsers.id, user.id));
+
+      await sendVerificationEmail(user.email, token, user.firstName);
+      res.json({ ok: true });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
   });
 
   router.get("/access-requests", portalAuthMiddleware, async (req: any, res) => {
@@ -374,12 +450,18 @@ export function createPortalAuthRouter(): Router {
       const trialEndsAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
       const passwordHash = await hashPassword(data.password);
 
+      const verificationToken = randomBytes(32).toString("base64url");
+      const verificationTokenHash = createHash("sha256").update(verificationToken).digest("hex");
+      const verificationExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
       const result = await db.transaction(async (tx) => {
         const [user] = await tx.insert(portalUsers).values({
           email: normalizedEmail,
           firstName: data.firstName.trim(),
           lastName: data.lastName.trim(),
           passwordHash,
+          emailVerificationTokenHash: verificationTokenHash,
+          emailVerificationExpiresAt: verificationExpiresAt,
         }).returning();
 
         const [office] = await tx.insert(portalOffices).values({
@@ -402,6 +484,9 @@ export function createPortalAuthRouter(): Router {
 
       // Set session so the user is authenticated immediately
       req.session.portalUserId = result.user.id;
+
+      // Send verification email — fire-and-forget, don't block checkout
+      sendVerificationEmail(normalizedEmail, verificationToken, data.firstName.trim()).catch(() => {});
 
       // Create Stripe Checkout session
       const priceId = process.env.STRIPE_PRICE_ID;

@@ -2,7 +2,7 @@ import { createContext, useContext, ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 
-type PortalUser = { id: string; email: string; canApproveAccess: boolean } | null;
+type PortalUser = { id: string; email: string; canApproveAccess: boolean; emailVerified: boolean } | null;
 type PortalAuthResult = { pendingApproval?: boolean; message?: string };
 
 type PortalAuthError = Error & { code?: string };

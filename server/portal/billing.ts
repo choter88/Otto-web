@@ -2,10 +2,17 @@ import { Router } from "express";
 import Stripe from "stripe";
 import { z } from "zod";
 import { db } from "../db";
+<<<<<<< HEAD
 import { portalIdempotencyCache, portalOfficeAdmins, portalOffices, stripeWebhookEvents } from "@shared/schema";
 import { and, eq, inArray, lt, isNull, isNotNull, sql } from "drizzle-orm";
 import { portalAuthMiddleware } from "./auth";
 import { retryStripeCall, stripeErrorResponse } from "./stripe-helpers";
+=======
+import { portalOfficeAdmins, portalOffices, portalUsers, stripeWebhookEvents } from "@shared/schema";
+import { and, eq, inArray, lt, isNull, isNotNull, sql } from "drizzle-orm";
+import { portalAuthMiddleware } from "./auth";
+import { sendSubscriptionConfirmationEmail, sendPaymentReceiptEmail } from "./email";
+>>>>>>> fae3270 (Add email verification and payment confirmation emails for user signups and recurring payments)
 
 const isProd = process.env.REPLIT_DEPLOYMENT === "1";
 const GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -151,6 +158,17 @@ async function getFirstAdminOfficeId(userId: string): Promise<string | null> {
     .where(and(eq(portalOfficeAdmins.userId, userId), inArray(portalOfficeAdmins.role, ["owner", "admin"])))
     .limit(1);
   return admin?.officeId ?? null;
+}
+
+/** Get the owner's user record for an office (for sending emails). */
+async function getOfficeOwner(officeId: string): Promise<{ email: string; firstName: string | null } | null> {
+  const [row] = await db
+    .select({ email: portalUsers.email, firstName: portalUsers.firstName })
+    .from(portalOfficeAdmins)
+    .innerJoin(portalUsers, eq(portalOfficeAdmins.userId, portalUsers.id))
+    .where(and(eq(portalOfficeAdmins.officeId, officeId), eq(portalOfficeAdmins.role, "owner")))
+    .limit(1);
+  return row ?? null;
 }
 
 export function createBillingRouter(): Router {
@@ -307,22 +325,40 @@ export function createStripeWebhookRouter(): Router {
 
           if (!subscriptionId) break;
 
+<<<<<<< HEAD
           const subscription = await retryStripeCall(() =>
             stripe.subscriptions.retrieve(subscriptionId!),
           );
+=======
+          const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+          const trialEnd = subscription.trial_end ? new Date(subscription.trial_end * 1000) : null;
+>>>>>>> fae3270 (Add email verification and payment confirmation emails for user signups and recurring payments)
 
-          await db
+          const [office] = await db
             .update(portalOffices)
             .set({
               stripeCustomerId: typeof session.customer === "string" ? session.customer : session.customer?.id ?? null,
               stripeSubscriptionId: subscriptionId,
               subscriptionStatus: subscription.status,
-              trialEndsAt: subscription.trial_end ? new Date(subscription.trial_end * 1000) : null,
+              trialEndsAt: trialEnd,
               currentPeriodEnd: getSubscriptionPeriodEnd(subscription),
             })
-            .where(eq(portalOffices.id, officeId));
+            .where(eq(portalOffices.id, officeId))
+            .returning({ name: portalOffices.name });
 
           await syncLicenseStatusFromSubscription(officeId);
+
+          // Send subscription confirmation email — fire-and-forget
+          const owner = await getOfficeOwner(officeId);
+          if (owner) {
+            sendSubscriptionConfirmationEmail(
+              owner.email,
+              office?.name ?? "your practice",
+              session.amount_total,
+              trialEnd,
+              owner.firstName,
+            ).catch(() => {});
+          }
           break;
         }
 
@@ -381,27 +417,48 @@ export function createStripeWebhookRouter(): Router {
           const subscriptionId = getInvoiceSubscriptionId(invoice);
           if (!subscriptionId) break;
 
-          const [office] = await db
-            .select({ id: portalOffices.id })
+          const [officeRow] = await db
+            .select({ id: portalOffices.id, name: portalOffices.name })
             .from(portalOffices)
             .where(eq(portalOffices.stripeSubscriptionId, subscriptionId))
             .limit(1);
 
-          if (office) {
+          if (officeRow) {
             const stripe = getStripe();
+<<<<<<< HEAD
             const subscription = await retryStripeCall(() =>
               stripe.subscriptions.retrieve(subscriptionId!),
             );
+=======
+            const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+            const periodEnd = getSubscriptionPeriodEnd(subscription);
+
+>>>>>>> fae3270 (Add email verification and payment confirmation emails for user signups and recurring payments)
             await db
               .update(portalOffices)
               .set({
                 subscriptionStatus: "active",
-                currentPeriodEnd: getSubscriptionPeriodEnd(subscription),
+                currentPeriodEnd: periodEnd,
                 pastDueAt: null, // Payment recovered — clear grace period
               })
-              .where(eq(portalOffices.id, office.id));
+              .where(eq(portalOffices.id, officeRow.id));
 
-            await syncLicenseStatusFromSubscription(office.id);
+            await syncLicenseStatusFromSubscription(officeRow.id);
+
+            // Send receipt only for renewals (not the first payment which checkout.session.completed covers)
+            const billingReason = (invoice as any).billing_reason as string | undefined;
+            if (billingReason === "subscription_cycle" && invoice.amount_paid > 0) {
+              const owner = await getOfficeOwner(officeRow.id);
+              if (owner) {
+                sendPaymentReceiptEmail(
+                  owner.email,
+                  officeRow.name,
+                  invoice.amount_paid,
+                  periodEnd,
+                  owner.firstName,
+                ).catch(() => {});
+              }
+            }
           }
           break;
         }

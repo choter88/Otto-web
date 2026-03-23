@@ -1,7 +1,8 @@
+import { useState } from "react";
 import { PortalAuthProvider, usePortalAuth } from "./hooks/use-portal-auth";
 import { Router, Switch, Route, Redirect } from "wouter";
-import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle } from "lucide-react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, Mail, X } from "lucide-react";
 import { Link } from "wouter";
 import PortalLanding from "./pages/portal-landing";
 import PortalAuth from "./pages/portal-auth";
@@ -10,6 +11,7 @@ import GetOttoDesktop from "./pages/get-otto-desktop";
 import DesktopInstallSetupPage from "./pages/desktop-install-setup";
 import DesktopUpdateRecoverPage from "./pages/desktop-update-recover";
 import PortalBilling from "./pages/portal-billing";
+import PortalVerifyEmail from "./pages/portal-verify-email";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = usePortalAuth();
@@ -27,6 +29,74 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   }
 
   return <>{children}</>;
+}
+
+/**
+ * Soft email verification nudge — shown until the user verifies their email.
+ * Does not block access; just prompts action.
+ */
+function EmailVerificationBanner() {
+  const { user } = usePortalAuth();
+  const queryClient = useQueryClient();
+  const [dismissed, setDismissed] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  const resendMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch("/portal/api/auth/resend-verification", {
+        method: "POST",
+        credentials: "include",
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      if (data.alreadyVerified) {
+        queryClient.invalidateQueries({ queryKey: ["/portal/api/auth/session"] });
+      } else {
+        setSent(true);
+      }
+    },
+  });
+
+  if (!user || user.emailVerified || dismissed) return null;
+
+  return (
+    <div
+      className="bg-amber-50 dark:bg-amber-950 border-b border-amber-200 dark:border-amber-800 px-4 py-3"
+      data-testid="banner-email-verification"
+    >
+      <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <Mail className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+          <p className="text-sm text-amber-800 dark:text-amber-200 truncate">
+            {sent
+              ? "Verification email sent — check your inbox."
+              : "Please verify your email address to confirm your account."}
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {!sent && (
+            <button
+              onClick={() => resendMutation.mutate()}
+              disabled={resendMutation.isPending}
+              className="text-sm font-medium text-amber-700 dark:text-amber-300 hover:underline disabled:opacity-50"
+              data-testid="button-resend-verification-email"
+            >
+              {resendMutation.isPending ? "Sending…" : "Resend email"}
+            </button>
+          )}
+          <button
+            onClick={() => setDismissed(true)}
+            className="text-amber-600 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-200 p-1"
+            aria-label="Dismiss"
+            data-testid="button-dismiss-verification-banner"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -82,6 +152,7 @@ export default function PortalApp() {
   return (
     <PortalAuthProvider>
       <Router base="/portal">
+        <EmailVerificationBanner />
         <Switch>
           <Route path="/" component={PortalLanding} />
           <Route path="/login">
@@ -90,6 +161,8 @@ export default function PortalApp() {
           <Route path="/signup">
             <PortalAuth mode="signup" />
           </Route>
+          {/* verify-email: accessible without being logged in */}
+          <Route path="/verify-email" component={PortalVerifyEmail} />
           {/* /billing is outside LicenseGate so disabled users can still reach it */}
           <Route path="/billing">
             <ProtectedRoute><PortalBilling /></ProtectedRoute>

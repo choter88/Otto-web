@@ -276,6 +276,9 @@ export const portalUsers = pgTable("portal_users", {
   passwordHash: text("password_hash").notNull(),
   passwordResetTokenHash: text("password_reset_token_hash"),
   passwordResetExpiresAt: timestamp("password_reset_expires_at"),
+  emailVerifiedAt: timestamp("email_verified_at"),
+  emailVerificationTokenHash: text("email_verification_token_hash"),
+  emailVerificationExpiresAt: timestamp("email_verification_expires_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
