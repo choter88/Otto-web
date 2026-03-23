@@ -52,7 +52,7 @@ Preferred communication style: Simple, everyday language.
 
 ### Email Integration (Resend)
 - **Provider**: Resend via Replit Connector (connection ID: conn_resend_01K96HM2HNWJV4HM136CJ6SEMM)
-- **Email service**: `server/portal/email.ts` — uses `RESEND_API_KEY` secret directly (Replit connector API key was invalid); sender address from `RESEND_FROM_EMAIL` env var or defaults to `peter@trybrownie.com`
+- **Email service**: `server/portal/email.ts` — uses `RESEND_API_KEY` secret directly (Replit connector API key was invalid); sender address from `RESEND_FROM_EMAIL` env var or defaults to `noreply@ottojobtracker.com`
 - **Emails sent**:
   1. **Verification email** — on every portal signup (`/signup` and `/signup-and-checkout`); 24-hour expiry token stored as SHA-256 hash
   2. **Subscription confirmation** — on `checkout.session.completed` Stripe webhook; includes trial end date or amount charged

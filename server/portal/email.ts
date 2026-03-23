@@ -4,7 +4,7 @@
  */
 import { Resend } from "resend";
 
-const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || "Otto <peter@trybrownie.com>";
+const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || "Otto <noreply@ottojobtracker.com>";
 
 async function getResendClient(): Promise<{ client: Resend; from: string }> {
   const apiKey = process.env.RESEND_API_KEY;
