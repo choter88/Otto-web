@@ -7,7 +7,7 @@ import { db } from "../db";
 import { portalAccessRequests, portalHosts, portalOfficeAdmins, portalOffices, portalUsers } from "@shared/schema";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { checkRateLimit } from "../rate-limit";
-import { sendVerificationEmail } from "./email";
+import { sendVerificationEmail, sendPasswordResetEmail } from "./email";
 
 const scryptAsync = promisify(scrypt);
 
@@ -595,9 +595,8 @@ export function createPortalAuthRouter(): Router {
         })
         .where(eq(portalUsers.id, user.id));
 
-      // TODO: Wire up transactional email (e.g. SendGrid, Resend) to send the reset link
-      const resetUrl = `${req.protocol}://${req.get("host")}/portal/reset-password?token=${token}`;
-      console.log(`[PASSWORD RESET] Reset URL for ${normalizedEmail}: ${resetUrl}`);
+      // Send reset email — fire-and-forget, always return ok to prevent email enumeration
+      sendPasswordResetEmail(normalizedEmail, token, user.firstName).catch(() => {});
 
       res.json({ ok: true });
     } catch (error: any) {

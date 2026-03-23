@@ -117,6 +117,37 @@ export async function sendSubscriptionConfirmationEmail(
   }
 }
 
+/** Send password reset link */
+export async function sendPasswordResetEmail(to: string, token: string, firstName?: string | null) {
+  try {
+    const { client, from } = await getResendClient();
+    const url = `${appOrigin()}/portal/reset-password?token=${token}`;
+    const name = firstName ? `Hi ${firstName},` : "Hi there,";
+
+    await client.emails.send({
+      from,
+      to,
+      subject: "Reset your Otto password",
+      html: `
+        <div style="font-family:sans-serif;max-width:520px;margin:0 auto;color:#111">
+          <h2 style="font-size:20px;margin-bottom:8px">Reset your password</h2>
+          <p style="color:#555">${name}</p>
+          <p style="color:#555">We received a request to reset the password for your Otto account. Click the button below to choose a new password.</p>
+          <a href="${url}" style="display:inline-block;margin:20px 0;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none;font-weight:600">
+            Reset Password
+          </a>
+          <p style="color:#999;font-size:13px">This link expires in 1 hour. If you didn't request a password reset, you can safely ignore this email — your password won't change.</p>
+          <hr style="border:none;border-top:1px solid #eee;margin:24px 0"/>
+          <p style="color:#bbb;font-size:12px">Otto Job Tracker · ottojobtracker.com</p>
+        </div>
+      `,
+      text: `${name}\n\nReset your Otto password: ${url}\n\nThis link expires in 1 hour. If you didn't request this, ignore this email.`,
+    });
+  } catch (err) {
+    console.error("[email] sendPasswordResetEmail failed:", err);
+  }
+}
+
 /** Send recurring payment receipt (subscription renewals only) */
 export async function sendPaymentReceiptEmail(
   to: string,
