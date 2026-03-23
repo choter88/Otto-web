@@ -1,42 +1,18 @@
 /**
- * Portal email service — powered by Resend (Replit integration).
- * Never cache the client; tokens expire.
+ * Portal email service — powered by Resend.
+ * Uses RESEND_API_KEY secret directly. Never cache the client.
  */
 import { Resend } from "resend";
 
+const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || "Otto <peter@trybrownie.com>";
+
 async function getResendClient(): Promise<{ client: Resend; from: string }> {
-  const hostname = process.env.REPLIT_CONNECTORS_HOSTNAME;
-  const xReplitToken = process.env.REPL_IDENTITY
-    ? "repl " + process.env.REPL_IDENTITY
-    : process.env.WEB_REPL_RENEWAL
-    ? "depl " + process.env.WEB_REPL_RENEWAL
-    : null;
-
-  if (!xReplitToken || !hostname) {
-    throw new Error("Resend: REPLIT_CONNECTORS_HOSTNAME or identity token not found");
-  }
-
-  const data = await fetch(
-    `https://${hostname}/api/v2/connection?include_secrets=true&connector_names=resend`,
-    {
-      headers: {
-        Accept: "application/json",
-        "X-Replit-Token": xReplitToken,
-      },
-    }
-  ).then((r) => r.json());
-
-  const settings = data.items?.[0]?.settings;
-  if (!settings?.api_key) throw new Error("Resend not connected");
-
-  return {
-    client: new Resend(settings.api_key),
-    from: settings.from_email || "Otto <noreply@ottojobtracker.com>",
-  };
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) throw new Error("RESEND_API_KEY is not configured");
+  return { client: new Resend(apiKey), from: FROM_EMAIL };
 }
 
 function appOrigin(): string {
-  // In production REPLIT_DEPLOYMENT is set; fall back to localhost for dev
   if (process.env.REPLIT_DEPLOYMENT) {
     const slug = process.env.REPLIT_DEV_DOMAIN || "";
     return slug ? `https://${slug}` : "https://ottojobtracker.com";
@@ -44,34 +20,118 @@ function appOrigin(): string {
   return process.env.APP_ORIGIN || "http://localhost:5000";
 }
 
+/** Shared email wrapper for consistent branding */
+function emailHtml(body: string): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Otto</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f4f5;padding:40px 16px;">
+    <tr>
+      <td align="center">
+        <table width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;">
+          <!-- Logo / header -->
+          <tr>
+            <td align="center" style="padding-bottom:24px;">
+              <span style="display:inline-block;font-size:22px;font-weight:700;color:#111827;letter-spacing:-0.5px;">
+                ✦ Otto
+              </span>
+            </td>
+          </tr>
+          <!-- Card -->
+          <tr>
+            <td style="background:#ffffff;border-radius:12px;padding:40px 36px;box-shadow:0 1px 3px rgba(0,0,0,0.08);">
+              ${body}
+            </td>
+          </tr>
+          <!-- Footer -->
+          <tr>
+            <td style="padding-top:24px;text-align:center;font-size:12px;color:#9ca3af;">
+              Otto Job Tracker &nbsp;·&nbsp; You're receiving this because you have an Otto account.<br/>
+              If this wasn't you, ignore this email — no action is needed.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+function ctaButton(url: string, label: string): string {
+  return `<a href="${url}" style="display:inline-block;margin:28px 0 8px;padding:14px 28px;background:#4f46e5;color:#ffffff;border-radius:8px;text-decoration:none;font-size:15px;font-weight:600;letter-spacing:0.1px;">${label}</a>`;
+}
+
 /** Send email verification link after signup */
 export async function sendVerificationEmail(to: string, token: string, firstName?: string | null) {
   try {
     const { client, from } = await getResendClient();
     const url = `${appOrigin()}/portal/verify-email?token=${token}`;
-    const name = firstName ? `Hi ${firstName},` : "Hi there,";
+    const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
 
     await client.emails.send({
       from,
       to,
       subject: "Verify your Otto account email",
-      html: `
-        <div style="font-family:sans-serif;max-width:520px;margin:0 auto;color:#111">
-          <h2 style="font-size:20px;margin-bottom:8px">Verify your email address</h2>
-          <p style="color:#555">${name}</p>
-          <p style="color:#555">Please verify your email address to finish setting up your Otto account.</p>
-          <a href="${url}" style="display:inline-block;margin:20px 0;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none;font-weight:600">
-            Verify Email
-          </a>
-          <p style="color:#999;font-size:13px">This link expires in 24 hours. If you didn't create an Otto account, you can safely ignore this email.</p>
-          <hr style="border:none;border-top:1px solid #eee;margin:24px 0"/>
-          <p style="color:#bbb;font-size:12px">Otto Job Tracker · ottojobtracker.com</p>
+      html: emailHtml(`
+        <h1 style="margin:0 0 8px;font-size:22px;font-weight:700;color:#111827;">Verify your email</h1>
+        <p style="margin:0 0 16px;font-size:15px;color:#4b5563;line-height:1.6;">${greeting}</p>
+        <p style="margin:0;font-size:15px;color:#4b5563;line-height:1.6;">
+          Thanks for signing up for Otto! Please confirm your email address to finish setting up your account.
+        </p>
+        <div style="text-align:center;">
+          ${ctaButton(url, "Verify Email Address")}
         </div>
-      `,
-      text: `${name}\n\nVerify your email: ${url}\n\nThis link expires in 24 hours.`,
+        <p style="margin:16px 0 0;font-size:13px;color:#9ca3af;line-height:1.6;">
+          This link expires in <strong>24 hours</strong>. If you didn't create an Otto account, you can safely ignore this email.
+        </p>
+        <p style="margin:12px 0 0;font-size:12px;color:#d1d5db;">
+          Or copy this link: <span style="color:#6b7280;">${url}</span>
+        </p>
+      `),
+      text: `${greeting}\n\nThanks for signing up for Otto! Verify your email address:\n${url}\n\nThis link expires in 24 hours.`,
     });
   } catch (err) {
     console.error("[email] sendVerificationEmail failed:", err);
+  }
+}
+
+/** Send password reset link */
+export async function sendPasswordResetEmail(to: string, token: string, firstName?: string | null) {
+  try {
+    const { client, from } = await getResendClient();
+    const url = `${appOrigin()}/portal/reset-password?token=${token}`;
+    const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
+
+    await client.emails.send({
+      from,
+      to,
+      subject: "Reset your Otto password",
+      html: emailHtml(`
+        <h1 style="margin:0 0 8px;font-size:22px;font-weight:700;color:#111827;">Reset your password</h1>
+        <p style="margin:0 0 16px;font-size:15px;color:#4b5563;line-height:1.6;">${greeting}</p>
+        <p style="margin:0;font-size:15px;color:#4b5563;line-height:1.6;">
+          We received a request to reset the password for your Otto account. Click the button below to choose a new password.
+        </p>
+        <div style="text-align:center;">
+          ${ctaButton(url, "Reset Password")}
+        </div>
+        <p style="margin:16px 0 0;font-size:13px;color:#9ca3af;line-height:1.6;">
+          This link expires in <strong>1 hour</strong>. If you didn't request a password reset, your password remains unchanged — no action needed.
+        </p>
+        <p style="margin:12px 0 0;font-size:12px;color:#d1d5db;">
+          Or copy this link: <span style="color:#6b7280;">${url}</span>
+        </p>
+      `),
+      text: `${greeting}\n\nReset your Otto password:\n${url}\n\nThis link expires in 1 hour. If you didn't request this, ignore this email.`,
+    });
+  } catch (err) {
+    console.error("[email] sendPasswordResetEmail failed:", err);
   }
 }
 
@@ -85,66 +145,40 @@ export async function sendSubscriptionConfirmationEmail(
 ) {
   try {
     const { client, from } = await getResendClient();
-    const name = firstName ? `Hi ${firstName},` : "Hi there,";
+    const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
     const amount = amountCents != null ? `$${(amountCents / 100).toFixed(2)}` : null;
-    const trialText = trialEnd
-      ? `Your free trial runs until <strong>${trialEnd.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</strong>. You won't be charged until then.`
+    const dashUrl = `${appOrigin()}/portal/dashboard`;
+
+    const trialLine = trialEnd
+      ? `Your <strong>14-day free trial</strong> runs until <strong>${trialEnd.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</strong>. You won't be charged until then.`
       : amount
-      ? `Your subscription is now active. <strong>${amount}</strong> has been charged.`
+      ? `Your subscription is now active. <strong>${amount}</strong> has been charged to your card.`
       : "Your subscription is now active.";
 
     await client.emails.send({
       from,
       to,
       subject: "Your Otto subscription is confirmed",
-      html: `
-        <div style="font-family:sans-serif;max-width:520px;margin:0 auto;color:#111">
-          <h2 style="font-size:20px;margin-bottom:8px">Subscription confirmed ✓</h2>
-          <p style="color:#555">${name}</p>
-          <p style="color:#555">Thanks for subscribing to Otto for <strong>${officeName}</strong>.</p>
-          <p style="color:#555">${trialText}</p>
-          <a href="${appOrigin()}/portal/dashboard" style="display:inline-block;margin:20px 0;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none;font-weight:600">
-            Go to Dashboard
-          </a>
-          <hr style="border:none;border-top:1px solid #eee;margin:24px 0"/>
-          <p style="color:#bbb;font-size:12px">Otto Job Tracker · ottojobtracker.com</p>
+      html: emailHtml(`
+        <h1 style="margin:0 0 8px;font-size:22px;font-weight:700;color:#111827;">Subscription confirmed ✓</h1>
+        <p style="margin:0 0 16px;font-size:15px;color:#4b5563;line-height:1.6;">${greeting}</p>
+        <p style="margin:0 0 12px;font-size:15px;color:#4b5563;line-height:1.6;">
+          You're all set! Otto is now active for <strong>${officeName}</strong>.
+        </p>
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:16px 20px;margin:20px 0;">
+          <p style="margin:0;font-size:14px;color:#166534;line-height:1.6;">${trialLine}</p>
         </div>
-      `,
-      text: `${name}\n\nThanks for subscribing to Otto for ${officeName}.\n\n${trialText}\n\nDashboard: ${appOrigin()}/portal/dashboard`,
+        <p style="margin:0;font-size:15px;color:#4b5563;line-height:1.6;">
+          Head to your dashboard to start managing jobs and download the desktop app.
+        </p>
+        <div style="text-align:center;">
+          ${ctaButton(dashUrl, "Go to Dashboard")}
+        </div>
+      `),
+      text: `${greeting}\n\nYou're all set! Otto is now active for ${officeName}.\n\n${trialLine}\n\nDashboard: ${dashUrl}`,
     });
   } catch (err) {
     console.error("[email] sendSubscriptionConfirmationEmail failed:", err);
-  }
-}
-
-/** Send password reset link */
-export async function sendPasswordResetEmail(to: string, token: string, firstName?: string | null) {
-  try {
-    const { client, from } = await getResendClient();
-    const url = `${appOrigin()}/portal/reset-password?token=${token}`;
-    const name = firstName ? `Hi ${firstName},` : "Hi there,";
-
-    await client.emails.send({
-      from,
-      to,
-      subject: "Reset your Otto password",
-      html: `
-        <div style="font-family:sans-serif;max-width:520px;margin:0 auto;color:#111">
-          <h2 style="font-size:20px;margin-bottom:8px">Reset your password</h2>
-          <p style="color:#555">${name}</p>
-          <p style="color:#555">We received a request to reset the password for your Otto account. Click the button below to choose a new password.</p>
-          <a href="${url}" style="display:inline-block;margin:20px 0;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none;font-weight:600">
-            Reset Password
-          </a>
-          <p style="color:#999;font-size:13px">This link expires in 1 hour. If you didn't request a password reset, you can safely ignore this email — your password won't change.</p>
-          <hr style="border:none;border-top:1px solid #eee;margin:24px 0"/>
-          <p style="color:#bbb;font-size:12px">Otto Job Tracker · ottojobtracker.com</p>
-        </div>
-      `,
-      text: `${name}\n\nReset your Otto password: ${url}\n\nThis link expires in 1 hour. If you didn't request this, ignore this email.`,
-    });
-  } catch (err) {
-    console.error("[email] sendPasswordResetEmail failed:", err);
   }
 }
 
@@ -158,30 +192,55 @@ export async function sendPaymentReceiptEmail(
 ) {
   try {
     const { client, from } = await getResendClient();
-    const name = firstName ? `Hi ${firstName},` : "Hi there,";
+    const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
     const amount = `$${(amountCents / 100).toFixed(2)}`;
     const nextDate = nextPeriodEnd
       ? nextPeriodEnd.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
       : null;
+    const billingUrl = `${appOrigin()}/portal/billing`;
 
     await client.emails.send({
       from,
       to,
       subject: `Otto payment receipt — ${amount}`,
-      html: `
-        <div style="font-family:sans-serif;max-width:520px;margin:0 auto;color:#111">
-          <h2 style="font-size:20px;margin-bottom:8px">Payment received ✓</h2>
-          <p style="color:#555">${name}</p>
-          <p style="color:#555">We received your payment of <strong>${amount}</strong> for <strong>${officeName}</strong>.</p>
-          ${nextDate ? `<p style="color:#555">Your next billing date is <strong>${nextDate}</strong>.</p>` : ""}
-          <a href="${appOrigin()}/portal/billing" style="display:inline-block;margin:20px 0;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none;font-weight:600">
-            View Billing
-          </a>
-          <hr style="border:none;border-top:1px solid #eee;margin:24px 0"/>
-          <p style="color:#bbb;font-size:12px">Otto Job Tracker · ottojobtracker.com</p>
+      html: emailHtml(`
+        <h1 style="margin:0 0 8px;font-size:22px;font-weight:700;color:#111827;">Payment received ✓</h1>
+        <p style="margin:0 0 16px;font-size:15px;color:#4b5563;line-height:1.6;">${greeting}</p>
+        <p style="margin:0 0 20px;font-size:15px;color:#4b5563;line-height:1.6;">
+          We've received your payment for <strong>${officeName}</strong>. Here's your receipt.
+        </p>
+        <table width="100%" cellpadding="0" cellspacing="0" style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;margin-bottom:20px;">
+          <tr>
+            <td style="padding:14px 20px;font-size:14px;color:#374151;border-bottom:1px solid #e5e7eb;">
+              <strong>Amount paid</strong>
+            </td>
+            <td style="padding:14px 20px;font-size:14px;color:#111827;font-weight:600;text-align:right;border-bottom:1px solid #e5e7eb;">
+              ${amount}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:14px 20px;font-size:14px;color:#374151;">
+              <strong>Practice</strong>
+            </td>
+            <td style="padding:14px 20px;font-size:14px;color:#111827;text-align:right;">
+              ${officeName}
+            </td>
+          </tr>
+          ${nextDate ? `
+          <tr>
+            <td style="padding:14px 20px;font-size:14px;color:#374151;border-top:1px solid #e5e7eb;">
+              <strong>Next billing date</strong>
+            </td>
+            <td style="padding:14px 20px;font-size:14px;color:#111827;text-align:right;border-top:1px solid #e5e7eb;">
+              ${nextDate}
+            </td>
+          </tr>` : ""}
+        </table>
+        <div style="text-align:center;">
+          ${ctaButton(billingUrl, "View Billing")}
         </div>
-      `,
-      text: `${name}\n\nPayment of ${amount} received for ${officeName}.${nextDate ? `\nNext billing date: ${nextDate}.` : ""}\n\nBilling: ${appOrigin()}/portal/billing`,
+      `),
+      text: `${greeting}\n\nPayment of ${amount} received for ${officeName}.${nextDate ? `\nNext billing date: ${nextDate}.` : ""}\n\nBilling: ${billingUrl}`,
     });
   } catch (err) {
     console.error("[email] sendPaymentReceiptEmail failed:", err);
