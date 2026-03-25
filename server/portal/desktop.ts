@@ -133,7 +133,8 @@ async function createAuditEvent(
       | "claim_code_consumed"
       | "claim_code_expired"
       | "host_replaced_started"
-      | "host_replaced_completed";
+      | "host_replaced_completed"
+      | "host_activated";
     actorUserId?: string | null;
     metadata?: Record<string, unknown>;
   },
@@ -1042,6 +1043,173 @@ export function createPortalDesktopRouter(): Router {
             });
         } catch {
           // non-critical — activation succeeded, just cache failed
+        }
+      }
+
+      res.status(200).json(result);
+    } catch (error) {
+      const formatted = toConsumeErrorResponse(error);
+      res.status(formatted.status).json(formatted.body);
+    }
+  });
+
+  // ── Direct activation (no claim code intermediary) ──────────────────
+  // Replaces the issue-and-consume flow for new desktop clients.
+  // Old clients can still call /claims/issue-and-consume (backward compat).
+
+  const activateSchema = z.object({
+    officeId: z.string().uuid("Valid officeId is required"),
+    installationId: z.string().min(3, "Installation ID is required"),
+    hostFingerprint256: z.string().min(8, "Host fingerprint is required"),
+    appVersion: z.string().max(64).optional(),
+    idempotencyKey: z.string().max(128).optional(),
+  });
+
+  router.post("/activate", async (req: any, res) => {
+    try {
+      const ip = req.ip || req.socket?.remoteAddress || "unknown";
+      if (await checkRateLimit(ip, "desktop-activate", 5, 15 * 60)) {
+        return res.status(429).json({ error: "Too many activation attempts. Please wait and retry." });
+      }
+
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return res.status(401).json({ error: "Missing or invalid Authorization header" });
+      }
+
+      const token = authHeader.slice(7);
+      const secret = process.env.SESSION_SECRET || "portal-fallback-secret";
+      const verified = verifyDesktopToken(token, secret);
+      if (!verified) {
+        return res.status(401).json({ error: "Invalid or expired desktop token" });
+      }
+
+      const data = activateSchema.parse(req.body);
+
+      // Idempotency check
+      if (data.idempotencyKey) {
+        const cacheKey = `da:${data.officeId}:${data.idempotencyKey}`;
+        const [cached] = await db
+          .select()
+          .from(portalIdempotencyCache)
+          .where(eq(portalIdempotencyCache.key, cacheKey))
+          .limit(1);
+        if (cached && cached.expiresAt > new Date()) {
+          try {
+            return res.status(200).json(JSON.parse(cached.responseJson));
+          } catch {
+            // corrupted cache — fall through
+          }
+        }
+      }
+
+      await assertOfficeAdmin(verified.userId, data.officeId);
+
+      const result = await db.transaction(async (tx) => {
+        const [office] = await tx
+          .select()
+          .from(portalOffices)
+          .where(eq(portalOffices.id, data.officeId))
+          .for("update")
+          .limit(1);
+
+        if (!office) {
+          throw new ApiError(404, "OFFICE_NOT_FOUND", "Office not found.");
+        }
+
+        const isActive = office.status === "ACTIVE";
+        const isTrialing = office.subscriptionStatus === "trialing";
+        if (!isActive && !isTrialing) {
+          throw new ApiError(402, "SUBSCRIPTION_REQUIRED", "An active subscription is required to activate a Host computer.");
+        }
+
+        const [activeHost] = await tx
+          .select()
+          .from(portalHosts)
+          .where(and(eq(portalHosts.officeId, data.officeId), isNull(portalHosts.deactivatedAt)))
+          .limit(1);
+
+        const [user] = await tx
+          .select({ email: portalUsers.email, firstName: portalUsers.firstName, lastName: portalUsers.lastName })
+          .from(portalUsers)
+          .where(eq(portalUsers.id, verified.userId))
+          .limit(1);
+
+        if (activeHost) {
+          console.log(`[activate] Deactivating stale host ${activeHost.id} for office ${data.officeId} (activated ${activeHost.activatedAt})`);
+          await tx.update(portalHosts)
+            .set({ deactivatedAt: new Date() })
+            .where(eq(portalHosts.id, activeHost.id));
+        }
+
+        const hostToken = generateHostToken();
+        const hostTokenHash = hashHostToken(hostToken);
+        const clientIp = req.ip || req.socket?.remoteAddress || null;
+
+        await tx.insert(portalHosts).values({
+          officeId: office.id,
+          installationId: data.installationId,
+          hostFingerprint256: data.hostFingerprint256,
+          hostTokenHash,
+          appVersion: data.appVersion || null,
+          activatedAt: new Date(),
+          lastCheckinAt: new Date(),
+          lastSeenIp: clientIp,
+        });
+
+        await tx
+          .update(portalOffices)
+          .set({
+            hostReplacementPending: false,
+            hostReplacementStartedAt: null,
+          })
+          .where(eq(portalOffices.id, office.id));
+
+        await createAuditEvent({
+          officeId: office.id,
+          eventType: "host_activated",
+          actorUserId: verified.userId,
+          metadata: {
+            method: "direct-activate",
+            hostFingerprintPrefix: data.hostFingerprint256.slice(0, 16),
+          },
+        }, tx);
+
+        const status = desktopStatus(office.status);
+        const serverTime = Date.now();
+        const nextCheckinDueAt = getNextCheckinDueAt(serverTime);
+
+        return {
+          ok: true,
+          hostToken,
+          serverTime,
+          nextCheckinDueAt,
+          status,
+          office: {
+            name: office.name,
+            address: office.address,
+            phone: office.phone,
+            email: office.email,
+            portalOfficeId: office.id,
+          },
+          portalUser: user ? { email: user.email, firstName: user.firstName ?? null, lastName: user.lastName ?? null } : null,
+        };
+      });
+
+      // Cache for idempotency
+      if (data.idempotencyKey) {
+        const cacheKey = `da:${data.officeId}:${data.idempotencyKey}`;
+        const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+        try {
+          await db
+            .insert(portalIdempotencyCache)
+            .values({ key: cacheKey, responseJson: JSON.stringify(result), expiresAt })
+            .onConflictDoUpdate({
+              target: portalIdempotencyCache.key,
+              set: { responseJson: JSON.stringify(result), expiresAt },
+            });
+        } catch {
+          // non-critical
         }
       }
 
