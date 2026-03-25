@@ -467,6 +467,16 @@ export const portalIdempotencyCache = pgTable("portal_idempotency_cache", {
   expiresAt: timestamp("expires_at").notNull(),
 });
 
+export const portalFeedback = pgTable("portal_feedback", {
+  id: serial("id").primaryKey(),
+  officeId: uuid("office_id").references(() => portalOffices.id),
+  category: varchar("category", { length: 50 }).notNull(),
+  message: text("message").notNull(),
+  appVersion: varchar("app_version", { length: 50 }),
+  platform: varchar("platform", { length: 50 }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 // Portal type exports
 export type PortalUser = typeof portalUsers.$inferSelect;
 export type InsertPortalUser = z.infer<typeof insertPortalUserSchema>;

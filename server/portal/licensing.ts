@@ -2,7 +2,7 @@ import { Router } from "express";
 import { randomBytes, createHash, randomInt, timingSafeEqual } from "crypto";
 import { z } from "zod";
 import { db } from "../db";
-import { portalActivationCodes, portalOffices, portalHosts, portalInviteCodes } from "@shared/schema";
+import { portalActivationCodes, portalOffices, portalHosts, portalInviteCodes, portalFeedback } from "@shared/schema";
 import { eq, and, isNull } from "drizzle-orm";
 import { checkRateLimit } from "../rate-limit";
 
@@ -428,6 +428,58 @@ export function createLicensingRouter(): Router {
         inviteCode: code,
         expiresAt: expiresAt.toISOString(),
       });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
+      }
+      res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
+    }
+  });
+
+  // ── Feedback submission (hostToken-authenticated) ──
+  const feedbackSchema = z.object({
+    hostToken: z.string().min(1),
+    category: z.enum(["feature", "bug", "question", "other"]),
+    message: z.string().min(10).max(2000),
+    appVersion: z.string().max(50).optional(),
+    platform: z.string().max(50).optional(),
+  });
+
+  router.post("/feedback", async (req, res) => {
+    try {
+      const data = feedbackSchema.parse(req.body);
+
+      const rateLimitKey = `feedback:${data.hostToken.slice(0, 8)}:${req.ip}`;
+      if (await checkRateLimit(rateLimitKey, "feedback", 10, 60)) {
+        return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
+      }
+
+      const incomingHash = hashToken(data.hostToken);
+      const activeHosts = await db.select()
+        .from(portalHosts)
+        .where(isNull(portalHosts.deactivatedAt));
+
+      let matchedHost = null;
+      for (const host of activeHosts) {
+        if (constantTimeCompare(host.hostTokenHash, incomingHash)) {
+          matchedHost = host;
+          break;
+        }
+      }
+
+      if (!matchedHost) {
+        return res.status(401).json({ error: "Invalid host token", code: "INVALID_HOST_TOKEN" });
+      }
+
+      await db.insert(portalFeedback).values({
+        officeId: matchedHost.officeId,
+        category: data.category,
+        message: data.message,
+        appVersion: data.appVersion || null,
+        platform: data.platform || null,
+      });
+
+      res.json({ ok: true });
     } catch (error: any) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
