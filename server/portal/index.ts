@@ -12,8 +12,16 @@ export function mountPortalRoutes(app: any) {
   // Stripe webhook must be mounted BEFORE body parsing — it needs raw body for signature verification
   app.use("/portal/api/webhooks", createStripeWebhookRouter());
 
+  const sessionSecret = process.env.SESSION_SECRET;
+  if (!sessionSecret) {
+    if (process.env.REPLIT_DEPLOYMENT === "1" || process.env.NODE_ENV === "production") {
+      throw new Error("SESSION_SECRET must be set in production — sessions are not secure without it");
+    }
+    console.warn("WARNING: SESSION_SECRET not set — using insecure fallback for development only");
+  }
+
   const portalSession = session({
-    secret: process.env.SESSION_SECRET || "portal-fallback-secret",
+    secret: sessionSecret || "portal-dev-fallback-not-for-production",
     resave: true,
     saveUninitialized: false,
     store: storage.sessionStore,

@@ -2,17 +2,12 @@ import { Router } from "express";
 import Stripe from "stripe";
 import { z } from "zod";
 import { db } from "../db";
-<<<<<<< HEAD
-import { portalIdempotencyCache, portalOfficeAdmins, portalOffices, stripeWebhookEvents } from "@shared/schema";
+import { portalIdempotencyCache, portalOfficeAdmins, portalOffices, portalUsers, stripeWebhookEvents } from "@shared/schema";
 import { and, eq, inArray, lt, isNull, isNotNull, sql } from "drizzle-orm";
 import { portalAuthMiddleware } from "./auth";
 import { retryStripeCall, stripeErrorResponse } from "./stripe-helpers";
-=======
-import { portalOfficeAdmins, portalOffices, portalUsers, stripeWebhookEvents } from "@shared/schema";
-import { and, eq, inArray, lt, isNull, isNotNull, sql } from "drizzle-orm";
-import { portalAuthMiddleware } from "./auth";
 import { sendSubscriptionConfirmationEmail, sendPaymentReceiptEmail } from "./email";
->>>>>>> fae3270 (Add email verification and payment confirmation emails for user signups and recurring payments)
+import { checkRateLimit } from "../rate-limit";
 
 const isProd = process.env.REPLIT_DEPLOYMENT === "1";
 const GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -177,6 +172,11 @@ export function createBillingRouter(): Router {
   // POST /portal/api/billing/create-checkout-session
   router.post("/create-checkout-session", portalAuthMiddleware, async (req: any, res) => {
     try {
+      const ip = req.ip || req.socket.remoteAddress || "unknown";
+      if (await checkRateLimit(ip, "billing/create-checkout", 5, 60)) {
+        return res.status(429).json({ error: "Too many requests. Please try again in a minute." });
+      }
+
       const { priceId } = stripeEnv();
       if (!priceId) return res.status(503).json({ error: "Billing is not configured" });
 
@@ -201,6 +201,11 @@ export function createBillingRouter(): Router {
         .limit(1);
       if (!office) return res.status(404).json({ error: "Office not found" });
 
+      // Prevent duplicate subscriptions — only allow checkout if no active subscription exists
+      if (office.stripeSubscriptionId && ["active", "past_due"].includes(office.subscriptionStatus ?? "")) {
+        return res.status(409).json({ error: "Office already has an active subscription. Use the billing portal to manage it." });
+      }
+
       const stripe = getStripe();
 
       // Create or retrieve Stripe customer
@@ -219,15 +224,19 @@ export function createBillingRouter(): Router {
           .where(eq(portalOffices.id, officeId));
       }
 
+      // Only offer trial if the office has never had a subscription before
+      const hadPriorSubscription = !!office.stripeSubscriptionId;
+
       const origin = `${req.protocol}://${req.get("host")}`;
       const session = await retryStripeCall(() =>
         stripe.checkout.sessions.create({
           customer: customerId!,
           mode: "subscription",
           line_items: [{ price: priceId, quantity: 1 }],
-          subscription_data: {
-            trial_period_days: 14,
-          },
+          ...(!hadPriorSubscription && {
+            subscription_data: { trial_period_days: 14 },
+          }),
+          allow_promotion_codes: true,
           success_url: `${origin}/portal/billing?session_id={CHECKOUT_SESSION_ID}`,
           cancel_url: `${origin}/portal/billing`,
           client_reference_id: officeId,
@@ -243,6 +252,11 @@ export function createBillingRouter(): Router {
   // POST /portal/api/billing/create-portal-session
   router.post("/create-portal-session", portalAuthMiddleware, async (req: any, res) => {
     try {
+      const ip = req.ip || req.socket.remoteAddress || "unknown";
+      if (await checkRateLimit(ip, "billing/create-portal", 5, 60)) {
+        return res.status(429).json({ error: "Too many requests. Please try again in a minute." });
+      }
+
       const userId = req.session.portalUserId as string;
       const officeId = req.body.officeId || (await getFirstAdminOfficeId(userId));
       if (!officeId) return res.status(400).json({ error: "No office found" });
@@ -325,14 +339,10 @@ export function createStripeWebhookRouter(): Router {
 
           if (!subscriptionId) break;
 
-<<<<<<< HEAD
           const subscription = await retryStripeCall(() =>
             stripe.subscriptions.retrieve(subscriptionId!),
           );
-=======
-          const subscription = await stripe.subscriptions.retrieve(subscriptionId);
           const trialEnd = subscription.trial_end ? new Date(subscription.trial_end * 1000) : null;
->>>>>>> fae3270 (Add email verification and payment confirmation emails for user signups and recurring payments)
 
           const [office] = await db
             .update(portalOffices)
@@ -425,15 +435,10 @@ export function createStripeWebhookRouter(): Router {
 
           if (officeRow) {
             const stripe = getStripe();
-<<<<<<< HEAD
             const subscription = await retryStripeCall(() =>
               stripe.subscriptions.retrieve(subscriptionId!),
             );
-=======
-            const subscription = await stripe.subscriptions.retrieve(subscriptionId);
             const periodEnd = getSubscriptionPeriodEnd(subscription);
-
->>>>>>> fae3270 (Add email verification and payment confirmation emails for user signups and recurring payments)
             await db
               .update(portalOffices)
               .set({
@@ -446,8 +451,7 @@ export function createStripeWebhookRouter(): Router {
             await syncLicenseStatusFromSubscription(officeRow.id);
 
             // Send receipt only for renewals (not the first payment which checkout.session.completed covers)
-            const billingReason = (invoice as any).billing_reason as string | undefined;
-            if (billingReason === "subscription_cycle" && invoice.amount_paid > 0) {
+            if (invoice.billing_reason === "subscription_cycle" && invoice.amount_paid > 0) {
               const owner = await getOfficeOwner(officeRow.id);
               if (owner) {
                 sendPaymentReceiptEmail(
