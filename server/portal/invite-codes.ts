@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createHash, randomInt } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import { z } from "zod";
 import { db } from "../db";
 import { portalInviteCodes, portalOfficeAdmins, portalOffices } from "@shared/schema";
@@ -7,9 +7,13 @@ import { and, eq } from "drizzle-orm";
 import { portalAuthMiddleware } from "./auth";
 import { checkRateLimit } from "../rate-limit";
 
+// 32-char alphabet excludes ambiguous characters (I, O, 0, 1) (F-08)
+const INVITE_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
 function generateInviteCode(): string {
-  // 6-digit zero-padded numeric code
-  return String(randomInt(0, 1_000_000)).padStart(6, "0");
+  // 6-char alphanumeric code: 32^6 ≈ 1B possibilities (~30 bits entropy)
+  const bytes = randomBytes(6);
+  return Array.from(bytes).map(b => INVITE_CODE_ALPHABET[b % 32]).join("");
 }
 
 function hashCode(code: string): string {

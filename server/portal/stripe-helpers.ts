@@ -45,13 +45,16 @@ export function stripeErrorResponse(res: Response, err: unknown): void {
   if (err instanceof Stripe.errors.StripeError) {
     switch (err.type) {
       case "StripeCardError":
-        res.status(402).json({ error: err.message, code: "CARD_ERROR" });
+        // Sanitize: don't forward raw Stripe messages that may leak integration details (F-25)
+        console.error("Stripe card error:", err.message);
+        res.status(402).json({ error: "Your payment method was declined. Please try a different card.", code: "CARD_ERROR" });
         return;
       case "StripeRateLimitError":
         res.status(429).json({ error: "Payment service is busy. Please try again.", code: "RATE_LIMITED" });
         return;
       case "StripeInvalidRequestError":
-        res.status(400).json({ error: err.message, code: "INVALID_REQUEST" });
+        console.error("Stripe invalid request:", err.message);
+        res.status(400).json({ error: "Payment request could not be processed. Please try again.", code: "INVALID_REQUEST" });
         return;
       case "StripeAuthenticationError":
         console.error("Stripe authentication error — check API keys");

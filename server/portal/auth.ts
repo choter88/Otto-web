@@ -127,6 +127,10 @@ export function createPortalAuthRouter(): Router {
 
   router.post("/signup", async (req, res) => {
     try {
+      // Rate limit: 5 signups per IP per hour (F-11)
+      if (await checkRateLimit(req.ip || "unknown", "portal-signup", 5, 3600)) {
+        return res.status(429).json({ error: "Too many signup attempts. Please try again later." });
+      }
       const data = signupSchema.parse(req.body);
       const normalizedEmail = normalizeEmail(data.email);
 
@@ -147,7 +151,14 @@ export function createPortalAuthRouter(): Router {
         emailVerificationExpiresAt: verificationExpiresAt,
       }).returning();
 
+      // Regenerate session to prevent session fixation (F-04)
+      await new Promise<void>((resolve, reject) => {
+        req.session.regenerate((err: any) => err ? reject(err) : resolve());
+      });
       req.session.portalUserId = user.id;
+      await new Promise<void>((resolve, reject) => {
+        req.session.save((err: any) => err ? reject(err) : resolve());
+      });
 
       // Fire-and-forget — don't let email failure block signup
       sendVerificationEmail(normalizedEmail, verificationToken, null).catch(() => {});
@@ -170,6 +181,10 @@ export function createPortalAuthRouter(): Router {
 
   router.post("/login", async (req, res) => {
     try {
+      // Rate limit: 10 login attempts per IP per 15 minutes (F-11)
+      if (await checkRateLimit(req.ip || "unknown", "portal-login", 10, 900)) {
+        return res.status(429).json({ error: "Too many login attempts. Please try again later." });
+      }
       const data = loginSchema.parse(req.body);
 
       const [user] = await db.select().from(portalUsers).where(eq(portalUsers.email, normalizeEmail(data.email))).limit(1);
@@ -178,7 +193,14 @@ export function createPortalAuthRouter(): Router {
       }
 
       const canApproveAccess = await canManagePortalAccess(user.id, user.email);
+      // Regenerate session to prevent session fixation (F-04)
+      await new Promise<void>((resolve, reject) => {
+        req.session.regenerate((err: any) => err ? reject(err) : resolve());
+      });
       req.session.portalUserId = user.id;
+      await new Promise<void>((resolve, reject) => {
+        req.session.save((err: any) => err ? reject(err) : resolve());
+      });
       res.json({ id: user.id, email: user.email, canApproveAccess });
     } catch (error: any) {
       if (error instanceof z.ZodError) {
@@ -482,8 +504,14 @@ export function createPortalAuthRouter(): Router {
         return { user, office };
       });
 
-      // Set session so the user is authenticated immediately
+      // Regenerate session to prevent session fixation (F-04)
+      await new Promise<void>((resolve, reject) => {
+        req.session.regenerate((err: any) => err ? reject(err) : resolve());
+      });
       req.session.portalUserId = result.user.id;
+      await new Promise<void>((resolve, reject) => {
+        req.session.save((err: any) => err ? reject(err) : resolve());
+      });
 
       // Send verification email — fire-and-forget, don't block checkout
       sendVerificationEmail(normalizedEmail, verificationToken, data.firstName.trim()).catch(() => {});
@@ -574,6 +602,10 @@ export function createPortalAuthRouter(): Router {
   // POST /portal/api/auth/request-reset
   router.post("/request-reset", async (req, res) => {
     try {
+      // Rate limit: 5 reset requests per IP per hour (F-26)
+      if (await checkRateLimit(req.ip || "unknown", "portal-reset", 5, 3600)) {
+        return res.status(429).json({ error: "Too many reset attempts. Please try again later." });
+      }
       const { email } = z.object({ email: z.string().email() }).parse(req.body);
       const normalizedEmail = normalizeEmail(email);
 

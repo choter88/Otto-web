@@ -11,6 +11,25 @@ import { cleanupRateLimitLog } from "./rate-limit";
 
 const app = express();
 
+// ── Security headers (F-03) ──
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; script-src 'self' https://js.stripe.com; " +
+    "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; " +
+    "font-src 'self' data:; connect-src 'self' https://api.stripe.com wss:; " +
+    "frame-src https://js.stripe.com https://hooks.stripe.com; " +
+    "frame-ancestors 'none'; form-action 'self'; base-uri 'self'; object-src 'none'; " +
+    "upgrade-insecure-requests;"
+  );
+  next();
+});
+
 declare module 'http' {
   interface IncomingMessage {
     rawBody: unknown

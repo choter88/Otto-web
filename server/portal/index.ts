@@ -22,7 +22,7 @@ export function mountPortalRoutes(app: any) {
 
   const portalSession = session({
     secret: sessionSecret || "portal-dev-fallback-not-for-production",
-    resave: true,
+    resave: false,
     saveUninitialized: false,
     store: storage.sessionStore,
     name: "portal.sid",

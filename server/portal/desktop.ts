@@ -340,17 +340,13 @@ async function validateClaimHandler(req: any, res: any) {
       },
     });
 
+    // Return only validation status — do not leak office details to
+    // unauthenticated callers (F-09). Full office info is revealed
+    // after the desktop authenticates and consumes the claim code.
     res.json({
       valid: true,
       claimCode: formatClaimCode(normalized),
       expiresAt: claim.expiresAt.toISOString(),
-      office: {
-        name: office.name,
-        address: office.address,
-        phone: office.phone,
-        portalOfficeId: office.id,
-      },
-      portalUser: claimCreator ? { email: claimCreator.email } : null,
     });
   } catch (error) {
     const formatted = toValidateErrorResponse(error);
