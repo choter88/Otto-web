@@ -885,19 +885,25 @@ export function createPortalDesktopRouter(): Router {
       const data = issueAndConsumeSchema.parse(req.body);
 
       // Idempotency: if the client sent an idempotencyKey and we have a cached response, return it.
+      // Wrapped in try/catch: the cache is an optimization — activation must succeed even if the
+      // idempotency table is missing or unreachable.
       if (data.idempotencyKey) {
-        const cacheKey = `iac:${data.officeId}:${data.idempotencyKey}`;
-        const [cached] = await db
-          .select()
-          .from(portalIdempotencyCache)
-          .where(eq(portalIdempotencyCache.key, cacheKey))
-          .limit(1);
-        if (cached && cached.expiresAt > new Date()) {
-          try {
-            return res.status(200).json(JSON.parse(cached.responseJson));
-          } catch {
-            // corrupted cache entry — fall through to re-execute
+        try {
+          const cacheKey = `iac:${data.officeId}:${data.idempotencyKey}`;
+          const [cached] = await db
+            .select()
+            .from(portalIdempotencyCache)
+            .where(eq(portalIdempotencyCache.key, cacheKey))
+            .limit(1);
+          if (cached && cached.expiresAt > new Date()) {
+            try {
+              return res.status(200).json(JSON.parse(cached.responseJson));
+            } catch {
+              // corrupted cache entry — fall through to re-execute
+            }
           }
+        } catch {
+          // Cache table missing or query failed — continue without cache
         }
       }
 
@@ -1083,20 +1089,25 @@ export function createPortalDesktopRouter(): Router {
 
       const data = activateSchema.parse(req.body);
 
-      // Idempotency check
+      // Idempotency check — wrapped in try/catch so a missing/broken cache table
+      // never blocks activation (this was causing 500 errors before the table was created).
       if (data.idempotencyKey) {
-        const cacheKey = `da:${data.officeId}:${data.idempotencyKey}`;
-        const [cached] = await db
-          .select()
-          .from(portalIdempotencyCache)
-          .where(eq(portalIdempotencyCache.key, cacheKey))
-          .limit(1);
-        if (cached && cached.expiresAt > new Date()) {
-          try {
-            return res.status(200).json(JSON.parse(cached.responseJson));
-          } catch {
-            // corrupted cache — fall through
+        try {
+          const cacheKey = `da:${data.officeId}:${data.idempotencyKey}`;
+          const [cached] = await db
+            .select()
+            .from(portalIdempotencyCache)
+            .where(eq(portalIdempotencyCache.key, cacheKey))
+            .limit(1);
+          if (cached && cached.expiresAt > new Date()) {
+            try {
+              return res.status(200).json(JSON.parse(cached.responseJson));
+            } catch {
+              // corrupted cache — fall through
+            }
           }
+        } catch {
+          // Cache table missing or query failed — continue without cache
         }
       }
 
