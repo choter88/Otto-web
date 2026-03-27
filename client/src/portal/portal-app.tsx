@@ -12,6 +12,7 @@ import DesktopInstallSetupPage from "./pages/desktop-install-setup";
 import DesktopUpdateRecoverPage from "./pages/desktop-update-recover";
 import PortalBilling from "./pages/portal-billing";
 import PortalVerifyEmail from "./pages/portal-verify-email";
+import PortalSuperAdmin from "./pages/portal-super-admin";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = usePortalAuth();
@@ -166,6 +167,9 @@ export default function PortalApp() {
           {/* /billing is outside LicenseGate so disabled users can still reach it */}
           <Route path="/billing">
             <ProtectedRoute><PortalBilling /></ProtectedRoute>
+          </Route>
+          <Route path="/super-admin">
+            <ProtectedRoute><PortalSuperAdmin /></ProtectedRoute>
           </Route>
           <Route path="/dashboard">
             <ProtectedRoute><LicenseGate><PortalDashboard /></LicenseGate></ProtectedRoute>

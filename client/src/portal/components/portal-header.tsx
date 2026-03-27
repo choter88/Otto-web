@@ -58,6 +58,17 @@ export default function PortalHeader() {
               >
                 Billing
               </Button>
+              {user.isSuperAdmin && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setLocation("/super-admin")}
+                  data-testid="link-header-super-admin"
+                  className="text-indigo-600 dark:text-indigo-400"
+                >
+                  Admin
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"

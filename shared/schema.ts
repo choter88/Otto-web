@@ -348,6 +348,7 @@ export const portalHosts = pgTable("portal_hosts", {
   pairingCode: varchar("pairing_code", { length: 32 }),
   tlsFingerprint256: varchar("tls_fingerprint256", { length: 255 }),
   connectionInfoUpdatedAt: timestamp("connection_info_updated_at"),
+  metrics: jsonb("metrics"), // { activeJobs, archivedJobs, totalUsers, clientCount, platform }
 });
 
 export const portalDesktopClaims = pgTable("portal_desktop_claims", {

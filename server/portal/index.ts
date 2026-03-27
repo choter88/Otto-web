@@ -6,6 +6,7 @@ import { createDesktopConsumeRouter, createPortalDesktopRouter } from "./desktop
 import { createLicensingRouter } from "./licensing";
 import { createBillingRouter, createStripeWebhookRouter } from "./billing";
 import { createInviteCodesRouter, createInviteCodeValidationRouter } from "./invite-codes";
+import { createSuperAdminRouter } from "./super-admin";
 import { storage } from "../storage";
 
 export function mountPortalRoutes(app: any) {
@@ -44,6 +45,7 @@ export function mountPortalRoutes(app: any) {
   portalApiRouter.use("/billing", createBillingRouter());
   portalApiRouter.use("/offices", createInviteCodesRouter());
   portalApiRouter.use("/invite-codes", createInviteCodeValidationRouter());
+  portalApiRouter.use("/super-admin", createSuperAdminRouter());
 
   app.use("/portal/api", portalApiRouter);
   app.use("/api/desktop", createDesktopConsumeRouter());

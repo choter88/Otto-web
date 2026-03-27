@@ -15,6 +15,14 @@ const activateSchema = z.object({
   appVersion: z.string().optional(),
 });
 
+const checkinMetricsSchema = z.object({
+  activeJobs: z.number().int().min(0).optional(),
+  archivedJobs: z.number().int().min(0).optional(),
+  totalUsers: z.number().int().min(0).optional(),
+  clientCount: z.number().int().min(0).optional(),
+  platform: z.string().max(20).optional(),
+}).optional();
+
 const checkinSchema = z.object({
   hostToken: z.string().min(1),
   installationId: z.string().min(1),
@@ -23,6 +31,7 @@ const checkinSchema = z.object({
   localAddresses: z.array(z.string()).optional(),
   pairingCode: z.string().max(32).optional(),
   tlsFingerprint256: z.string().max(255).optional(),
+  metrics: checkinMetricsSchema,
 });
 
 function generateHostToken(): string {
@@ -310,6 +319,11 @@ export function createLicensingRouter(): Router {
 
       if (data.localAddresses !== undefined || data.pairingCode !== undefined || data.tlsFingerprint256 !== undefined) {
         updateSet.connectionInfoUpdatedAt = now;
+      }
+
+      // Store anonymous usage metrics (counts only, no PHI)
+      if (data.metrics) {
+        updateSet.metrics = data.metrics;
       }
 
       await db.update(portalHosts)

@@ -52,6 +52,34 @@ function isConfiguredApprover(email: string): boolean {
   return getConfiguredApproverEmails().has(normalizeEmail(email));
 }
 
+function getSuperAdminEmails(): Set<string> {
+  const raw = process.env.PORTAL_SUPER_ADMIN_EMAILS || "";
+  return new Set(raw.split(",").map((v) => normalizeEmail(v)).filter(Boolean));
+}
+
+export function isSuperAdmin(email: string): boolean {
+  return getSuperAdminEmails().has(normalizeEmail(email));
+}
+
+/** Middleware: requires authenticated portal user with super-admin email. */
+export function requireSuperAdmin(req: any, res: any, next: any) {
+  if (!req.session?.portalUserId) {
+    return res.status(401).json({ error: "Not authenticated" });
+  }
+  // portalUserEmail is set after session lookup — we need to do it inline
+  db.select({ email: portalUsers.email })
+    .from(portalUsers)
+    .where(eq(portalUsers.id, req.session.portalUserId))
+    .limit(1)
+    .then(([user]) => {
+      if (!user || !isSuperAdmin(user.email)) {
+        return res.status(403).json({ error: "Forbidden" });
+      }
+      next();
+    })
+    .catch(() => res.status(500).json({ error: "Internal error" }));
+}
+
 async function getPortalUserById(userId: string) {
   const [user] = await db.select().from(portalUsers).where(eq(portalUsers.id, userId)).limit(1);
   return user ?? null;
@@ -232,6 +260,7 @@ export function createPortalAuthRouter(): Router {
       email: user.email,
       canApproveAccess,
       emailVerified: !!user.emailVerifiedAt,
+      isSuperAdmin: isSuperAdmin(user.email),
     });
   });
 
