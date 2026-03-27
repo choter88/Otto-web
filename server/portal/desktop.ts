@@ -1059,6 +1059,7 @@ export function createPortalDesktopRouter(): Router {
     hostFingerprint256: z.string().min(8, "Host fingerprint is required"),
     appVersion: z.string().max(64).optional(),
     idempotencyKey: z.string().max(128).optional(),
+    forceReplace: z.boolean().optional(), // Must be true to replace an existing active host
   });
 
   router.post("/activate", async (req: any, res) => {
@@ -1132,7 +1133,18 @@ export function createPortalDesktopRouter(): Router {
           .limit(1);
 
         if (activeHost) {
-          console.log(`[activate] Deactivating stale host ${activeHost.id} for office ${data.officeId} (activated ${activeHost.activatedAt})`);
+          // Another host is already active for this office.
+          // Reject unless the caller explicitly acknowledges the replacement.
+          if (!data.forceReplace) {
+            throw new ApiError(
+              409,
+              "HOST_ALREADY_ACTIVE",
+              "This office already has an active Host computer. " +
+              "Setting up a new Host will deactivate the existing one. " +
+              "If you intend to replace it, confirm the replacement in the setup wizard.",
+            );
+          }
+          console.log(`[activate] Deactivating existing host ${activeHost.id} for office ${data.officeId} (activated ${activeHost.activatedAt}) — forceReplace=true`);
           await tx.update(portalHosts)
             .set({ deactivatedAt: new Date() })
             .where(eq(portalHosts.id, activeHost.id));
