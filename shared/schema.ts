@@ -18,6 +18,7 @@ export const portalAuditEventTypeEnum = pgEnum("portal_audit_event_type", [
   "claim_code_expired",
   "host_replaced_started",
   "host_replaced_completed",
+  "host_activated",
 ]);
 
 // Users table
