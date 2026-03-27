@@ -221,6 +221,10 @@ function toConsumeErrorResponse(error: unknown) {
     };
   }
 
+  // Log the actual error so it appears in Replit logs — the generic "Request failed"
+  // message hides the real cause, making debugging impossible.
+  console.error("[desktop] Unhandled error in activate/consume:", error instanceof Error ? error.stack || error.message : error);
+
   return {
     status: 500,
     body: consumeErrorBody("Request failed. Please retry.", "REQUEST_FAILED"),
