@@ -30,6 +30,11 @@ app.use((_req, res, next) => {
   next();
 });
 
+// Health check endpoint for deployment infrastructure
+app.get("/health", (_req, res) => {
+  res.status(200).json({ status: "ok" });
+});
+
 declare module 'http' {
   interface IncomingMessage {
     rawBody: unknown
@@ -148,11 +153,7 @@ function sanitizeBody(body: any, depth = 0): any {
   const rateLimitCleanupTimer = setInterval(() => cleanupRateLimitLog().catch(() => {}), 60 * 60 * 1000);
   if (typeof rateLimitCleanupTimer.unref === "function") rateLimitCleanupTimer.unref();
 
-  server.listen({
-    port,
-    host,
-    ...(host === "0.0.0.0" ? { reusePort: true } : {}),
-  }, () => {
+  server.listen(port, host, () => {
     log(`serving on port ${port}`);
     // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
     // Background jobs (overdue detection, analytics) are disabled
