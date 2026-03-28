@@ -1,4 +1,5 @@
 import express, { type Request, Response, NextFunction } from "express";
+import { createServer } from "http";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 import { logError } from "./error-logger";
@@ -117,46 +118,60 @@ function sanitizeBody(body: any, depth = 0): any {
   return sanitized;
 }
 
+const port = parseInt(process.env.PORT || '5000', 10);
+const host = process.env.HOST || "0.0.0.0";
+
+// Create the HTTP server and start listening immediately so deployment health
+// checks pass before the full async initialization completes.
+const httpServer = createServer(app);
+httpServer.listen(port, host, () => {
+  log(`serving on port ${port}`);
+  console.log(`[startup] Server listening on ${host}:${port} — initializing routes...`);
+});
+
+// Kill the process if full initialization takes too long (prevents silent hangs)
+const STARTUP_TIMEOUT_MS = 60_000;
+const startupTimer = setTimeout(() => {
+  console.error("[startup] Initialization failed to complete within 60 seconds — exiting");
+  process.exit(1);
+}, STARTUP_TIMEOUT_MS);
+startupTimer.unref();
+
 (async () => {
-  mountDownloadRoutes(app);
-  mountPortalRoutes(app);
-  const { server, sessionMiddleware: _sessionMiddleware } = await registerRoutes(app);
-  
-  // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
-  // setupWebSocket(server, sessionMiddleware);
+  try {
+    console.log("[startup] Mounting routes...");
+    mountDownloadRoutes(app);
+    mountPortalRoutes(app);
+    const { sessionMiddleware: _sessionMiddleware } = registerRoutes(app, httpServer);
 
-  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
-    const status = err.status || err.statusCode || 500;
-    const message = err.message || "Internal Server Error";
-
-    res.status(status).json({ message });
-    throw err;
-  });
-
-  // importantly only setup vite in development and after
-  // setting up all the other routes so the catch-all route
-  // doesn't interfere with the other routes
-  if (app.get("env") === "development") {
-    await setupVite(app, server);
-  } else {
-    serveStatic(app);
-  }
-
-  // ALWAYS serve the app on the port specified in the environment variable PORT
-  // Other ports are firewalled. Default to 5000 if not specified.
-  // this serves both the API and the client.
-  // It is the only port that is not firewalled.
-  const port = parseInt(process.env.PORT || '5000', 10);
-  const host = process.env.HOST || "0.0.0.0";
-  // Clean up stale rate limit records on startup and every hour
-  cleanupRateLimitLog().catch(() => {});
-  const rateLimitCleanupTimer = setInterval(() => cleanupRateLimitLog().catch(() => {}), 60 * 60 * 1000);
-  if (typeof rateLimitCleanupTimer.unref === "function") rateLimitCleanupTimer.unref();
-
-  server.listen(port, host, () => {
-    log(`serving on port ${port}`);
     // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
-    // Background jobs (overdue detection, analytics) are disabled
-    // startBackgroundJobs();
-  });
+    // setupWebSocket(httpServer, sessionMiddleware);
+
+    app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+      const status = err.status || err.statusCode || 500;
+      const message = err.message || "Internal Server Error";
+      res.status(status).json({ message });
+      throw err;
+    });
+
+    // importantly only setup vite in development and after
+    // setting up all the other routes so the catch-all route
+    // doesn't interfere with the other routes
+    if (app.get("env") === "development") {
+      await setupVite(app, httpServer);
+    } else {
+      serveStatic(app);
+    }
+
+    // Clean up stale rate limit records on startup and every hour
+    cleanupRateLimitLog().catch(() => {});
+    const rateLimitCleanupTimer = setInterval(() => cleanupRateLimitLog().catch(() => {}), 60 * 60 * 1000);
+    if (typeof rateLimitCleanupTimer.unref === "function") rateLimitCleanupTimer.unref();
+
+    clearTimeout(startupTimer);
+    console.log("[startup] Initialization complete");
+  } catch (err) {
+    console.error("[startup] Fatal error during initialization:", err);
+    process.exit(1);
+  }
 })();

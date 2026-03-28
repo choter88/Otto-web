@@ -42,7 +42,7 @@ async function logPhiAccess(
   }
 }
 
-export function registerRoutes(app: Express): { server: Server; sessionMiddleware: any } {
+export function registerRoutes(app: Express, existingServer?: Server): { server: Server; sessionMiddleware: any } {
   // Setup authentication
   const sessionMiddleware = setupAuth(app);
 
@@ -1116,6 +1116,6 @@ export function registerRoutes(app: Express): { server: Server; sessionMiddlewar
     }
   });
 
-  const httpServer = createServer(app);
+  const httpServer = existingServer ?? createServer(app);
   return { server: httpServer, sessionMiddleware };
 }
