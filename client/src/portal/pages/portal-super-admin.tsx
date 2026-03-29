@@ -5,24 +5,42 @@ import PortalHeader from "../components/portal-header";
 import { Redirect } from "wouter";
 import {
   Building2,
-  Server,
-  AlertTriangle,
+  TrendingUp,
   CreditCard,
+  AlertTriangle,
+  Activity,
   ChevronDown,
   ChevronRight,
   Clock,
-  Activity,
   Trash2,
 } from "lucide-react";
 
+// --- Types ---
+
 type OverviewData = {
-  offices: {
+  growth: {
     total: number;
-    active: number;
-    subscriptions: { trialing: number; active: number; pastDue: number };
+    newThisMonth: number;
+    newLastMonth: number;
   };
-  hosts: { totalActive: number; recentCheckin: number; stale: number };
-  feedback: { total: number };
+  conversion: {
+    paying: number;
+    trialing: number;
+    canceled: number;
+    conversionRate: number | null;
+  };
+  churn: {
+    pastDue: number;
+    staleHosts: number;
+    disabled: number;
+    canceled: number;
+    atRisk: number;
+  };
+  engagement: {
+    activeHosts: number;
+    neverActivated: number;
+    avgJobsPerOffice: number | null;
+  };
 };
 
 type HostInfo = {
@@ -65,6 +83,8 @@ type OfficeDetail = {
   auditEvents: Array<{ id: string; eventType: string; metadata: any; createdAt: string }>;
 };
 
+// --- Helpers ---
+
 function relativeTime(dateStr: string | null): string {
   if (!dateStr) return "Never";
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -83,6 +103,7 @@ function StatusBadge({ status }: { status: string }) {
     trialing: "bg-blue-100 text-blue-700",
     active: "bg-green-100 text-green-700",
     past_due: "bg-red-100 text-red-700",
+    canceled: "bg-gray-100 text-gray-500",
     ACTIVE: "bg-green-100 text-green-700",
     DISABLED: "bg-gray-100 text-gray-500",
   };
@@ -93,35 +114,98 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-function OverviewCards({ data }: { data: OverviewData }) {
-  const cards = [
-    { label: "Total Offices", value: data.offices.total, icon: Building2, color: "text-blue-600" },
-    { label: "Active Hosts", value: data.hosts.totalActive, sub: `${data.hosts.stale} stale`, icon: Server, color: "text-green-600" },
-    { label: "Recent Check-ins", value: data.hosts.recentCheckin, sub: "last 7 days", icon: Activity, color: "text-indigo-600" },
-    {
-      label: "Subscriptions",
-      value: data.offices.subscriptions.active,
-      sub: `${data.offices.subscriptions.trialing} trial, ${data.offices.subscriptions.pastDue} past due`,
-      icon: CreditCard,
-      color: data.offices.subscriptions.pastDue > 0 ? "text-red-600" : "text-green-600",
-    },
-  ];
+// --- Metric Tiles ---
 
+function MetricTile({
+  icon: Icon,
+  iconColor,
+  label,
+  value,
+  subLines,
+}: {
+  icon: React.ElementType;
+  iconColor: string;
+  label: string;
+  value: string | number;
+  subLines: Array<{ text: string; color?: string }>;
+}) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-      {cards.map((card) => (
-        <div key={card.label} className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
-          <div className="flex items-center gap-3 mb-2">
-            <card.icon className={`h-5 w-5 ${card.color}`} />
-            <span className="text-sm text-gray-500">{card.label}</span>
-          </div>
-          <div className="text-2xl font-bold text-gray-900">{card.value}</div>
-          {card.sub && <div className="text-xs text-gray-400 mt-1">{card.sub}</div>}
-        </div>
-      ))}
+    <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+      <div className="flex items-center gap-3 mb-3">
+        <Icon className={`h-5 w-5 ${iconColor}`} />
+        <span className="text-sm font-medium text-gray-500">{label}</span>
+      </div>
+      <div className="text-3xl font-bold text-gray-900 tabular-nums">{value}</div>
+      <div className="mt-2 space-y-0.5">
+        {subLines.map((line, i) => (
+          <div key={i} className={`text-xs ${line.color || "text-gray-400"}`}>{line.text}</div>
+        ))}
+      </div>
     </div>
   );
 }
+
+function OverviewCards({ data }: { data: OverviewData }) {
+  const { growth, conversion, churn, engagement } = data;
+
+  // Growth trend arrow
+  const growthDelta = growth.newThisMonth - growth.newLastMonth;
+  const growthTrend = growthDelta > 0 ? `+${growthDelta} vs last month` : growthDelta < 0 ? `${growthDelta} vs last month` : "same as last month";
+
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      {/* Tile 1: Growth */}
+      <MetricTile
+        icon={TrendingUp}
+        iconColor="text-blue-600"
+        label="Growth"
+        value={growth.total}
+        subLines={[
+          { text: `+${growth.newThisMonth} new this month`, color: growth.newThisMonth > 0 ? "text-green-600" : "text-gray-400" },
+          { text: growthTrend },
+        ]}
+      />
+
+      {/* Tile 2: Conversion & Revenue */}
+      <MetricTile
+        icon={CreditCard}
+        iconColor="text-green-600"
+        label="Conversion"
+        value={conversion.conversionRate != null ? `${conversion.conversionRate}%` : "—"}
+        subLines={[
+          { text: `${conversion.paying} paying · ${conversion.trialing} trialing` },
+          { text: `${conversion.canceled} canceled`, color: conversion.canceled > 0 ? "text-red-500" : "text-gray-400" },
+        ]}
+      />
+
+      {/* Tile 3: Churn & Risk */}
+      <MetricTile
+        icon={AlertTriangle}
+        iconColor={churn.atRisk > 0 ? "text-red-600" : "text-gray-400"}
+        label="Churn & Risk"
+        value={churn.atRisk}
+        subLines={[
+          { text: `${churn.pastDue} past due · ${churn.staleHosts} stale`, color: churn.atRisk > 0 ? "text-red-500" : "text-gray-400" },
+          { text: `${churn.canceled} canceled · ${churn.disabled} disabled` },
+        ]}
+      />
+
+      {/* Tile 4: Engagement */}
+      <MetricTile
+        icon={Activity}
+        iconColor="text-indigo-600"
+        label="Engagement"
+        value={engagement.activeHosts}
+        subLines={[
+          { text: `${engagement.avgJobsPerOffice ?? "—"} avg jobs/office` },
+          { text: `${engagement.neverActivated} never activated`, color: engagement.neverActivated > 0 ? "text-amber-600" : "text-gray-400" },
+        ]}
+      />
+    </div>
+  );
+}
+
+// --- Office Detail Panel ---
 
 function OfficeDetailPanel({ officeId, onDelete }: { officeId: string; onDelete: (id: string, name: string) => void }) {
   const { data, isLoading } = useQuery<OfficeDetail>({
@@ -196,6 +280,8 @@ function OfficeDetailPanel({ officeId, onDelete }: { officeId: string; onDelete:
   );
 }
 
+// --- Delete Confirmation ---
+
 function DeleteConfirmModal({
   officeName,
   onConfirm,
@@ -251,6 +337,8 @@ function DeleteConfirmModal({
   );
 }
 
+// --- Offices Table ---
+
 function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (id: string, name: string) => void }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -259,12 +347,12 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
       <table className="w-full text-sm table-fixed">
         <colgroup>
           <col className="w-8" />
-          <col />
-          <col className="w-28" />
+          <col style={{ width: "28%" }} />
+          <col className="w-24" />
           <col className="w-20" />
           <col className="w-28" />
-          <col className="w-24" />
-          <col className="w-24" />
+          <col className="w-20" />
+          <col className="w-20" />
           <col className="w-16" />
         </colgroup>
         <thead>
@@ -274,7 +362,7 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
             <th className="text-left px-3 py-3 font-medium text-gray-500">Subscription</th>
             <th className="text-left px-3 py-3 font-medium text-gray-500">Version</th>
             <th className="text-left px-3 py-3 font-medium text-gray-500">Last Check-in</th>
-            <th className="text-right px-3 py-3 font-medium text-gray-500">Active Jobs</th>
+            <th className="text-right px-3 py-3 font-medium text-gray-500">Active</th>
             <th className="text-right px-3 py-3 font-medium text-gray-500">Archived</th>
             <th className="text-right px-3 py-3 font-medium text-gray-500">Clients</th>
           </tr>
@@ -292,7 +380,7 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
                 <td colSpan={8} className="p-0">
                   <div
                     className="grid cursor-pointer hover:bg-gray-50 transition-colors"
-                    style={{ gridTemplateColumns: "2rem 1fr 7rem 5rem 7rem 6rem 6rem 4rem" }}
+                    style={{ gridTemplateColumns: "2rem 28% 6rem 5rem 7rem 5rem 5rem 4rem" }}
                     onClick={() => setExpandedId(isExpanded ? null : o.id)}
                   >
                     <div className="px-3 py-3 flex items-center">
@@ -357,6 +445,8 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
     </div>
   );
 }
+
+// --- Main Page ---
 
 export default function PortalSuperAdmin() {
   const { user, isLoading: authLoading } = usePortalAuth();

@@ -16,50 +16,116 @@ export function createSuperAdminRouter(): Router {
   router.use(requireSuperAdmin);
 
   // GET /portal/api/super-admin/overview
-  // Aggregate platform stats — no PHI
+  // SaaS metrics dashboard — no PHI
   router.get("/overview", async (_req, res) => {
     try {
-      const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      const now = new Date();
+      const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      const fourteenDaysAgo = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
+      const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+      const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
 
-      const [officeStats] = await db
+      // --- Tile 1: Growth ---
+      const [officeGrowth] = await db
         .select({
           total: count(),
-          active: sql<number>`count(*) filter (where ${portalOffices.status} = 'ACTIVE')`,
-          trialing: sql<number>`count(*) filter (where ${portalOffices.subscriptionStatus} = 'trialing')`,
-          activeSubscription: sql<number>`count(*) filter (where ${portalOffices.subscriptionStatus} = 'active')`,
-          pastDue: sql<number>`count(*) filter (where ${portalOffices.subscriptionStatus} = 'past_due')`,
+          newThisMonth: sql<number>`count(*) filter (where ${portalOffices.createdAt} >= ${thisMonthStart})`,
+          newLastMonth: sql<number>`count(*) filter (where ${portalOffices.createdAt} >= ${lastMonthStart} and ${portalOffices.createdAt} < ${thisMonthStart})`,
         })
         .from(portalOffices);
 
-      const [hostStats] = await db
+      // --- Tile 2: Conversion & Revenue ---
+      const [subscriptionStats] = await db
         .select({
-          totalActive: sql<number>`count(*) filter (where ${portalHosts.deactivatedAt} is null)`,
-          recentCheckin: sql<number>`count(*) filter (where ${portalHosts.deactivatedAt} is null and ${portalHosts.lastCheckinAt} >= ${sevenDaysAgo})`,
-          stale: sql<number>`count(*) filter (where ${portalHosts.deactivatedAt} is null and (${portalHosts.lastCheckinAt} < ${sevenDaysAgo} or ${portalHosts.lastCheckinAt} is null))`,
+          paying: sql<number>`count(*) filter (where ${portalOffices.subscriptionStatus} = 'active')`,
+          trialing: sql<number>`count(*) filter (where ${portalOffices.subscriptionStatus} = 'trialing')`,
+          canceled: sql<number>`count(*) filter (where ${portalOffices.subscriptionStatus} = 'canceled')`,
+        })
+        .from(portalOffices);
+
+      const paying = Number(subscriptionStats.paying);
+      const trialing = Number(subscriptionStats.trialing);
+      const canceled = Number(subscriptionStats.canceled);
+      // Conversion = paid / (paid + canceled), excluding current trials
+      const conversionDenominator = paying + canceled;
+      const conversionRate = conversionDenominator > 0
+        ? Math.round((paying / conversionDenominator) * 100)
+        : null;
+
+      // --- Tile 3: Churn & Risk ---
+      const [churnStats] = await db
+        .select({
+          pastDue: sql<number>`count(*) filter (where ${portalOffices.subscriptionStatus} = 'past_due')`,
+          disabled: sql<number>`count(*) filter (where ${portalOffices.status} = 'DISABLED')`,
+          canceled: sql<number>`count(*) filter (where ${portalOffices.subscriptionStatus} = 'canceled')`,
+        })
+        .from(portalOffices);
+
+      const [staleHosts] = await db
+        .select({
+          stale: sql<number>`count(*) filter (where ${portalHosts.deactivatedAt} is null and (${portalHosts.lastCheckinAt} < ${fourteenDaysAgo} or ${portalHosts.lastCheckinAt} is null))`,
         })
         .from(portalHosts);
 
-      const [feedbackStats] = await db
-        .select({ total: count() })
-        .from(portalFeedback);
+      // --- Tile 4: Engagement ---
+      const [hostEngagement] = await db
+        .select({
+          activeHosts: sql<number>`count(*) filter (where ${portalHosts.deactivatedAt} is null and ${portalHosts.lastCheckinAt} >= ${sevenDaysAgo})`,
+          neverActivated: sql<number>`count(*) filter (where ${portalHosts.deactivatedAt} is null and ${portalHosts.lastCheckinAt} is null)`,
+        })
+        .from(portalHosts);
+
+      // Count offices that have no host at all
+      const officesWithHost = await db
+        .select({ officeId: portalHosts.officeId })
+        .from(portalHosts)
+        .where(isNull(portalHosts.deactivatedAt))
+        .groupBy(portalHosts.officeId);
+      const neverActivatedOffices = officeGrowth.total - officesWithHost.length;
+
+      // Average jobs per office (from host metrics)
+      const activeHostMetrics = await db
+        .select({ metrics: portalHosts.metrics })
+        .from(portalHosts)
+        .where(and(
+          isNull(portalHosts.deactivatedAt),
+          isNotNull(portalHosts.metrics),
+        ));
+
+      let totalJobs = 0;
+      let hostsWithJobs = 0;
+      for (const h of activeHostMetrics) {
+        const m = h.metrics as Record<string, any> | null;
+        if (m && typeof m.activeJobs === "number") {
+          totalJobs += m.activeJobs + (m.archivedJobs || 0);
+          hostsWithJobs++;
+        }
+      }
+      const avgJobsPerOffice = hostsWithJobs > 0 ? Math.round(totalJobs / hostsWithJobs) : null;
 
       res.json({
-        offices: {
-          total: officeStats.total,
-          active: Number(officeStats.active),
-          subscriptions: {
-            trialing: Number(officeStats.trialing),
-            active: Number(officeStats.activeSubscription),
-            pastDue: Number(officeStats.pastDue),
-          },
+        growth: {
+          total: officeGrowth.total,
+          newThisMonth: Number(officeGrowth.newThisMonth),
+          newLastMonth: Number(officeGrowth.newLastMonth),
         },
-        hosts: {
-          totalActive: Number(hostStats.totalActive),
-          recentCheckin: Number(hostStats.recentCheckin),
-          stale: Number(hostStats.stale),
+        conversion: {
+          paying,
+          trialing,
+          canceled,
+          conversionRate,
         },
-        feedback: {
-          total: feedbackStats.total,
+        churn: {
+          pastDue: Number(churnStats.pastDue),
+          staleHosts: Number(staleHosts.stale),
+          disabled: Number(churnStats.disabled),
+          canceled: Number(churnStats.canceled),
+          atRisk: Number(churnStats.pastDue) + Number(staleHosts.stale),
+        },
+        engagement: {
+          activeHosts: Number(hostEngagement.activeHosts),
+          neverActivated: neverActivatedOffices,
+          avgJobsPerOffice,
         },
       });
     } catch (error: any) {
