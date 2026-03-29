@@ -13,11 +13,7 @@ async function getResendClient(): Promise<{ client: Resend; from: string }> {
 }
 
 function appOrigin(): string {
-  if (process.env.REPLIT_DEPLOYMENT) {
-    const slug = process.env.REPLIT_DEV_DOMAIN || "";
-    return slug ? `https://${slug}` : "https://ottojobtracker.com";
-  }
-  return process.env.APP_ORIGIN || "http://localhost:5000";
+  return process.env.APP_ORIGIN || "https://ottojobtracker.com";
 }
 
 /** Shared email wrapper for consistent branding */
