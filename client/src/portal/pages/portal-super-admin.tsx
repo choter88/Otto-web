@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { usePortalAuth } from "../hooks/use-portal-auth";
 import PortalHeader from "../components/portal-header";
 import { Redirect } from "wouter";
@@ -12,8 +12,7 @@ import {
   ChevronRight,
   Clock,
   Activity,
-  Users,
-  Monitor,
+  Trash2,
 } from "lucide-react";
 
 type OverviewData = {
@@ -124,7 +123,7 @@ function OverviewCards({ data }: { data: OverviewData }) {
   );
 }
 
-function OfficeDetailPanel({ officeId }: { officeId: string }) {
+function OfficeDetailPanel({ officeId, onDelete }: { officeId: string; onDelete: (id: string, name: string) => void }) {
   const { data, isLoading } = useQuery<OfficeDetail>({
     queryKey: ["/portal/api/super-admin/offices", officeId],
     queryFn: async () => {
@@ -181,29 +180,106 @@ function OfficeDetailPanel({ officeId }: { officeId: string }) {
           </div>
         </div>
       )}
+
+      {/* Delete Office */}
+      <div className="pt-3 border-t border-gray-200">
+        <button
+          type="button"
+          onClick={() => onDelete(data.office.id, data.office.name)}
+          className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+          Delete Office
+        </button>
+      </div>
     </div>
   );
 }
 
-function OfficesTable({ offices }: { offices: OfficeRow[] }) {
+function DeleteConfirmModal({
+  officeName,
+  onConfirm,
+  onCancel,
+  isDeleting,
+}: {
+  officeName: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+  isDeleting: boolean;
+}) {
+  const [typed, setTyped] = useState("");
+  const match = typed.trim().toLowerCase() === officeName.trim().toLowerCase();
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+      <div className="bg-white rounded-xl shadow-xl max-w-md w-full mx-4 p-6">
+        <h3 className="text-lg font-semibold text-gray-900 mb-2">Delete Office</h3>
+        <p className="text-sm text-gray-600 mb-4">
+          This will permanently delete <strong>{officeName}</strong> and all associated data (hosts, admins, audit events). This action cannot be undone.
+        </p>
+        <label className="block text-sm font-medium text-gray-700 mb-1">
+          Type the office name to confirm:
+        </label>
+        <input
+          type="text"
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          placeholder={officeName}
+          className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm mb-4 focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500"
+          autoFocus
+        />
+        <div className="flex items-center justify-end gap-3">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={isDeleting}
+            className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={!match || isDeleting}
+            className="px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
+          >
+            {isDeleting ? "Deleting..." : "Delete Permanently"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (id: string, name: string) => void }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-      <table className="w-full text-sm">
+      <table className="w-full text-sm table-fixed">
+        <colgroup>
+          <col className="w-8" />
+          <col />
+          <col className="w-28" />
+          <col className="w-20" />
+          <col className="w-28" />
+          <col className="w-24" />
+          <col className="w-24" />
+          <col className="w-16" />
+        </colgroup>
         <thead>
           <tr className="bg-gray-50 border-b border-gray-200">
-            <th className="text-left px-4 py-3 font-medium text-gray-500 w-8"></th>
-            <th className="text-left px-4 py-3 font-medium text-gray-500">Office</th>
-            <th className="text-left px-4 py-3 font-medium text-gray-500">Subscription</th>
-            <th className="text-left px-4 py-3 font-medium text-gray-500">Version</th>
-            <th className="text-left px-4 py-3 font-medium text-gray-500">Last Check-in</th>
-            <th className="text-right px-4 py-3 font-medium text-gray-500">Jobs</th>
-            <th className="text-right px-4 py-3 font-medium text-gray-500">Users</th>
-            <th className="text-left px-4 py-3 font-medium text-gray-500">Platform</th>
+            <th className="px-3 py-3"></th>
+            <th className="text-left px-3 py-3 font-medium text-gray-500">Office</th>
+            <th className="text-left px-3 py-3 font-medium text-gray-500">Subscription</th>
+            <th className="text-left px-3 py-3 font-medium text-gray-500">Version</th>
+            <th className="text-left px-3 py-3 font-medium text-gray-500">Last Check-in</th>
+            <th className="text-right px-3 py-3 font-medium text-gray-500">Active Jobs</th>
+            <th className="text-right px-3 py-3 font-medium text-gray-500">Archived</th>
+            <th className="text-right px-3 py-3 font-medium text-gray-500">Clients</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="divide-y divide-gray-100">
           {offices.map((o) => {
             const isExpanded = expandedId === o.id;
             const checkinAge = o.host?.lastCheckinAt
@@ -215,27 +291,28 @@ function OfficesTable({ offices }: { offices: OfficeRow[] }) {
               <tr key={o.id} className="group">
                 <td colSpan={8} className="p-0">
                   <div
-                    className="flex items-center cursor-pointer hover:bg-gray-50 transition-colors"
+                    className="grid cursor-pointer hover:bg-gray-50 transition-colors"
+                    style={{ gridTemplateColumns: "2rem 1fr 7rem 5rem 7rem 6rem 6rem 4rem" }}
                     onClick={() => setExpandedId(isExpanded ? null : o.id)}
                   >
-                    <div className="px-4 py-3 w-8">
+                    <div className="px-3 py-3 flex items-center">
                       {isExpanded ? (
                         <ChevronDown className="h-4 w-4 text-gray-400" />
                       ) : (
                         <ChevronRight className="h-4 w-4 text-gray-400" />
                       )}
                     </div>
-                    <div className="px-4 py-3 flex-1 min-w-0">
+                    <div className="px-3 py-3 min-w-0">
                       <div className="font-medium text-gray-900 truncate">{o.name}</div>
                       <div className="text-xs text-gray-400">{o.adminCount} admin{o.adminCount !== 1 ? "s" : ""}</div>
                     </div>
-                    <div className="px-4 py-3 w-28">
+                    <div className="px-3 py-3 flex items-center">
                       <StatusBadge status={o.subscriptionStatus} />
                     </div>
-                    <div className="px-4 py-3 w-24 font-mono text-xs text-gray-600">
-                      {o.host?.appVersion || <span className="text-gray-300">—</span>}
+                    <div className="px-3 py-3 flex items-center font-mono text-xs text-gray-600">
+                      {o.host?.appVersion || <span className="text-gray-300">&mdash;</span>}
                     </div>
-                    <div className="px-4 py-3 w-32">
+                    <div className="px-3 py-3 flex items-center">
                       {o.host ? (
                         <span className={`text-xs ${isStale ? "text-red-500" : "text-gray-600"}`}>
                           {isStale && <AlertTriangle className="h-3 w-3 inline mr-1" />}
@@ -245,21 +322,29 @@ function OfficesTable({ offices }: { offices: OfficeRow[] }) {
                         <span className="text-xs text-gray-300">No host</span>
                       )}
                     </div>
-                    <div className="px-4 py-3 w-20 text-right text-xs text-gray-600">
+                    <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-600">
                       {o.host?.activeJobs != null ? (
-                        <span>{o.host.activeJobs} <span className="text-gray-400">/ {o.host.archivedJobs ?? 0}</span></span>
+                        <span className="font-medium">{o.host.activeJobs}</span>
                       ) : (
-                        <span className="text-gray-300">—</span>
+                        <span className="text-gray-300">&mdash;</span>
                       )}
                     </div>
-                    <div className="px-4 py-3 w-16 text-right text-xs text-gray-600">
-                      {o.host?.totalUsers ?? <span className="text-gray-300">—</span>}
+                    <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-400">
+                      {o.host?.archivedJobs != null ? (
+                        <span>{o.host.archivedJobs}</span>
+                      ) : (
+                        <span className="text-gray-300">&mdash;</span>
+                      )}
                     </div>
-                    <div className="px-4 py-3 w-20 text-xs text-gray-500">
-                      {o.host?.platform === "darwin" ? "macOS" : o.host?.platform === "win32" ? "Windows" : o.host?.platform || "—"}
+                    <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-600">
+                      {o.host?.clientCount != null && o.host.clientCount > 0 ? (
+                        <span>{o.host.clientCount}</span>
+                      ) : (
+                        <span className="text-gray-300">&mdash;</span>
+                      )}
                     </div>
                   </div>
-                  {isExpanded && <OfficeDetailPanel officeId={o.id} />}
+                  {isExpanded && <OfficeDetailPanel officeId={o.id} onDelete={onDelete} />}
                 </td>
               </tr>
             );
@@ -275,6 +360,8 @@ function OfficesTable({ offices }: { offices: OfficeRow[] }) {
 
 export default function PortalSuperAdmin() {
   const { user, isLoading: authLoading } = usePortalAuth();
+  const queryClient = useQueryClient();
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
 
   const overviewQuery = useQuery<OverviewData>({
     queryKey: ["/portal/api/super-admin/overview"],
@@ -296,6 +383,25 @@ export default function PortalSuperAdmin() {
     },
     enabled: !!user?.isSuperAdmin,
     refetchInterval: 60000,
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (officeId: string) => {
+      const res = await fetch(`/portal/api/super-admin/offices/${officeId}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "Failed to delete");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/portal/api/super-admin/offices"] });
+      queryClient.invalidateQueries({ queryKey: ["/portal/api/super-admin/overview"] });
+      setDeleteTarget(null);
+    },
   });
 
   if (authLoading) {
@@ -325,13 +431,26 @@ export default function PortalSuperAdmin() {
 
         <h2 className="text-lg font-semibold text-gray-900 mb-4">All Offices</h2>
         {officesQuery.data ? (
-          <OfficesTable offices={officesQuery.data.offices} />
+          <OfficesTable
+            offices={officesQuery.data.offices}
+            onDelete={(id, name) => setDeleteTarget({ id, name })}
+          />
         ) : officesQuery.isLoading ? (
           <div className="text-gray-400 text-center py-12">Loading offices...</div>
         ) : (
           <div className="text-red-500 text-center py-12">Failed to load offices</div>
         )}
       </main>
+
+      {/* Delete Confirmation Modal */}
+      {deleteTarget && (
+        <DeleteConfirmModal
+          officeName={deleteTarget.name}
+          isDeleting={deleteMutation.isPending}
+          onConfirm={() => deleteMutation.mutate(deleteTarget.id)}
+          onCancel={() => setDeleteTarget(null)}
+        />
+      )}
     </div>
   );
 }

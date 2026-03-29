@@ -244,5 +244,35 @@ export function createSuperAdminRouter(): Router {
     }
   });
 
+  // DELETE /portal/api/super-admin/offices/:officeId
+  // Permanently delete an office and all related data
+  router.delete("/offices/:officeId", async (req, res) => {
+    try {
+      const { officeId } = req.params;
+
+      const [office] = await db
+        .select({ id: portalOffices.id, name: portalOffices.name })
+        .from(portalOffices)
+        .where(eq(portalOffices.id, officeId))
+        .limit(1);
+
+      if (!office) {
+        return res.status(404).json({ error: "Office not found" });
+      }
+
+      // Delete in order: audit events, hosts, admins, then office
+      await db.delete(portalAuditEvents).where(eq(portalAuditEvents.officeId, officeId));
+      await db.delete(portalHosts).where(eq(portalHosts.officeId, officeId));
+      await db.delete(portalOfficeAdmins).where(eq(portalOfficeAdmins.officeId, officeId));
+      await db.delete(portalOffices).where(eq(portalOffices.id, officeId));
+
+      console.log(`[super-admin] Deleted office "${office.name}" (${officeId})`);
+      res.json({ ok: true, deleted: office.name });
+    } catch (error: any) {
+      console.error("[super-admin] delete office error:", error?.message);
+      res.status(500).json({ error: "Failed to delete office" });
+    }
+  });
+
   return router;
 }
