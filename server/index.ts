@@ -11,23 +11,30 @@ import { cleanupRateLimitLog } from "./rate-limit";
 // import { startBackgroundJobs } from "./background-jobs";
 
 const app = express();
+const isProduction = process.env.NODE_ENV === "production";
 
 // ── Security headers (F-03) ──
+// CSP is only applied in production — Vite's HMR requires inline scripts in development.
 app.use((_req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
-  res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-  res.setHeader(
-    "Content-Security-Policy",
-    "default-src 'self'; script-src 'self' https://js.stripe.com; " +
-    "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; " +
-    "font-src 'self' data:; connect-src 'self' https://api.stripe.com wss:; " +
-    "frame-src https://js.stripe.com https://hooks.stripe.com; " +
-    "frame-ancestors 'none'; form-action 'self'; base-uri 'self'; object-src 'none'; " +
-    "upgrade-insecure-requests;"
-  );
+  if (isProduction) {
+    res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
+    res.setHeader(
+      "Content-Security-Policy",
+      "default-src 'self'; " +
+      "script-src 'self' https://js.stripe.com; " +
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+      "img-src 'self' data: https:; " +
+      "font-src 'self' data: https://fonts.gstatic.com; " +
+      "connect-src 'self' https://api.stripe.com https://fonts.googleapis.com wss:; " +
+      "frame-src https://js.stripe.com https://hooks.stripe.com; " +
+      "frame-ancestors 'none'; form-action 'self'; base-uri 'self'; object-src 'none'; " +
+      "upgrade-insecure-requests;"
+    );
+  }
   next();
 });
 
