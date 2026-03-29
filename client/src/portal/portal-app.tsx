@@ -174,15 +174,10 @@ export default function PortalApp() {
           <Route path="/dashboard">
             <ProtectedRoute><LicenseGate><PortalDashboard /></LicenseGate></ProtectedRoute>
           </Route>
-          <Route path="/get-desktop">
-            <ProtectedRoute><LicenseGate><GetOttoDesktop /></LicenseGate></ProtectedRoute>
-          </Route>
-          <Route path="/get-desktop/install-setup">
-            <ProtectedRoute><LicenseGate><DesktopInstallSetupPage /></LicenseGate></ProtectedRoute>
-          </Route>
-          <Route path="/get-desktop/update-recover">
-            <ProtectedRoute><LicenseGate><DesktopUpdateRecoverPage /></LicenseGate></ProtectedRoute>
-          </Route>
+          {/* /get-desktop is public — the installer has no credentials; auth happens inside the app */}
+          <Route path="/get-desktop" component={GetOttoDesktop} />
+          <Route path="/get-desktop/install-setup" component={DesktopInstallSetupPage} />
+          <Route path="/get-desktop/update-recover" component={DesktopUpdateRecoverPage} />
           <Route>
             <Redirect to="/" />
           </Route>
