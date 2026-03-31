@@ -6,13 +6,13 @@ import { portalIdempotencyCache, portalOfficeAdmins, portalOffices, portalUsers,
 import { and, eq, inArray, lt, isNull, isNotNull, sql } from "drizzle-orm";
 import { portalAuthMiddleware } from "./auth";
 import { retryStripeCall, stripeErrorResponse } from "./stripe-helpers";
-import { sendSubscriptionConfirmationEmail, sendPaymentReceiptEmail, sendPaymentFailedEmail } from "./email";
+import { sendSubscriptionConfirmationEmail, sendPaymentReceiptEmail } from "./email";
 import { checkRateLimit } from "../rate-limit";
 
 const isProd = process.env.REPLIT_DEPLOYMENT === "1";
 const GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
-export function stripeEnv() {
+function stripeEnv() {
   const secretKey = isProd
     ? process.env.STRIPE_SECRET_KEY_LIVE
     : process.env.STRIPE_SECRET_KEY_TEST;
@@ -122,27 +122,6 @@ export async function enforceExpiredGracePeriods(): Promise<number> {
 }
 
 /**
- * Disable offices whose trial has expired with no active subscription.
- * Called daily by the background jobs cron alongside grace period enforcement.
- */
-export async function enforceExpiredTrials(): Promise<number> {
-  const now = new Date();
-  const expired = await db
-    .update(portalOffices)
-    .set({ status: "DISABLED" })
-    .where(
-      and(
-        eq(portalOffices.subscriptionStatus, "trialing"),
-        isNotNull(portalOffices.trialEndsAt),
-        lt(portalOffices.trialEndsAt, now),
-        sql`${portalOffices.status} != 'DISABLED'`,
-      ),
-    )
-    .returning({ id: portalOffices.id });
-  return expired.length;
-}
-
-/**
  * Prunes webhook events older than 30 days.
  */
 export async function pruneOldWebhookEvents(): Promise<number> {
@@ -198,10 +177,8 @@ export function createBillingRouter(): Router {
         return res.status(429).json({ error: "Too many requests. Please try again in a minute." });
       }
 
-      const { secretKey, priceId } = stripeEnv();
-      if (!secretKey || !priceId) {
-        return res.status(503).json({ error: "Payment processing is temporarily unavailable. Please try again later." });
-      }
+      const { priceId } = stripeEnv();
+      if (!priceId) return res.status(503).json({ error: "Billing is not configured" });
 
       const userId = req.session.portalUserId as string;
       const officeId = req.body.officeId || (await getFirstAdminOfficeId(userId));
@@ -252,21 +229,18 @@ export function createBillingRouter(): Router {
 
       const origin = `${req.protocol}://${req.get("host")}`;
       const session = await retryStripeCall(() =>
-        stripe.checkout.sessions.create(
-          {
-            customer: customerId!,
-            mode: "subscription",
-            line_items: [{ price: priceId, quantity: 1 }],
-            ...(!hadPriorSubscription && {
-              subscription_data: { trial_period_days: 14 },
-            }),
-            allow_promotion_codes: true,
-            success_url: `${origin}/portal/billing?session_id={CHECKOUT_SESSION_ID}`,
-            cancel_url: `${origin}/portal/billing`,
-            client_reference_id: officeId,
-          },
-          { idempotencyKey: `checkout-${officeId}-${Math.floor(Date.now() / 60000)}` },
-        ),
+        stripe.checkout.sessions.create({
+          customer: customerId!,
+          mode: "subscription",
+          line_items: [{ price: priceId, quantity: 1 }],
+          ...(!hadPriorSubscription && {
+            subscription_data: { trial_period_days: 14 },
+          }),
+          allow_promotion_codes: true,
+          success_url: `${origin}/portal/billing?session_id={CHECKOUT_SESSION_ID}`,
+          cancel_url: `${origin}/portal/billing`,
+          client_reference_id: officeId,
+        }),
       );
 
       res.json({ url: session.url });
@@ -516,19 +490,6 @@ export function createStripeWebhookRouter(): Router {
               .where(eq(portalOffices.id, office.id));
 
             await syncLicenseStatusFromSubscription(office.id);
-
-            // Notify the office owner that payment failed
-            try {
-              const owner = await getOfficeOwner(office.id);
-              if (owner) {
-                const [officeData] = await db
-                  .select({ name: portalOffices.name })
-                  .from(portalOffices)
-                  .where(eq(portalOffices.id, office.id))
-                  .limit(1);
-                sendPaymentFailedEmail(owner.email, officeData?.name || "your practice", owner.firstName).catch(() => {});
-              }
-            } catch { /* fire-and-forget */ }
           }
           break;
         }

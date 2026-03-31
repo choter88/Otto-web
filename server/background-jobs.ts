@@ -226,16 +226,11 @@ cron.schedule('0 1 * * *', async () => {
 cron.schedule('30 0 * * *', async () => {
   console.log('Running grace period enforcement and webhook cleanup...');
   try {
-    const { enforceExpiredGracePeriods, enforceExpiredTrials, pruneOldWebhookEvents, pruneExpiredIdempotencyCache } = await import('./portal/billing');
+    const { enforceExpiredGracePeriods, pruneOldWebhookEvents, pruneExpiredIdempotencyCache } = await import('./portal/billing');
 
     const disabledCount = await enforceExpiredGracePeriods();
     if (disabledCount > 0) {
       console.log(`Grace period enforcement: disabled ${disabledCount} office(s) with expired grace periods.`);
-    }
-
-    const trialDisabledCount = await enforceExpiredTrials();
-    if (trialDisabledCount > 0) {
-      console.log(`Trial enforcement: disabled ${trialDisabledCount} office(s) with expired trials.`);
     }
 
     const prunedCount = await pruneOldWebhookEvents();
