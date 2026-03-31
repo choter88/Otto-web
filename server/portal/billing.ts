@@ -6,7 +6,7 @@ import { portalIdempotencyCache, portalOfficeAdmins, portalOffices, portalUsers,
 import { and, eq, inArray, lt, isNull, isNotNull, sql } from "drizzle-orm";
 import { portalAuthMiddleware } from "./auth";
 import { retryStripeCall, stripeErrorResponse } from "./stripe-helpers";
-import { sendSubscriptionConfirmationEmail, sendPaymentReceiptEmail } from "./email";
+import { sendSubscriptionConfirmationEmail, sendPaymentReceiptEmail, sendPaymentFailedEmail, sendCancellationEmail } from "./email";
 import { checkRateLimit } from "../rate-limit";
 
 const isProd = process.env.REPLIT_DEPLOYMENT === "1";
@@ -418,6 +418,19 @@ export function createStripeWebhookRouter(): Router {
               .where(eq(portalOffices.id, office.id));
 
             await syncLicenseStatusFromSubscription(office.id);
+
+            // Notify the office owner
+            try {
+              const owner = await getOfficeOwner(office.id);
+              if (owner) {
+                const [officeData] = await db
+                  .select({ name: portalOffices.name })
+                  .from(portalOffices)
+                  .where(eq(portalOffices.id, office.id))
+                  .limit(1);
+                sendCancellationEmail(owner.email, officeData?.name || "your practice", owner.firstName).catch(() => {});
+              }
+            } catch { /* fire-and-forget */ }
           }
           break;
         }
