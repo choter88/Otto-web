@@ -47,6 +47,9 @@ waitForPort = 5000
 [userenv.shared]
 OTTO_DESKTOP_DOWNLOADS_BASE_URL = "https://github.com/choter88/otto-job-tracker/releases/latest/download"
 
+[userenv.development]
+REPLIT_DEPLOYMENT = "1"
+
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 20000
