@@ -3,6 +3,7 @@ import { scrypt, randomBytes, timingSafeEqual, createHmac, createHash } from "cr
 import { promisify } from "util";
 import { z } from "zod";
 import Stripe from "stripe";
+import { stripeEnv } from "./billing";
 import { db } from "../db";
 import { portalAccessRequests, portalHosts, portalOfficeAdmins, portalOffices, portalUsers } from "@shared/schema";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
@@ -545,18 +546,18 @@ export function createPortalAuthRouter(): Router {
       // Send verification email — fire-and-forget, don't block checkout
       sendVerificationEmail(normalizedEmail, verificationToken, data.firstName.trim()).catch(() => {});
 
-      // Create Stripe Checkout session
-      const priceId = process.env.STRIPE_PRICE_ID;
-      if (!priceId) {
+      // Create Stripe Checkout session (uses test/live key based on environment)
+      const { secretKey, priceId } = stripeEnv();
+      if (!secretKey || !priceId) {
         // No Stripe configured — return without checkout URL (trial still active)
         return res.status(201).json({ checkoutUrl: null, officeId: result.office.id });
       }
 
-      const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+      const stripe = new Stripe(secretKey);
       const customer = await stripe.customers.create({
         email: normalizedEmail,
         metadata: { portalOfficeId: result.office.id },
-      });
+      }, { idempotencyKey: `create-customer-${result.office.id}` });
 
       await db
         .update(portalOffices)
@@ -569,10 +570,11 @@ export function createPortalAuthRouter(): Router {
         mode: "subscription",
         line_items: [{ price: priceId, quantity: 1 }],
         subscription_data: { trial_period_days: 14 },
+        allow_promotion_codes: true,
         success_url: `${origin}/portal/get-desktop?officeId=${result.office.id}`,
         cancel_url: `${origin}/portal/dashboard`,
         client_reference_id: result.office.id,
-      });
+      }, { idempotencyKey: `signup-checkout-${result.office.id}-${Math.floor(Date.now() / 60000)}` });
 
       res.status(201).json({ checkoutUrl: session.url, officeId: result.office.id });
     } catch (error: any) {

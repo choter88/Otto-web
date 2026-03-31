@@ -242,3 +242,41 @@ export async function sendPaymentReceiptEmail(
     console.error("[email] sendPaymentReceiptEmail failed:", err);
   }
 }
+
+/** Send notification when a recurring payment fails */
+export async function sendPaymentFailedEmail(
+  to: string,
+  officeName: string,
+  firstName?: string | null,
+) {
+  try {
+    const { client, from } = await getResendClient();
+    const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
+    const billingUrl = `${appOrigin()}/portal/billing`;
+
+    await client.emails.send({
+      from,
+      to,
+      subject: "Action needed: Otto payment failed",
+      html: emailHtml(`
+        <p style="font-size:16px;line-height:1.5;color:#111827;margin:0 0 16px;">${greeting}</p>
+        <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 8px;">
+          We weren't able to process your payment for <strong>${officeName}</strong>.
+          Your account will remain active for 7 days while we retry.
+        </p>
+        <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 8px;">
+          To avoid any interruption, please update your payment method:
+        </p>
+        <div style="text-align:center;">
+          ${ctaButton(billingUrl, "Update Payment Method")}
+        </div>
+        <p style="font-size:13px;line-height:1.5;color:#6b7280;margin:24px 0 0;">
+          If you've already resolved this, you can safely ignore this email.
+        </p>
+      `),
+      text: `${greeting}\n\nWe weren't able to process your payment for ${officeName}. Your account will remain active for 7 days.\n\nUpdate your payment method: ${billingUrl}`,
+    });
+  } catch (err) {
+    console.error("[email] sendPaymentFailedEmail failed:", err);
+  }
+}
