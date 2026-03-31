@@ -249,6 +249,16 @@ export default function PortalBilling() {
               <div className="flex-1">
                 <p className="text-sm font-semibold text-amber-900">Payment past due</p>
                 <p className="text-sm text-amber-700 mt-0.5">Please update your payment method to avoid losing access.</p>
+                {hasStripeCustomer && (
+                  <button
+                    onClick={handleManageBilling}
+                    disabled={loading === "manage"}
+                    className="mt-3 inline-flex items-center gap-2 px-4 py-2 bg-amber-600 text-white text-sm font-medium rounded-lg hover:bg-amber-700 disabled:opacity-50"
+                  >
+                    <CreditCard className="w-4 h-4" />
+                    {loading === "manage" ? "Opening..." : "Update Payment Method"}
+                  </button>
+                )}
               </div>
             </div>
           </div>

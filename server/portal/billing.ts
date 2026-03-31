@@ -198,8 +198,10 @@ export function createBillingRouter(): Router {
         return res.status(429).json({ error: "Too many requests. Please try again in a minute." });
       }
 
-      const { priceId } = stripeEnv();
-      if (!priceId) return res.status(503).json({ error: "Billing is not configured" });
+      const { secretKey, priceId } = stripeEnv();
+      if (!secretKey || !priceId) {
+        return res.status(503).json({ error: "Payment processing is temporarily unavailable. Please try again later." });
+      }
 
       const userId = req.session.portalUserId as string;
       const officeId = req.body.officeId || (await getFirstAdminOfficeId(userId));
