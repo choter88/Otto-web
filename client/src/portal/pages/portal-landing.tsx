@@ -6,7 +6,7 @@ import PortalHeader from "../components/portal-header";
 import { usePortalAuth } from "../hooks/use-portal-auth";
 import { ArrowRight, ClipboardList, Clock, Download, Server, Users } from "lucide-react";
 import worklistPreview from "../../../../attached_assets/image_1760236403902.png";
-import logoSymbol from "../assets/otto-symbol-logo.webp";
+import logoSymbol from "../assets/logo-symbol.png";
 
 export default function PortalLanding() {
   const [, setLocation] = useLocation();

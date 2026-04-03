@@ -8,7 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Loader2, Glasses, Mail, Building2, UserCheck, AlertCircle } from "lucide-react";
+import { Loader2, Mail, Building2, UserCheck, AlertCircle } from "lucide-react";
+import logoSymbol from "@/assets/logo-symbol.png";
+import logoWithText from "@/portal/assets/logo-with-text.png";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -137,8 +139,8 @@ export default function AcceptInvite() {
       <div className="flex items-center justify-center p-8">
         <div className="w-full max-w-md space-y-8">
           <div className="text-center">
-            <div className="inline-flex items-center justify-center w-16 h-16 bg-primary rounded-xl mb-4">
-              <Glasses className="h-8 w-8 text-primary-foreground" />
+            <div className="inline-flex items-center justify-center w-16 h-16 rounded-xl mb-4 bg-white border border-border overflow-hidden p-1">
+              <img src={logoSymbol} alt="Otto" className="w-full h-full object-contain" />
             </div>
             <h1 className="text-3xl font-bold text-foreground mb-2">Otto Tracker</h1>
             <p className="text-muted-foreground">You've been invited to join a team!</p>
@@ -271,8 +273,8 @@ export default function AcceptInvite() {
 
       <div className="hidden lg:flex items-center justify-center bg-gradient-to-br from-primary/10 to-accent p-8">
         <div className="max-w-md text-center space-y-6">
-          <div className="inline-flex items-center justify-center w-24 h-24 bg-primary/20 rounded-full mb-6">
-            <Glasses className="h-12 w-12 text-primary" />
+          <div className="inline-flex items-center justify-center w-48 h-48 mb-6">
+            <img src={logoWithText} alt="Otto Job Tracker" className="w-full h-full object-contain" />
           </div>
           <h2 className="text-3xl font-bold">Join Your Team</h2>
           <p className="text-lg text-muted-foreground">

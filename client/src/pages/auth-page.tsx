@@ -10,7 +10,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Loader2, Glasses } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import logoSymbol from "@/assets/logo-symbol.png";
+import logoWithText from "@/portal/assets/logo-with-text.png";
 
 const loginSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
@@ -74,8 +76,8 @@ export default function AuthPage() {
         <div className="w-full max-w-md space-y-8">
           {/* Logo & Header */}
           <div className="text-center">
-            <div className="inline-flex items-center justify-center w-16 h-16 bg-primary rounded-xl mb-4">
-              <Glasses className="h-8 w-8 text-primary-foreground" />
+            <div className="inline-flex items-center justify-center w-16 h-16 rounded-xl mb-4 bg-white border border-border overflow-hidden p-1">
+              <img src={logoSymbol} alt="Otto" className="w-full h-full object-contain" />
             </div>
             <h1 className="text-3xl font-bold text-foreground mb-2">Otto Tracker</h1>
             <p className="text-muted-foreground">Job management for optometry practices</p>
@@ -271,8 +273,8 @@ export default function AuthPage() {
       {/* Right side - Hero */}
       <div className="hidden lg:flex items-center justify-center bg-gradient-to-br from-primary/10 to-accent p-8">
         <div className="max-w-md text-center space-y-6">
-          <div className="inline-flex items-center justify-center w-24 h-24 bg-primary/20 rounded-full mb-6">
-            <Glasses className="h-12 w-12 text-primary" />
+          <div className="inline-flex items-center justify-center w-48 h-48 mb-6">
+            <img src={logoWithText} alt="Otto Job Tracker" className="w-full h-full object-contain" />
           </div>
           <h2 className="text-3xl font-bold">Streamline Your Practice</h2>
           <p className="text-lg text-muted-foreground">

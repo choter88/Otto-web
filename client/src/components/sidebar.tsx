@@ -3,9 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { 
-  Glasses, 
-  Briefcase, 
+import logoSymbol from "@/assets/logo-symbol.png";
+import {
+  Briefcase,
   Archive, 
   AlertTriangle, 
   BarChart3, 
@@ -102,8 +102,8 @@ export default function Sidebar({ activeTab, onTabChange }: SidebarProps) {
       {/* Office Header */}
       <div className="p-6 border-b border-border">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-primary rounded-lg flex items-center justify-center">
-            <Glasses className="h-5 w-5 text-primary-foreground" />
+          <div className="w-10 h-10 rounded-lg flex items-center justify-center overflow-hidden bg-white">
+            <img src={logoSymbol} alt="Otto" className="w-8 h-8 object-contain" />
           </div>
           <div className="flex-1 min-w-0">
             <h2 className="font-semibold text-foreground truncate" data-testid="text-office-name">

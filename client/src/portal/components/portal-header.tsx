@@ -2,7 +2,7 @@ import { usePortalAuth } from "../hooks/use-portal-auth";
 import { Button } from "@/components/ui/button";
 import { useLocation } from "wouter";
 import { Download } from "lucide-react";
-import logoSymbol from "../assets/otto-symbol-logo.webp";
+import logoSymbol from "../assets/logo-symbol.png";
 
 export default function PortalHeader() {
   const { user, logout } = usePortalAuth();
