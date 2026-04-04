@@ -89,25 +89,25 @@ export default function PortalLanding() {
         </section>
 
         {/* ── Before / After ─────────────────────────────────── */}
-        <section className="py-20 bg-gradient-to-b from-gray-900 to-gray-800 text-white" data-testid="section-before-after">
+        <section className="py-20 bg-gradient-to-b from-indigo-50 to-white dark:from-indigo-950/30 dark:to-gray-950" data-testid="section-before-after">
           <div className="max-w-5xl mx-auto px-6">
             <h2 className="text-2xl md:text-3xl font-bold text-center mb-4">
               Sound familiar?
             </h2>
-            <p className="text-center text-gray-400 mb-12 max-w-2xl mx-auto">
+            <p className="text-center text-gray-500 dark:text-gray-400 mb-12 max-w-2xl mx-auto">
               Optical teams spend hours every week managing orders with tools that weren't built for it.
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
               {/* Before */}
-              <div className="rounded-2xl bg-red-950/40 border border-red-800/40 p-7">
-                <div className="inline-flex items-center gap-2 text-red-400 mb-5">
-                  <div className="w-8 h-8 rounded-full bg-red-500/20 flex items-center justify-center">
-                    <X className="h-4 w-4" />
+              <div className="rounded-2xl bg-white dark:bg-gray-900 border-2 border-red-200 dark:border-red-900/50 p-7 shadow-md shadow-red-100/50 dark:shadow-none">
+                <div className="inline-flex items-center gap-2 mb-5">
+                  <div className="w-8 h-8 rounded-full bg-red-500 flex items-center justify-center">
+                    <X className="h-4 w-4 text-white" />
                   </div>
-                  <span className="text-sm font-semibold uppercase tracking-wide">Before Otto</span>
+                  <span className="text-sm font-semibold uppercase tracking-wide text-red-600 dark:text-red-400">Before Otto</span>
                 </div>
-                <ul className="space-y-3.5 text-sm text-gray-300">
+                <ul className="space-y-3.5 text-sm text-gray-700 dark:text-gray-300">
                   {[
                     "Staff constantly crowding the lab to read tray notes",
                     "Putting patients on hold to call labs for ETAs",
@@ -116,7 +116,7 @@ export default function PortalLanding() {
                     "No single place for notes that everyone uses",
                   ].map((item, i) => (
                     <li key={i} className="flex items-start gap-3">
-                      <X className="h-4 w-4 text-red-400/70 mt-0.5 shrink-0" />
+                      <X className="h-4 w-4 text-red-500 mt-0.5 shrink-0" />
                       <span>{item}</span>
                     </li>
                   ))}
@@ -124,14 +124,14 @@ export default function PortalLanding() {
               </div>
 
               {/* After */}
-              <div className="rounded-2xl bg-emerald-950/40 border border-emerald-800/40 p-7">
-                <div className="inline-flex items-center gap-2 text-emerald-400 mb-5">
-                  <div className="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center">
-                    <CheckCircle className="h-4 w-4" />
+              <div className="rounded-2xl bg-white dark:bg-gray-900 border-2 border-emerald-200 dark:border-emerald-900/50 p-7 shadow-md shadow-emerald-100/50 dark:shadow-none">
+                <div className="inline-flex items-center gap-2 mb-5">
+                  <div className="w-8 h-8 rounded-full bg-emerald-500 flex items-center justify-center">
+                    <CheckCircle className="h-4 w-4 text-white" />
                   </div>
-                  <span className="text-sm font-semibold uppercase tracking-wide">With Otto</span>
+                  <span className="text-sm font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">With Otto</span>
                 </div>
-                <ul className="space-y-3.5 text-sm text-gray-300">
+                <ul className="space-y-3.5 text-sm text-gray-700 dark:text-gray-300">
                   {[
                     "Anyone in the office can look up an order in seconds",
                     "Overdue alerts so nothing sits forgotten",
@@ -140,7 +140,7 @@ export default function PortalLanding() {
                     "Staff enters orders immediately; you process them later",
                   ].map((item, i) => (
                     <li key={i} className="flex items-start gap-3">
-                      <CheckCircle className="h-4 w-4 text-emerald-400 mt-0.5 shrink-0" />
+                      <CheckCircle className="h-4 w-4 text-emerald-500 mt-0.5 shrink-0" />
                       <span>{item}</span>
                     </li>
                   ))}
@@ -184,12 +184,12 @@ export default function PortalLanding() {
         </section>
 
         {/* ── Features Grid ──────────────────────────────────── */}
-        <section className="py-20 bg-white dark:bg-gray-950" data-testid="section-features">
+        <section className="py-20 bg-indigo-600 dark:bg-indigo-900" data-testid="section-features">
           <div className="max-w-5xl mx-auto px-6">
-            <h2 className="text-2xl md:text-3xl font-bold text-center mb-3">
+            <h2 className="text-2xl md:text-3xl font-bold text-center text-white mb-3">
               Built for how optical teams actually work
             </h2>
-            <p className="text-center text-gray-500 dark:text-gray-400 mb-12 max-w-2xl mx-auto">
+            <p className="text-center text-indigo-200 mb-12 max-w-2xl mx-auto">
               Every feature was designed around the daily workflow of optometry offices.
             </p>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -198,48 +198,42 @@ export default function PortalLanding() {
                   icon: ClipboardList,
                   title: "Real-time worklist",
                   desc: "Everyone sees the same job statuses. Update once, visible everywhere.",
-                  color: "bg-indigo-50 dark:bg-indigo-950/30 text-indigo-600 dark:text-indigo-400",
                 },
                 {
                   icon: Bell,
                   title: "Overdue alerts",
                   desc: "Get notified when an order sits too long. Never let one slip through the cracks.",
-                  color: "bg-amber-50 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400",
                 },
                 {
                   icon: SlidersHorizontal,
                   title: "Customizable columns",
                   desc: "Add columns for supplier, frame description, or anything your office needs.",
-                  color: "bg-violet-50 dark:bg-violet-950/30 text-violet-600 dark:text-violet-400",
                 },
                 {
                   icon: Globe,
                   title: "Ship-to-patient tracking",
                   desc: "Track direct-to-patient orders without a separate spreadsheet.",
-                  color: "bg-cyan-50 dark:bg-cyan-950/30 text-cyan-600 dark:text-cyan-400",
                 },
                 {
                   icon: MessageSquare,
                   title: "Shared notes",
                   desc: "One designated place for order notes. No more hunting through trays or sticky notes.",
-                  color: "bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400",
                 },
                 {
                   icon: BarChart3,
                   title: "Analytics",
                   desc: "See completion times, job volumes, and bottlenecks at a glance.",
-                  color: "bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400",
                 },
               ].map((f, i) => (
                 <div
                   key={i}
-                  className="rounded-2xl border border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-900 p-6 hover:shadow-md transition-shadow"
+                  className="rounded-2xl bg-white/10 backdrop-blur-sm border border-white/20 p-6 hover:bg-white/15 transition-colors"
                 >
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-4 ${f.color}`}>
-                    <f.icon className="h-5 w-5" />
+                  <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center mb-4">
+                    <f.icon className="h-5 w-5 text-white" />
                   </div>
-                  <h3 className="font-semibold mb-1.5">{f.title}</h3>
-                  <p className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed">{f.desc}</p>
+                  <h3 className="font-semibold text-white mb-1.5">{f.title}</h3>
+                  <p className="text-sm text-indigo-100 leading-relaxed">{f.desc}</p>
                 </div>
               ))}
             </div>
