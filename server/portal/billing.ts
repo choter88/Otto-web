@@ -9,17 +9,19 @@ import { retryStripeCall, stripeErrorResponse } from "./stripe-helpers";
 import { sendSubscriptionConfirmationEmail, sendPaymentReceiptEmail, sendPaymentFailedEmail, sendCancellationEmail } from "./email";
 import { checkRateLimit } from "../rate-limit";
 
-const isProd = process.env.REPLIT_DEPLOYMENT === "1";
 const GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 function stripeEnv() {
-  const secretKey = isProd
+  // Evaluate at call time, not module load time — Replit may set
+  // REPLIT_DEPLOYMENT after the module is first imported.
+  const prod = process.env.REPLIT_DEPLOYMENT === "1";
+  const secretKey = prod
     ? process.env.STRIPE_SECRET_KEY_LIVE
     : process.env.STRIPE_SECRET_KEY_TEST;
-  const priceId = isProd
+  const priceId = prod
     ? process.env.STRIPE_PRICE_ID_LIVE
     : process.env.STRIPE_PRICE_ID_TEST;
-  const webhookSecret = isProd
+  const webhookSecret = prod
     ? process.env.STRIPE_WEBHOOK_SECRET_LIVE
     : process.env.STRIPE_WEBHOOK_SECRET_TEST;
   return { secretKey, priceId, webhookSecret };
@@ -28,7 +30,7 @@ function stripeEnv() {
 function getStripe(): Stripe {
   const { secretKey } = stripeEnv();
   if (!secretKey) {
-    const label = isProd ? "STRIPE_SECRET_KEY_LIVE" : "STRIPE_SECRET_KEY_TEST";
+    const label = process.env.REPLIT_DEPLOYMENT === "1" ? "STRIPE_SECRET_KEY_LIVE" : "STRIPE_SECRET_KEY_TEST";
     throw new Error(`${label} is not configured`);
   }
   return new Stripe(secretKey);
