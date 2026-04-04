@@ -89,25 +89,25 @@ export default function PortalLanding() {
         </section>
 
         {/* ── Before / After ─────────────────────────────────── */}
-        <section className="py-20 bg-white dark:bg-gray-950" data-testid="section-before-after">
+        <section className="py-20 bg-gradient-to-b from-gray-900 to-gray-800 text-white" data-testid="section-before-after">
           <div className="max-w-5xl mx-auto px-6">
             <h2 className="text-2xl md:text-3xl font-bold text-center mb-4">
               Sound familiar?
             </h2>
-            <p className="text-center text-gray-500 dark:text-gray-400 mb-12 max-w-2xl mx-auto">
+            <p className="text-center text-gray-400 mb-12 max-w-2xl mx-auto">
               Optical teams spend hours every week managing orders with tools that weren't built for it.
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
               {/* Before */}
-              <div className="rounded-2xl border border-red-100 dark:border-red-900/40 bg-red-50/50 dark:bg-red-950/20 p-7">
-                <div className="inline-flex items-center gap-2 text-red-600 dark:text-red-400 mb-5">
-                  <div className="w-8 h-8 rounded-full bg-red-100 dark:bg-red-900/50 flex items-center justify-center">
+              <div className="rounded-2xl bg-red-950/40 border border-red-800/40 p-7">
+                <div className="inline-flex items-center gap-2 text-red-400 mb-5">
+                  <div className="w-8 h-8 rounded-full bg-red-500/20 flex items-center justify-center">
                     <X className="h-4 w-4" />
                   </div>
                   <span className="text-sm font-semibold uppercase tracking-wide">Before Otto</span>
                 </div>
-                <ul className="space-y-3.5 text-sm text-gray-700 dark:text-gray-300">
+                <ul className="space-y-3.5 text-sm text-gray-300">
                   {[
                     "Staff constantly crowding the lab to read tray notes",
                     "Putting patients on hold to call labs for ETAs",
@@ -116,7 +116,7 @@ export default function PortalLanding() {
                     "No single place for notes that everyone uses",
                   ].map((item, i) => (
                     <li key={i} className="flex items-start gap-3">
-                      <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-red-300 dark:bg-red-600 shrink-0" />
+                      <X className="h-4 w-4 text-red-400/70 mt-0.5 shrink-0" />
                       <span>{item}</span>
                     </li>
                   ))}
@@ -124,14 +124,14 @@ export default function PortalLanding() {
               </div>
 
               {/* After */}
-              <div className="rounded-2xl border border-emerald-100 dark:border-emerald-900/40 bg-emerald-50/50 dark:bg-emerald-950/20 p-7">
-                <div className="inline-flex items-center gap-2 text-emerald-600 dark:text-emerald-400 mb-5">
-                  <div className="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-900/50 flex items-center justify-center">
+              <div className="rounded-2xl bg-emerald-950/40 border border-emerald-800/40 p-7">
+                <div className="inline-flex items-center gap-2 text-emerald-400 mb-5">
+                  <div className="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center">
                     <CheckCircle className="h-4 w-4" />
                   </div>
                   <span className="text-sm font-semibold uppercase tracking-wide">With Otto</span>
                 </div>
-                <ul className="space-y-3.5 text-sm text-gray-700 dark:text-gray-300">
+                <ul className="space-y-3.5 text-sm text-gray-300">
                   {[
                     "Anyone in the office can look up an order in seconds",
                     "Overdue alerts so nothing sits forgotten",
@@ -140,7 +140,7 @@ export default function PortalLanding() {
                     "Staff enters orders immediately; you process them later",
                   ].map((item, i) => (
                     <li key={i} className="flex items-start gap-3">
-                      <CheckCircle className="h-4 w-4 text-emerald-500 mt-0.5 shrink-0" />
+                      <CheckCircle className="h-4 w-4 text-emerald-400 mt-0.5 shrink-0" />
                       <span>{item}</span>
                     </li>
                   ))}
@@ -260,39 +260,26 @@ export default function PortalLanding() {
             </p>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {[
-                {
-                  quote:
-                    "The worst feeling in optical is a patient calling about an order that was never placed. Otto really helps eliminate those moments.",
-                  highlight: true,
-                },
-                {
-                  quote:
-                    "We had a backorder last week. Otto flagged it as overdue and the notes feature meant everything we did with that order was in one spot.",
-                },
-                {
-                  quote:
-                    "It really beats keeping up with an Excel sheet. We love how customizable everything is to how our office runs.",
-                },
-              ].map((t, i) => (
+                "The worst feeling in optical is a patient calling about an order that was never placed. Otto really helps eliminate those moments.",
+                "We had a backorder last week. Otto flagged it as overdue and the notes feature meant everything we did with that order was in one spot.",
+                "It really beats keeping up with an Excel sheet. We love how customizable everything is to how our office runs.",
+              ].map((quote, i) => (
                 <div
                   key={i}
-                  className={`rounded-2xl p-6 ${
-                    t.highlight
-                      ? "bg-indigo-600 dark:bg-indigo-700 text-white shadow-lg shadow-indigo-200 dark:shadow-none"
-                      : "border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900"
-                  }`}
+                  className="rounded-2xl bg-indigo-600 dark:bg-indigo-700 p-6 shadow-lg shadow-indigo-200/50 dark:shadow-none"
                 >
                   <div className="flex gap-0.5 mb-4">
                     {[...Array(5)].map((_, j) => (
-                      <Star key={j} className={`h-4 w-4 ${t.highlight ? "text-amber-300 fill-amber-300" : "text-amber-400 fill-amber-400"}`} />
+                      <Star key={j} className="h-4 w-4 text-amber-300 fill-amber-300" />
                     ))}
                   </div>
-                  <p className={`text-sm leading-relaxed ${t.highlight ? "text-indigo-50" : "text-gray-700 dark:text-gray-300"}`}>
-                    "{t.quote}"
+                  <p className="text-sm text-indigo-50 leading-relaxed">
+                    "{quote}"
                   </p>
-                  <p className={`mt-5 text-xs font-medium ${t.highlight ? "text-indigo-200" : "text-gray-500"}`}>
-                    — Optical Manager, Optometry Practice
-                  </p>
+                  <div className="mt-5">
+                    <p className="text-xs font-semibold text-white">Optical Manager</p>
+                    <p className="text-[11px] text-indigo-200">Vibe Optometry — Austin, TX</p>
+                  </div>
                 </div>
               ))}
             </div>
@@ -341,26 +328,26 @@ export default function PortalLanding() {
               </Button>
             </div>
 
-            {/* Founding office discount note */}
-            <div className="mt-8 rounded-xl bg-gradient-to-r from-indigo-50 to-violet-50 dark:from-indigo-950/30 dark:to-violet-950/30 border border-indigo-100 dark:border-indigo-900/50 p-5">
-              <div className="flex items-start gap-3 text-left">
-                <div className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-900/50 flex items-center justify-center shrink-0 mt-0.5">
-                  <Tag className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+            {/* Early adopter discount */}
+            <div className="mt-8 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 p-6 text-left text-white shadow-lg shadow-amber-200/50 dark:shadow-none">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center shrink-0 mt-0.5">
+                  <Tag className="h-5 w-5" />
                 </div>
-                <div>
-                  <p className="font-semibold text-sm text-indigo-900 dark:text-indigo-200">
-                    Early adopter discounts available
+                <div className="flex-1">
+                  <p className="font-bold text-lg">
+                    Save up to $34/mo — permanently
                   </p>
-                  <p className="text-sm text-indigo-700 dark:text-indigo-300 mt-1 leading-relaxed">
-                    We're recruiting our first <strong>25 founding offices</strong> at a locked-in rate of <strong>$45/mo</strong>,
-                    and our next <strong>50 offices</strong> at <strong>$55/mo</strong> — forever. Ask us for a coupon code.
+                  <p className="text-sm text-amber-50 mt-1.5 leading-relaxed">
+                    We have a limited number of early adopter discount codes available.
+                    Lock in a permanently reduced rate — first come, first served.
                   </p>
                   <a
-                    href="mailto:hello@ottojobtracker.com?subject=Founding office discount"
-                    className="inline-flex items-center gap-1 text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:underline mt-2"
+                    href="mailto:peter@ottojobtracker.com?subject=Early adopter discount code"
+                    className="inline-flex items-center gap-2 mt-4 bg-white text-amber-700 font-semibold text-sm px-5 py-2.5 rounded-lg hover:bg-amber-50 transition-colors shadow-sm"
                   >
-                    Request a coupon code
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    Request a Discount Code
+                    <ArrowRight className="h-4 w-4" />
                   </a>
                 </div>
               </div>
