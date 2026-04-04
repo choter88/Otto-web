@@ -163,12 +163,22 @@ export default function PortalLanding() {
               </p>
             </div>
             <div className="rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden shadow-xl shadow-gray-200/50 dark:shadow-none">
-              <img
-                src={worklistPreview}
-                alt="Otto desktop worklist view"
+              <video
+                autoPlay
+                loop
+                muted
+                playsInline
                 className="w-full"
-                data-testid="image-app-preview"
-              />
+                data-testid="video-app-preview"
+              >
+                <source src="/demo-video.mp4" type="video/mp4" />
+                {/* Fallback to static image if video fails */}
+                <img
+                  src={worklistPreview}
+                  alt="Otto desktop worklist view"
+                  className="w-full"
+                />
+              </video>
             </div>
           </div>
         </section>
