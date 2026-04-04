@@ -546,13 +546,14 @@ export function createPortalAuthRouter(): Router {
       sendVerificationEmail(normalizedEmail, verificationToken, data.firstName.trim()).catch(() => {});
 
       // Create Stripe Checkout session
-      const priceId = process.env.STRIPE_PRICE_ID;
-      if (!priceId) {
+      const priceId = process.env.STRIPE_PRICE_ID_LIVE || process.env.STRIPE_PRICE_ID_TEST || process.env.STRIPE_PRICE_ID;
+      const stripeKey = process.env.STRIPE_SECRET_KEY_LIVE || process.env.STRIPE_SECRET_KEY_TEST || process.env.STRIPE_SECRET_KEY;
+      if (!priceId || !stripeKey) {
         // No Stripe configured — return without checkout URL (trial still active)
         return res.status(201).json({ checkoutUrl: null, officeId: result.office.id });
       }
 
-      const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+      const stripe = new Stripe(stripeKey);
       const customer = await stripe.customers.create({
         email: normalizedEmail,
         metadata: { portalOfficeId: result.office.id },

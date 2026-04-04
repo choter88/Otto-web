@@ -12,25 +12,18 @@ import { checkRateLimit } from "../rate-limit";
 const GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 function stripeEnv() {
-  // Evaluate at call time, not module load time — Replit may set
-  // REPLIT_DEPLOYMENT after the module is first imported.
-  const prod = process.env.REPLIT_DEPLOYMENT === "1";
-  const secretKey = prod
-    ? process.env.STRIPE_SECRET_KEY_LIVE
-    : process.env.STRIPE_SECRET_KEY_TEST;
-  const priceId = prod
-    ? process.env.STRIPE_PRICE_ID_LIVE
-    : process.env.STRIPE_PRICE_ID_TEST;
-  const webhookSecret = prod
-    ? process.env.STRIPE_WEBHOOK_SECRET_LIVE
-    : process.env.STRIPE_WEBHOOK_SECRET_TEST;
+  // Try live keys first, fall back to test. This avoids depending on
+  // REPLIT_DEPLOYMENT which may not be set in all deployment environments.
+  const secretKey = process.env.STRIPE_SECRET_KEY_LIVE || process.env.STRIPE_SECRET_KEY_TEST;
+  const priceId = process.env.STRIPE_PRICE_ID_LIVE || process.env.STRIPE_PRICE_ID_TEST;
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET_LIVE || process.env.STRIPE_WEBHOOK_SECRET_TEST;
   return { secretKey, priceId, webhookSecret };
 }
 
 function getStripe(): Stripe {
   const { secretKey } = stripeEnv();
   if (!secretKey) {
-    const label = process.env.REPLIT_DEPLOYMENT === "1" ? "STRIPE_SECRET_KEY_LIVE" : "STRIPE_SECRET_KEY_TEST";
+    const label = process.env.STRIPE_SECRET_KEY_LIVE ? "STRIPE_SECRET_KEY_LIVE" : "STRIPE_SECRET_KEY_TEST";
     throw new Error(`${label} is not configured`);
   }
   return new Stripe(secretKey);
