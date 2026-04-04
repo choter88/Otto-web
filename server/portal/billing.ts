@@ -15,7 +15,7 @@ function stripeEnv() {
   // Use live keys if the live secret key starts with sk_live, otherwise test.
   // This is the most reliable detection — no dependency on env flags.
   const liveKey = (process.env.STRIPE_SECRET_KEY_LIVE || "").trim();
-  const isLive = liveKey.startsWith("sk_live_");
+  const isLive = liveKey.startsWith("sk_live_") || liveKey.startsWith("rk_live_");
   const secretKey = isLive ? liveKey : (process.env.STRIPE_SECRET_KEY_TEST || "").trim();
   const priceId = isLive
     ? (process.env.STRIPE_PRICE_ID_LIVE || "").trim()
