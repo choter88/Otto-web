@@ -12,12 +12,18 @@ import { checkRateLimit } from "../rate-limit";
 const GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 function stripeEnv() {
-  // Try live keys first, fall back to test. This avoids depending on
-  // REPLIT_DEPLOYMENT which may not be set in all deployment environments.
-  const secretKey = process.env.STRIPE_SECRET_KEY_LIVE || process.env.STRIPE_SECRET_KEY_TEST;
-  const priceId = process.env.STRIPE_PRICE_ID_LIVE || process.env.STRIPE_PRICE_ID_TEST;
-  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET_LIVE || process.env.STRIPE_WEBHOOK_SECRET_TEST;
-  return { secretKey, priceId, webhookSecret };
+  // Use live keys if the live secret key starts with sk_live, otherwise test.
+  // This is the most reliable detection — no dependency on env flags.
+  const liveKey = (process.env.STRIPE_SECRET_KEY_LIVE || "").trim();
+  const isLive = liveKey.startsWith("sk_live_");
+  const secretKey = isLive ? liveKey : (process.env.STRIPE_SECRET_KEY_TEST || "").trim();
+  const priceId = isLive
+    ? (process.env.STRIPE_PRICE_ID_LIVE || "").trim()
+    : (process.env.STRIPE_PRICE_ID_TEST || "").trim();
+  const webhookSecret = isLive
+    ? (process.env.STRIPE_WEBHOOK_SECRET_LIVE || "").trim()
+    : (process.env.STRIPE_WEBHOOK_SECRET_TEST || "").trim();
+  return { secretKey: secretKey || undefined, priceId: priceId || undefined, webhookSecret: webhookSecret || undefined };
 }
 
 function getStripe(): Stripe {
