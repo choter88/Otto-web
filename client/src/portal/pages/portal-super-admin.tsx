@@ -63,6 +63,10 @@ type OfficeRow = {
   subscriptionStatus: string;
   trialEndsAt: string | null;
   currentPeriodEnd: string | null;
+  clientSlots: number;
+  tabletSlots: number;
+  pricingPhase: string;
+  monthlyPriceCents: number;
   createdAt: string;
   adminCount: number;
   host: HostInfo | null;
@@ -76,6 +80,10 @@ type OfficeDetail = {
     subscriptionStatus: string;
     trialEndsAt: string | null;
     currentPeriodEnd: string | null;
+    clientSlots: number;
+    tabletSlots: number;
+    pricingPhase: string;
+    monthlyPriceCents: number;
     createdAt: string;
   };
   hosts: Array<HostInfo & { deactivatedAt: string | null }>;
@@ -234,6 +242,26 @@ function OfficeDetailPanel({ officeId, onDelete }: { officeId: string; onDelete:
         </div>
       </div>
 
+      {/* Plan & Pricing */}
+      <div>
+        <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Plan</h4>
+        <div className="flex flex-wrap gap-3 text-xs">
+          <span className="bg-white border border-gray-200 rounded-full px-3 py-1">
+            {data.office.clientSlots} Client{data.office.clientSlots !== 1 ? "s" : ""} + {data.office.tabletSlots} Tablet{data.office.tabletSlots !== 1 ? "s" : ""}
+          </span>
+          <span className="bg-white border border-gray-200 rounded-full px-3 py-1">
+            ${(data.office.monthlyPriceCents / 100).toFixed(2)}/mo
+          </span>
+          <span className={`rounded-full px-3 py-1 ${
+            data.office.pricingPhase === "founding" ? "bg-amber-50 text-amber-700 border border-amber-200" :
+            data.office.pricingPhase === "early" ? "bg-blue-50 text-blue-700 border border-blue-200" :
+            "bg-white border border-gray-200 text-gray-600"
+          }`}>
+            {data.office.pricingPhase}
+          </span>
+        </div>
+      </div>
+
       {/* Host History */}
       <div>
         <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Host History</h4>
@@ -360,6 +388,7 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
             <th className="px-3 py-3"></th>
             <th className="text-left px-3 py-3 font-medium text-gray-500">Office</th>
             <th className="text-left px-3 py-3 font-medium text-gray-500">Subscription</th>
+            <th className="text-right px-3 py-3 font-medium text-gray-500">Plan</th>
             <th className="text-left px-3 py-3 font-medium text-gray-500">Version</th>
             <th className="text-left px-3 py-3 font-medium text-gray-500">Last Check-in</th>
             <th className="text-right px-3 py-3 font-medium text-gray-500">Active</th>
@@ -396,6 +425,13 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
                     </div>
                     <div className="px-3 py-3 flex items-center">
                       <StatusBadge status={o.subscriptionStatus} />
+                    </div>
+                    <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-600">
+                      <span title={`${o.clientSlots}C + ${o.tabletSlots}T • ${o.pricingPhase}`}>
+                        ${(o.monthlyPriceCents / 100).toFixed(0)}
+                        {o.pricingPhase === "founding" && <span className="ml-0.5 text-amber-500">F</span>}
+                        {o.pricingPhase === "early" && <span className="ml-0.5 text-blue-500">E</span>}
+                      </span>
                     </div>
                     <div className="px-3 py-3 flex items-center font-mono text-xs text-gray-600">
                       {o.host?.appVersion || <span className="text-gray-300">&mdash;</span>}

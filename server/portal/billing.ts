@@ -8,22 +8,42 @@ import { portalAuthMiddleware } from "./auth";
 import { retryStripeCall, stripeErrorResponse } from "./stripe-helpers";
 import { sendSubscriptionConfirmationEmail, sendPaymentReceiptEmail, sendPaymentFailedEmail, sendCancellationEmail } from "./email";
 import { checkRateLimit } from "../rate-limit";
+import { calculateMonthlyPrice, getAdditionalClientCount } from "./pricing";
 
 const GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 function stripeEnv() {
   // Use live keys if the live secret key starts with sk_live, otherwise test.
-  // This is the most reliable detection — no dependency on env flags.
   const liveKey = (process.env.STRIPE_SECRET_KEY_LIVE || "").trim();
   const isLive = liveKey.startsWith("sk_live_") || liveKey.startsWith("rk_live_");
   const secretKey = isLive ? liveKey : (process.env.STRIPE_SECRET_KEY_TEST || "").trim();
-  const priceId = isLive
-    ? (process.env.STRIPE_PRICE_ID_LIVE || "").trim()
-    : (process.env.STRIPE_PRICE_ID_TEST || "").trim();
+
+  const basePriceId = isLive
+    ? (process.env.STRIPE_BASE_PRICE_ID_LIVE || "").trim()
+    : (process.env.STRIPE_BASE_PRICE_ID_TEST || "").trim();
+  const clientSeatPriceId = isLive
+    ? (process.env.STRIPE_CLIENT_SEAT_PRICE_ID_LIVE || "").trim()
+    : (process.env.STRIPE_CLIENT_SEAT_PRICE_ID_TEST || "").trim();
+  const tabletSeatPriceId = isLive
+    ? (process.env.STRIPE_TABLET_SEAT_PRICE_ID_LIVE || "").trim()
+    : (process.env.STRIPE_TABLET_SEAT_PRICE_ID_TEST || "").trim();
+
   const webhookSecret = isLive
     ? (process.env.STRIPE_WEBHOOK_SECRET_LIVE || "").trim()
     : (process.env.STRIPE_WEBHOOK_SECRET_TEST || "").trim();
-  return { secretKey: secretKey || undefined, priceId: priceId || undefined, webhookSecret: webhookSecret || undefined };
+
+  const foundingCouponId = (process.env.STRIPE_FOUNDING_COUPON_ID || "").trim();
+  const earlyCouponId = (process.env.STRIPE_EARLY_COUPON_ID || "").trim();
+
+  return {
+    secretKey: secretKey || undefined,
+    basePriceId: basePriceId || undefined,
+    clientSeatPriceId: clientSeatPriceId || undefined,
+    tabletSeatPriceId: tabletSeatPriceId || undefined,
+    webhookSecret: webhookSecret || undefined,
+    foundingCouponId: foundingCouponId || undefined,
+    earlyCouponId: earlyCouponId || undefined,
+  };
 }
 
 function getStripe(): Stripe {
@@ -54,7 +74,23 @@ function getInvoiceSubscriptionId(invoice: Stripe.Invoice): string | null {
 }
 
 /**
+ * Returns the coupon ID for a given pricing phase, or undefined if none.
+ */
+function getCouponForPhase(pricingPhase: string): string | undefined {
+  const { foundingCouponId, earlyCouponId } = stripeEnv();
+  switch (pricingPhase) {
+    case "founding":
+      return foundingCouponId;
+    case "early":
+      return earlyCouponId;
+    default:
+      return undefined;
+  }
+}
+
+/**
  * Maps Stripe subscription status to portal_offices.status (license status).
+ * Also handles trial-only offices (no subscription yet).
  * This is the ONLY place that automatically changes office status based on payment.
  */
 export async function syncLicenseStatusFromSubscription(officeId: string): Promise<void> {
@@ -62,6 +98,8 @@ export async function syncLicenseStatusFromSubscription(officeId: string): Promi
     .select({
       subscriptionStatus: portalOffices.subscriptionStatus,
       pastDueAt: portalOffices.pastDueAt,
+      trialEndsAt: portalOffices.trialEndsAt,
+      stripeSubscriptionId: portalOffices.stripeSubscriptionId,
     })
     .from(portalOffices)
     .where(eq(portalOffices.id, officeId))
@@ -69,29 +107,53 @@ export async function syncLicenseStatusFromSubscription(officeId: string): Promi
 
   if (!office) return;
 
-  const sub = office.subscriptionStatus ?? "trialing";
+  const SOFT_GRACE_MS = 3 * 24 * 60 * 60 * 1000; // 3 days after trial
+  const now = Date.now();
   let newStatus: string;
 
-  switch (sub) {
-    case "trialing":
-    case "active":
-      newStatus = "ACTIVE";
-      break;
-    case "past_due": {
-      // Grace period — check if expired
-      const pastDueAt = office.pastDueAt;
-      if (pastDueAt && Date.now() - pastDueAt.getTime() > GRACE_PERIOD_MS) {
-        newStatus = "DISABLED";
-      } else {
-        newStatus = "GRACE";
+  // If office has an active Stripe subscription, use subscription status
+  if (office.stripeSubscriptionId) {
+    const sub = office.subscriptionStatus ?? "trialing";
+
+    switch (sub) {
+      case "trialing":
+      case "active":
+        newStatus = "ACTIVE";
+        break;
+      case "past_due": {
+        const pastDueAt = office.pastDueAt;
+        if (pastDueAt && now - pastDueAt.getTime() > GRACE_PERIOD_MS) {
+          newStatus = "DISABLED";
+        } else {
+          newStatus = "GRACE";
+        }
+        break;
       }
-      break;
+      case "canceled":
+      case "unpaid":
+      default:
+        newStatus = "DISABLED";
+        break;
     }
-    case "canceled":
-    case "unpaid":
-    default:
+  } else {
+    // No subscription — check trial period
+    const trialEndsAt = office.trialEndsAt;
+    if (!trialEndsAt) {
+      // No trial set yet (office not activated) — keep current status
+      return;
+    }
+
+    const trialEnd = trialEndsAt.getTime();
+    if (now <= trialEnd) {
+      // Within trial
+      newStatus = "ACTIVE";
+    } else if (now <= trialEnd + SOFT_GRACE_MS) {
+      // Within 3-day soft grace after trial
+      newStatus = "ACTIVE";
+    } else {
+      // Trial + soft grace expired
       newStatus = "DISABLED";
-      break;
+    }
   }
 
   await db
@@ -114,6 +176,30 @@ export async function enforceExpiredGracePeriods(): Promise<number> {
         eq(portalOffices.subscriptionStatus, "past_due"),
         isNotNull(portalOffices.pastDueAt),
         lt(portalOffices.pastDueAt, cutoff),
+        sql`${portalOffices.status} != 'DISABLED'`
+      )
+    )
+    .returning({ id: portalOffices.id });
+
+  return expired.length;
+}
+
+/**
+ * Disables offices whose free trial + 3-day soft grace has expired and have no subscription.
+ * Called by the daily cron job as a safety net for offices whose host isn't checking in.
+ */
+export async function enforceExpiredTrials(): Promise<number> {
+  const SOFT_GRACE_MS = 3 * 24 * 60 * 60 * 1000;
+  // Trial + soft grace = total 10 days from activation
+  const cutoff = new Date(Date.now() - SOFT_GRACE_MS);
+  const expired = await db
+    .update(portalOffices)
+    .set({ status: "DISABLED" })
+    .where(
+      and(
+        isNull(portalOffices.stripeSubscriptionId),
+        isNotNull(portalOffices.trialEndsAt),
+        lt(portalOffices.trialEndsAt, cutoff),
         sql`${portalOffices.status} != 'DISABLED'`
       )
     )
@@ -167,6 +253,44 @@ async function getOfficeOwner(officeId: string): Promise<{ email: string; firstN
   return row ?? null;
 }
 
+/**
+ * Sync slot counts from Stripe subscription item quantities back to the office record.
+ */
+async function syncSlotsFromSubscription(officeId: string, subscription: Stripe.Subscription): Promise<void> {
+  const { basePriceId, clientSeatPriceId, tabletSeatPriceId } = stripeEnv();
+  const items = subscription.items?.data ?? [];
+
+  let clientSlots = 1; // base includes 1
+  let tabletSlots = 0;
+
+  for (const item of items) {
+    const priceId = typeof item.price === "string" ? item.price : item.price?.id;
+    if (priceId === clientSeatPriceId) {
+      // Additional client seats — add to the 1 included in base
+      clientSlots = 1 + (item.quantity ?? 0);
+    } else if (priceId === tabletSeatPriceId) {
+      tabletSlots = item.quantity ?? 0;
+    }
+  }
+
+  const [office] = await db
+    .select({ pricingPhase: portalOffices.pricingPhase })
+    .from(portalOffices)
+    .where(eq(portalOffices.id, officeId))
+    .limit(1);
+
+  const pricingPhase = office?.pricingPhase ?? "standard";
+
+  await db
+    .update(portalOffices)
+    .set({
+      clientSlots,
+      tabletSlots,
+      monthlyPriceCents: calculateMonthlyPrice(clientSlots, tabletSlots, pricingPhase),
+    })
+    .where(eq(portalOffices.id, officeId));
+}
+
 export function createBillingRouter(): Router {
   const router = Router();
 
@@ -178,8 +302,8 @@ export function createBillingRouter(): Router {
         return res.status(429).json({ error: "Too many requests. Please try again in a minute." });
       }
 
-      const { priceId } = stripeEnv();
-      if (!priceId) return res.status(503).json({ error: "Billing is not configured" });
+      const { basePriceId, clientSeatPriceId, tabletSeatPriceId } = stripeEnv();
+      if (!basePriceId) return res.status(503).json({ error: "Billing is not configured" });
 
       const userId = req.session.portalUserId as string;
       const officeId = req.body.officeId || (await getFirstAdminOfficeId(userId));
@@ -225,23 +349,53 @@ export function createBillingRouter(): Router {
           .where(eq(portalOffices.id, officeId));
       }
 
-      // Only offer trial if the office has never had a subscription before
-      const hadPriorSubscription = !!office.stripeSubscriptionId;
+      // Build line items based on office's current slot configuration
+      const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [
+        { price: basePriceId, quantity: 1 },
+      ];
+
+      const additionalClients = getAdditionalClientCount(office.clientSlots);
+      if (additionalClients > 0 && clientSeatPriceId) {
+        lineItems.push({ price: clientSeatPriceId, quantity: additionalClients });
+      }
+
+      if (office.tabletSlots > 0 && tabletSeatPriceId) {
+        lineItems.push({ price: tabletSeatPriceId, quantity: office.tabletSlots });
+      }
+
+      // Determine trial end — if trial hasn't expired, capture payment but don't charge until trial ends
+      const trialEndsAt = office.trialEndsAt;
+      const now = Date.now();
+      const trialStillActive = trialEndsAt && trialEndsAt.getTime() > now;
+
+      // Apply coupon based on pricing phase
+      const couponId = getCouponForPhase(office.pricingPhase);
+
+      const subscriptionData: Stripe.Checkout.SessionCreateParams.SubscriptionData = {};
+      if (trialStillActive) {
+        subscriptionData.trial_end = Math.floor(trialEndsAt!.getTime() / 1000);
+      }
 
       const origin = `${req.protocol}://${req.get("host")}`;
+      const sessionParams: Stripe.Checkout.SessionCreateParams = {
+        customer: customerId!,
+        mode: "subscription",
+        line_items: lineItems,
+        subscription_data: subscriptionData,
+        success_url: `${origin}/portal/billing?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${origin}/portal/billing`,
+        client_reference_id: officeId,
+      };
+
+      // Apply discount coupon if applicable (instead of allowing arbitrary promotion codes)
+      if (couponId) {
+        sessionParams.discounts = [{ coupon: couponId }];
+      } else {
+        sessionParams.allow_promotion_codes = true;
+      }
+
       const session = await retryStripeCall(() =>
-        stripe.checkout.sessions.create({
-          customer: customerId!,
-          mode: "subscription",
-          line_items: [{ price: priceId, quantity: 1 }],
-          ...(!hadPriorSubscription && {
-            subscription_data: { trial_period_days: 14 },
-          }),
-          allow_promotion_codes: true,
-          success_url: `${origin}/portal/billing?session_id={CHECKOUT_SESSION_ID}`,
-          cancel_url: `${origin}/portal/billing`,
-          client_reference_id: officeId,
-        }),
+        stripe.checkout.sessions.create(sessionParams),
       );
 
       res.json({ url: session.url });
@@ -357,6 +511,9 @@ export function createStripeWebhookRouter(): Router {
             .where(eq(portalOffices.id, officeId))
             .returning({ name: portalOffices.name });
 
+          // Sync slot counts from the subscription quantities
+          await syncSlotsFromSubscription(officeId, subscription);
+
           await syncLicenseStatusFromSubscription(officeId);
 
           // Send subscription confirmation email — fire-and-forget
@@ -398,6 +555,9 @@ export function createStripeWebhookRouter(): Router {
               .update(portalOffices)
               .set(updates)
               .where(eq(portalOffices.id, office.id));
+
+            // Sync slot counts from subscription quantities (handles external changes via Stripe dashboard)
+            await syncSlotsFromSubscription(office.id, subscription);
 
             await syncLicenseStatusFromSubscription(office.id);
           }

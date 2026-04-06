@@ -151,6 +151,10 @@ export function createSuperAdminRouter(): Router {
           subscriptionStatus: portalOffices.subscriptionStatus,
           trialEndsAt: portalOffices.trialEndsAt,
           currentPeriodEnd: portalOffices.currentPeriodEnd,
+          clientSlots: portalOffices.clientSlots,
+          tabletSlots: portalOffices.tabletSlots,
+          pricingPhase: portalOffices.pricingPhase,
+          monthlyPriceCents: portalOffices.monthlyPriceCents,
           createdAt: portalOffices.createdAt,
           // Active host info (left join)
           hostId: portalHosts.id,
@@ -194,6 +198,10 @@ export function createSuperAdminRouter(): Router {
           subscriptionStatus: o.subscriptionStatus,
           trialEndsAt: o.trialEndsAt,
           currentPeriodEnd: o.currentPeriodEnd,
+          clientSlots: o.clientSlots,
+          tabletSlots: o.tabletSlots,
+          pricingPhase: o.pricingPhase,
+          monthlyPriceCents: o.monthlyPriceCents,
           createdAt: o.createdAt,
           adminCount: adminCountMap.get(o.id) || 0,
           host: o.hostId
@@ -283,6 +291,10 @@ export function createSuperAdminRouter(): Router {
           subscriptionStatus: office.subscriptionStatus,
           trialEndsAt: office.trialEndsAt,
           currentPeriodEnd: office.currentPeriodEnd,
+          clientSlots: office.clientSlots,
+          tabletSlots: office.tabletSlots,
+          pricingPhase: office.pricingPhase,
+          monthlyPriceCents: office.monthlyPriceCents,
           createdAt: office.createdAt,
         },
         hosts: hosts.map((h) => {

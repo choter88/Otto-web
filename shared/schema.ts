@@ -310,6 +310,16 @@ export const portalOffices = pgTable("portal_offices", {
   currentPeriodEnd: timestamp("current_period_end"),
   planTier: text("plan_tier").default("standard"),
   pastDueAt: timestamp("past_due_at"),
+  // Seat-based pricing fields
+  clientSlots: integer("client_slots").default(1).notNull(),
+  tabletSlots: integer("tablet_slots").default(0).notNull(),
+  pricingPhase: text("pricing_phase").default("standard").notNull(),
+  monthlyPriceCents: integer("monthly_price_cents").default(4000).notNull(),
+  pricingLockedAt: timestamp("pricing_locked_at"),
+  // @deprecated — replaced by clientSlots/tabletSlots. Kept for backward compatibility.
+  pricingTier: text("pricing_tier").default("core").notNull(),
+  // @deprecated — replaced by tabletSlots > 0. Kept for backward compatibility.
+  tabletAddonEnabled: boolean("tablet_addon_enabled").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

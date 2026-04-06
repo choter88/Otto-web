@@ -5,8 +5,11 @@ import { db } from "../db";
 import { portalActivationCodes, portalOffices, portalHosts, portalInviteCodes, portalFeedback } from "@shared/schema";
 import { eq, and, isNull } from "drizzle-orm";
 import { checkRateLimit } from "../rate-limit";
+import { syncLicenseStatusFromSubscription } from "./billing";
 
 const CHECKIN_INTERVAL_DAYS = 7;
+const TRIAL_DAYS = 7;
+const SOFT_GRACE_MS = 3 * 24 * 60 * 60 * 1000; // 3 days after trial expiry
 
 const activateSchema = z.object({
   activationCode: z.string().min(1),
@@ -93,6 +96,61 @@ async function verifyHostToken(hostToken: string): Promise<{ host: typeof portal
   if (!office) return null;
 
   return { host: matchedHost, office };
+}
+
+/**
+ * Compute paymentRequired and effective status for the check-in response.
+ * This centralizes the trial/subscription/grace logic.
+ */
+function computePaymentStatus(office: typeof portalOffices.$inferSelect): {
+  effectiveStatus: string;
+  paymentRequired: boolean;
+} {
+  const now = Date.now();
+  const subStatus = office.subscriptionStatus;
+  const hasActiveSubscription = office.stripeSubscriptionId && ["active", "trialing"].includes(subStatus ?? "");
+
+  // Active subscription — everything is fine
+  if (hasActiveSubscription) {
+    return { effectiveStatus: "ACTIVE", paymentRequired: false };
+  }
+
+  // Check trial period
+  const trialEndsAt = office.trialEndsAt;
+  if (trialEndsAt) {
+    const trialEnd = trialEndsAt.getTime();
+
+    if (now <= trialEnd) {
+      // Within trial — fully functional, no payment needed yet
+      return { effectiveStatus: "ACTIVE", paymentRequired: false };
+    }
+
+    if (now <= trialEnd + SOFT_GRACE_MS) {
+      // Within 3-day soft grace after trial — functional but payment needed
+      return { effectiveStatus: "ACTIVE", paymentRequired: true };
+    }
+
+    // Trial + soft grace expired — disabled
+    return { effectiveStatus: "DISABLED", paymentRequired: true };
+  }
+
+  // Past due subscription with grace period
+  if (subStatus === "past_due") {
+    const GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
+    const pastDueAt = office.pastDueAt;
+    if (pastDueAt && now - pastDueAt.getTime() > GRACE_PERIOD_MS) {
+      return { effectiveStatus: "DISABLED", paymentRequired: true };
+    }
+    return { effectiveStatus: "GRACE", paymentRequired: true };
+  }
+
+  // Canceled/unpaid subscription
+  if (subStatus === "canceled" || subStatus === "unpaid") {
+    return { effectiveStatus: "DISABLED", paymentRequired: true };
+  }
+
+  // No subscription and no trial (office not yet activated) — keep current status
+  return { effectiveStatus: office.status, paymentRequired: false };
 }
 
 export function createLicensingRouter(): Router {
@@ -213,6 +271,14 @@ export function createLicensingRouter(): Router {
           lastSeenIp: clientIp,
         });
 
+        // Set trial start if not already set — 7-day free trial begins at activation
+        if (!office.trialEndsAt) {
+          const trialEndsAt = new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
+          await tx.update(portalOffices)
+            .set({ trialEndsAt })
+            .where(eq(portalOffices.id, office.id));
+        }
+
         return {
           error: false,
           body: {
@@ -276,26 +342,14 @@ export function createLicensingRouter(): Router {
         return res.status(400).json({ error: "Office not found", code: "OFFICE_NOT_FOUND" });
       }
 
-      // Lazy grace period enforcement: if past_due and grace expired, disable now
-      const GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
-      let effectiveStatus = office.status;
+      // Compute effective status and paymentRequired using centralized logic
+      const { effectiveStatus, paymentRequired } = computePaymentStatus(office);
 
-      if (office.subscriptionStatus === "past_due" && office.pastDueAt) {
-        if (Date.now() - office.pastDueAt.getTime() > GRACE_PERIOD_MS) {
-          // Grace period expired — disable office
-          effectiveStatus = "DISABLED";
-          await db.update(portalOffices)
-            .set({ status: "DISABLED" })
-            .where(eq(portalOffices.id, office.id));
-        } else if (office.status !== "DISABLED") {
-          // Within grace window — signal the desktop to show a warning
-          effectiveStatus = "GRACE";
-          if (office.status !== "GRACE") {
-            await db.update(portalOffices)
-              .set({ status: "GRACE" })
-              .where(eq(portalOffices.id, office.id));
-          }
-        }
+      // Update office status if it changed
+      if (effectiveStatus !== office.status) {
+        await db.update(portalOffices)
+          .set({ status: effectiveStatus })
+          .where(eq(portalOffices.id, office.id));
       }
 
       const now = new Date();
@@ -337,12 +391,27 @@ export function createLicensingRouter(): Router {
         .where(and(eq(portalInviteCodes.officeId, office.id), eq(portalInviteCodes.status, "active")))
         .limit(1);
 
+      // Derive backward-compatible plan fields from new seat-based model
+      const legacyTier = office.clientSlots <= 2 ? "core" : "pro";
+      const legacyMaxClients = office.clientSlots;
+      const legacyTabletAddonEnabled = office.tabletSlots > 0;
+
       res.json({
         serverTime: Date.now(),
         nextCheckinDueAt: getNextCheckinDueAt(),
         status: effectiveStatus,
         currentInviteCodeLast4: activeInvite?.codeLast4 ?? null,
         currentPeriodEnd: office.currentPeriodEnd ? office.currentPeriodEnd.getTime() : null,
+        paymentRequired,
+        plan: {
+          // New seat-based fields
+          clientSlots: office.clientSlots,
+          tabletSlots: office.tabletSlots,
+          // Backward-compatible legacy fields for older desktop versions
+          tier: legacyTier,
+          maxClients: legacyMaxClients,
+          tabletAddonEnabled: legacyTabletAddonEnabled,
+        },
       });
     } catch (error: any) {
       if (error instanceof z.ZodError) {

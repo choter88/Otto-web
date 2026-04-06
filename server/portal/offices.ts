@@ -3,8 +3,9 @@ import { randomBytes } from "crypto";
 import { z } from "zod";
 import { db } from "../db";
 import { portalOffices, portalOfficeAdmins, portalActivationCodes, portalDesktopClaims, portalHosts, portalUsers } from "@shared/schema";
-import { eq, and, isNull, desc } from "drizzle-orm";
+import { eq, and, isNull, desc, sql } from "drizzle-orm";
 import { portalAuthMiddleware } from "./auth";
+import { determinePricingPhase, calculateMonthlyPrice } from "./pricing";
 
 const createOfficeSchema = z.object({
   name: z.string().min(2, "Full office name is required"),
@@ -44,11 +45,26 @@ export function createPortalOfficesRouter(): Router {
       const data = createOfficeSchema.parse(req.body);
       const userId = req.session.portalUserId!;
 
+      // Count existing offices to determine pricing phase
+      const [{ count: officeCount }] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(portalOffices);
+
+      const pricingPhase = determinePricingPhase(officeCount);
+      const defaultClientSlots = 1;
+      const defaultTabletSlots = 0;
+      const monthlyPriceCents = calculateMonthlyPrice(defaultClientSlots, defaultTabletSlots, pricingPhase);
+
       const [office] = await db.insert(portalOffices).values({
         name: data.name,
         address: data.address,
         phone: data.phone,
         email: data.email || null,
+        pricingPhase,
+        pricingLockedAt: new Date(),
+        clientSlots: defaultClientSlots,
+        tabletSlots: defaultTabletSlots,
+        monthlyPriceCents,
       }).returning();
 
       await db.insert(portalOfficeAdmins).values({

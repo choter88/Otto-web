@@ -2,12 +2,12 @@ import { Router } from "express";
 import { scrypt, randomBytes, timingSafeEqual, createHmac, createHash } from "crypto";
 import { promisify } from "util";
 import { z } from "zod";
-import Stripe from "stripe";
 import { db } from "../db";
 import { portalAccessRequests, portalHosts, portalOfficeAdmins, portalOffices, portalUsers } from "@shared/schema";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { checkRateLimit } from "../rate-limit";
 import { sendVerificationEmail, sendPasswordResetEmail } from "./email";
+import { determinePricingPhase, calculateMonthlyPrice } from "./pricing";
 
 const scryptAsync = promisify(scrypt);
 
@@ -498,7 +498,6 @@ export function createPortalAuthRouter(): Router {
         return res.status(400).json({ error: "Email already registered" });
       }
 
-      const trialEndsAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
       const passwordHash = await hashPassword(data.password);
 
       const verificationToken = randomBytes(32).toString("base64url");
@@ -515,13 +514,25 @@ export function createPortalAuthRouter(): Router {
           emailVerificationExpiresAt: verificationExpiresAt,
         }).returning();
 
+        // Count existing offices for pricing phase assignment
+        const [{ count: officeCount }] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(portalOffices);
+
+        const pricingPhase = determinePricingPhase(officeCount);
+        const monthlyPriceCents = calculateMonthlyPrice(1, 0, pricingPhase);
+
         const [office] = await tx.insert(portalOffices).values({
           name: data.practiceName,
           address: data.address,
           phone: data.phone,
           status: "ACTIVE",
-          subscriptionStatus: "trialing",
-          trialEndsAt,
+          // No subscriptionStatus or trialEndsAt — trial starts at host activation
+          pricingPhase,
+          pricingLockedAt: new Date(),
+          clientSlots: 1,
+          tabletSlots: 0,
+          monthlyPriceCents,
         }).returning();
 
         await tx.insert(portalOfficeAdmins).values({
@@ -542,40 +553,12 @@ export function createPortalAuthRouter(): Router {
         req.session.save((err: any) => err ? reject(err) : resolve());
       });
 
-      // Send verification email — fire-and-forget, don't block checkout
+      // Send verification email — fire-and-forget
       sendVerificationEmail(normalizedEmail, verificationToken, data.firstName.trim()).catch(() => {});
 
-      // Create Stripe Checkout session
-      const priceId = process.env.STRIPE_PRICE_ID_LIVE || process.env.STRIPE_PRICE_ID_TEST || process.env.STRIPE_PRICE_ID;
-      const stripeKey = process.env.STRIPE_SECRET_KEY_LIVE || process.env.STRIPE_SECRET_KEY_TEST || process.env.STRIPE_SECRET_KEY;
-      if (!priceId || !stripeKey) {
-        // No Stripe configured — return without checkout URL (trial still active)
-        return res.status(201).json({ checkoutUrl: null, officeId: result.office.id });
-      }
-
-      const stripe = new Stripe(stripeKey);
-      const customer = await stripe.customers.create({
-        email: normalizedEmail,
-        metadata: { portalOfficeId: result.office.id },
-      });
-
-      await db
-        .update(portalOffices)
-        .set({ stripeCustomerId: customer.id })
-        .where(eq(portalOffices.id, result.office.id));
-
-      const origin = `${req.protocol}://${req.get("host")}`;
-      const session = await stripe.checkout.sessions.create({
-        customer: customer.id,
-        mode: "subscription",
-        line_items: [{ price: priceId, quantity: 1 }],
-        subscription_data: { trial_period_days: 14 },
-        success_url: `${origin}/portal/get-desktop?officeId=${result.office.id}`,
-        cancel_url: `${origin}/portal/dashboard`,
-        client_reference_id: result.office.id,
-      });
-
-      res.status(201).json({ checkoutUrl: session.url, officeId: result.office.id });
+      // No payment at signup — 7-day free trial begins when Host activates.
+      // User subscribes via the billing page during or after the trial.
+      res.status(201).json({ checkoutUrl: null, officeId: result.office.id });
     } catch (error: any) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message });

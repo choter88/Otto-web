@@ -98,11 +98,8 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
         // Session is set server-side; invalidate so auth context picks up the user
         await queryClient.invalidateQueries({ queryKey: ["/portal/api/auth/session"] });
 
-        if (data.checkoutUrl) {
-          window.location.href = data.checkoutUrl;
-        } else {
-          setPostAuthDestination("/get-desktop");
-        }
+        // No payment at signup — user gets a 7-day trial starting at host activation.
+        setPostAuthDestination("/get-desktop");
       }
     } catch (error: any) {
       toast({ title: "Error", description: error.message, variant: "destructive" });
@@ -139,7 +136,7 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
               <CardDescription className="text-gray-600 dark:text-gray-400">
                 {mode === "login"
                   ? "Sign in to manage your practice."
-                  : "Start your 14-day free trial. No credit card required."}
+                  : "Start your 7-day free trial. No credit card required."}
               </CardDescription>
             </CardHeader>
             <CardContent>

@@ -36,6 +36,15 @@ type PortalOffice = {
   subscriptionStatus: string | null;
   trialEndsAt: string | null;
   currentPeriodEnd: string | null;
+  clientSlots: number;
+  tabletSlots: number;
+  pricingPhase: string | null;
+  monthlyPriceCents: number | null;
+  stripeCustomerId: string | null;
+  stripeSubscriptionId: string | null;
+  // @deprecated — kept for backward compat
+  pricingTier: string | null;
+  tabletAddonEnabled: boolean | null;
   createdAt: string;
 };
 
@@ -451,6 +460,182 @@ function AdminsSection({ officeId, admins, isOwner }: { officeId: string; admins
   );
 }
 
+const MAX_SEATS = 30;
+
+type SeatAction = { action: "add" | "remove"; type: "client" | "tablet" } | null;
+
+function PlanPricingSection({ office, officeId }: { office: PortalOffice; officeId: string }) {
+  const { toast } = useToast();
+  const [pendingSeatAction, setPendingSeatAction] = useState<SeatAction>(null);
+  const clientSlots = office.clientSlots ?? 1;
+  const tabletSlots = office.tabletSlots ?? 0;
+  const pricingPhase = office.pricingPhase ?? "standard";
+  const monthlyPrice = ((office.monthlyPriceCents ?? 4000) / 100).toFixed(2);
+  const hasSubscription = office.stripeSubscriptionId && ["active", "trialing"].includes(office.subscriptionStatus ?? "");
+  const isTrialing = !office.stripeSubscriptionId && office.trialEndsAt;
+
+  const trialDaysRemaining = (() => {
+    if (!office.trialEndsAt) return null;
+    const diff = new Date(office.trialEndsAt).getTime() - Date.now();
+    if (diff <= 0) return 0;
+    return Math.ceil(diff / (1000 * 60 * 60 * 24));
+  })();
+
+  const trialExpired = trialDaysRemaining !== null && trialDaysRemaining <= 0 && !hasSubscription;
+
+  const seatMutation = useMutation({
+    mutationFn: async ({ action, type }: { action: "add" | "remove"; type: "client" | "tablet" }) => {
+      const res = await portalFetch(`/portal/api/offices/${officeId}/seats/${action}`, {
+        method: "POST",
+        body: JSON.stringify({ type, quantity: 1 }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || `Failed to ${action} ${type}`);
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/portal/api/offices", officeId] });
+      queryClient.invalidateQueries({ queryKey: ["/portal/api/offices"] });
+    },
+    onError: (error: any) => {
+      toast({ title: "Error", description: error.message, variant: "destructive" });
+    },
+  });
+
+  const phaseBadge = pricingPhase === "founding" ? (
+    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+      Founding Member — 30% off for life
+    </span>
+  ) : pricingPhase === "early" ? (
+    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">
+      Early Adopter — 15% off for life
+    </span>
+  ) : null;
+
+  return (
+    <div>
+      <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
+        Plan &amp; Pricing
+        {phaseBadge}
+      </h4>
+
+      {/* Trial banner */}
+      {isTrialing && trialDaysRemaining !== null && trialDaysRemaining > 0 && (
+        <div className={`rounded-md px-3 py-2 mb-3 text-sm ${
+          trialDaysRemaining <= 2
+            ? "bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800"
+            : "bg-blue-50 dark:bg-blue-950/30 text-blue-800 dark:text-blue-200 border border-blue-200 dark:border-blue-800"
+        }`}>
+          Free trial: {trialDaysRemaining} day{trialDaysRemaining !== 1 ? "s" : ""} remaining.
+          After trial: ${monthlyPrice}/mo
+        </div>
+      )}
+
+      {trialExpired && (
+        <div className="rounded-md px-3 py-2 mb-3 text-sm bg-red-50 dark:bg-red-950/30 text-red-800 dark:text-red-200 border border-red-200 dark:border-red-800">
+          Your trial has ended. Subscribe now to continue using Otto.
+        </div>
+      )}
+
+      <div className="space-y-3 text-sm">
+        {/* Workstations control */}
+        <div className="flex items-center justify-between">
+          <span className="text-gray-600 dark:text-gray-400">Client Workstations</span>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 w-7 p-0"
+              disabled={clientSlots <= 1 || seatMutation.isPending}
+              onClick={() => setPendingSeatAction({ action: "remove", type: "client" })}
+            >
+              -
+            </Button>
+            <span className="w-6 text-center font-medium">{clientSlots}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 w-7 p-0"
+              disabled={clientSlots >= MAX_SEATS || seatMutation.isPending}
+              title={clientSlots >= MAX_SEATS ? `Capped at ${MAX_SEATS} to protect against accidental charges. Contact support for more.` : undefined}
+              onClick={() => setPendingSeatAction({ action: "add", type: "client" })}
+            >
+              +
+            </Button>
+          </div>
+        </div>
+
+        {/* Tablets control */}
+        <div className="flex items-center justify-between">
+          <span className="text-gray-600 dark:text-gray-400">Lab Board Tablets</span>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 w-7 p-0"
+              disabled={tabletSlots <= 0 || seatMutation.isPending}
+              onClick={() => setPendingSeatAction({ action: "remove", type: "tablet" })}
+            >
+              -
+            </Button>
+            <span className="w-6 text-center font-medium">{tabletSlots}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 w-7 p-0"
+              disabled={tabletSlots >= MAX_SEATS || seatMutation.isPending}
+              title={tabletSlots >= MAX_SEATS ? `Capped at ${MAX_SEATS} to protect against accidental charges. Contact support for more.` : undefined}
+              onClick={() => setPendingSeatAction({ action: "add", type: "tablet" })}
+            >
+              +
+            </Button>
+          </div>
+        </div>
+
+        {/* Seat change confirmation dialog */}
+        <AlertDialog open={!!pendingSeatAction} onOpenChange={(open) => { if (!open) setPendingSeatAction(null); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {pendingSeatAction?.action === "add" ? "Add" : "Remove"} {pendingSeatAction?.type === "client" ? "workstation" : "tablet"}?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {pendingSeatAction?.action === "add"
+                  ? "Your monthly price will increase."
+                  : "Your monthly price will decrease."}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction onClick={() => {
+                if (pendingSeatAction) {
+                  seatMutation.mutate(pendingSeatAction);
+                }
+                setPendingSeatAction(null);
+              }}>
+                Confirm
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* Monthly total */}
+        <div className="flex justify-between pt-1 border-t border-gray-200 dark:border-gray-700">
+          <span className="text-gray-600 dark:text-gray-400">Monthly total</span>
+          <span className="font-semibold">${monthlyPrice}/mo</span>
+        </div>
+
+        {/* Configuration summary */}
+        <div className="text-xs text-gray-500 dark:text-gray-400">
+          Host + {clientSlots} Client{clientSlots !== 1 ? "s" : ""}{tabletSlots > 0 ? ` + ${tabletSlots} Tablet${tabletSlots !== 1 ? "s" : ""}` : ""}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenDesktopFlow: () => void }) {
   const { toast } = useToast();
   const [isClaimDialogOpen, setIsClaimDialogOpen] = useState(false);
@@ -742,6 +927,9 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
                 )}
               </div>
             </div>
+
+            {/* Plan & Pricing */}
+            <PlanPricingSection office={office} officeId={officeId} />
 
             <div>
               <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">

@@ -503,13 +503,16 @@ async function consumeClaimHandler(req: any, res: any) {
         lastSeenIp: clientIp,
       });
 
-      await tx
-        .update(portalOffices)
-        .set({
-          hostReplacementPending: false,
-          hostReplacementStartedAt: null,
-        })
-        .where(eq(portalOffices.id, office.id));
+      // Combine office updates: set trial start + clear replacement flag
+      const officeUpdates: Record<string, any> = {
+        hostReplacementPending: false,
+        hostReplacementStartedAt: null,
+      };
+      if (!office.trialEndsAt) {
+        const TRIAL_DAYS = 7;
+        officeUpdates.trialEndsAt = new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
+      }
+      await tx.update(portalOffices).set(officeUpdates).where(eq(portalOffices.id, office.id));
 
       await tx.insert(portalAuditEvents).values({
         officeId: office.id,
@@ -993,13 +996,16 @@ export function createPortalDesktopRouter(): Router {
           lastSeenIp: clientIp,
         });
 
-        await tx
-          .update(portalOffices)
-          .set({
-            hostReplacementPending: false,
-            hostReplacementStartedAt: null,
-          })
-          .where(eq(portalOffices.id, office.id));
+        // Combine office updates: set trial start + clear replacement flag
+        const officeUpdates2: Record<string, any> = {
+          hostReplacementPending: false,
+          hostReplacementStartedAt: null,
+        };
+        if (!office.trialEndsAt) {
+          const TRIAL_DAYS = 7;
+          officeUpdates2.trialEndsAt = new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
+        }
+        await tx.update(portalOffices).set(officeUpdates2).where(eq(portalOffices.id, office.id));
 
         await tx.insert(portalAuditEvents).values({
           officeId: office.id,
@@ -1180,13 +1186,16 @@ export function createPortalDesktopRouter(): Router {
           lastSeenIp: clientIp,
         });
 
-        await tx
-          .update(portalOffices)
-          .set({
-            hostReplacementPending: false,
-            hostReplacementStartedAt: null,
-          })
-          .where(eq(portalOffices.id, office.id));
+        // Combine office updates: set trial start + clear replacement flag
+        const officeUpdates3: Record<string, any> = {
+          hostReplacementPending: false,
+          hostReplacementStartedAt: null,
+        };
+        if (!office.trialEndsAt) {
+          const TRIAL_DAYS = 7;
+          officeUpdates3.trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
+        }
+        await tx.update(portalOffices).set(officeUpdates3).where(eq(portalOffices.id, office.id));
 
         await createAuditEvent({
           officeId: office.id,

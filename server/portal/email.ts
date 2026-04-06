@@ -146,7 +146,7 @@ export async function sendSubscriptionConfirmationEmail(
     const dashUrl = `${appOrigin()}/portal/dashboard`;
 
     const trialLine = trialEnd
-      ? `Your <strong>14-day free trial</strong> runs until <strong>${trialEnd.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</strong>. You won't be charged until then.`
+      ? `Your <strong>free trial</strong> runs until <strong>${trialEnd.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</strong>. You won't be charged until then.`
       : amount
       ? `Your subscription is now active. <strong>${amount}</strong> has been charged to your card.`
       : "Your subscription is now active.";

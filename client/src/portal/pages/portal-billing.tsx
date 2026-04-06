@@ -11,7 +11,11 @@ type PortalOffice = {
   trialEndsAt: string | null;
   currentPeriodEnd: string | null;
   stripeCustomerId: string | null;
-  planTier: string | null;
+  stripeSubscriptionId: string | null;
+  clientSlots: number;
+  tabletSlots: number;
+  pricingPhase: string | null;
+  monthlyPriceCents: number | null;
 };
 
 async function portalFetch(url: string, options?: RequestInit) {
@@ -171,7 +175,8 @@ export default function PortalBilling() {
 
   const subStatus = office.subscriptionStatus;
   const status = statusLabel(subStatus);
-  const isTrialing = subStatus === "trialing" || subStatus === null;
+  const hasSubscription = !!office.stripeSubscriptionId;
+  const isTrialing = subStatus === "trialing" || (!hasSubscription && !!office.trialEndsAt);
   const isActive = subStatus === "active";
   const isCanceledOrUnpaid = subStatus === "canceled" || subStatus === "unpaid";
   const isPastDue = subStatus === "past_due";
@@ -265,8 +270,20 @@ export default function PortalBilling() {
 
           <dl className="space-y-3 text-sm">
             <div className="flex justify-between">
-              <dt className="text-gray-500">Plan</dt>
-              <dd className="text-gray-900 font-medium capitalize">{office.planTier || "Standard"}</dd>
+              <dt className="text-gray-500">Configuration</dt>
+              <dd className="text-gray-900 font-medium">
+                Host + {office.clientSlots ?? 1} Client{(office.clientSlots ?? 1) !== 1 ? "s" : ""}
+                {(office.tabletSlots ?? 0) > 0 ? ` + ${office.tabletSlots} Tablet${office.tabletSlots !== 1 ? "s" : ""}` : ""}
+              </dd>
+            </div>
+
+            <div className="flex justify-between">
+              <dt className="text-gray-500">Monthly price</dt>
+              <dd className="text-gray-900 font-medium">
+                ${((office.monthlyPriceCents ?? 4000) / 100).toFixed(2)}/mo
+                {office.pricingPhase === "founding" && <span className="ml-1 text-xs text-amber-600">(30% off)</span>}
+                {office.pricingPhase === "early" && <span className="ml-1 text-xs text-blue-600">(15% off)</span>}
+              </dd>
             </div>
 
             {isTrialing && office.trialEndsAt && (
