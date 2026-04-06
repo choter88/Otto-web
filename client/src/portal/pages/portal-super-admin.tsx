@@ -413,8 +413,8 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
                     <StatusBadge status={o.subscriptionStatus} />
                   </div>
                   <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-600">
-                    <span title={`${o.clientSlots}C + ${o.tabletSlots}T`}>
-                      ${(o.monthlyPriceCents / 100).toFixed(0)}
+                    <span title={`$${(o.monthlyPriceCents / 100).toFixed(0)}/mo`}>
+                      {o.clientSlots}C{o.tabletSlots > 0 ? ` ${o.tabletSlots}T` : ""}
                     </span>
                   </div>
                   <div className="px-3 py-3 flex items-center font-mono text-xs text-gray-600">
