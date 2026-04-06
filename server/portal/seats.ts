@@ -154,7 +154,7 @@ export function createSeatsRouter(): Router {
         });
       }
 
-      const newPrice = calculateMonthlyPrice(newClientSlots, newTabletSlots, office.pricingPhase);
+      const newPrice = calculateMonthlyPrice(newClientSlots, newTabletSlots);
 
       // Update database
       const [updated] = await db
@@ -181,7 +181,7 @@ export function createSeatsRouter(): Router {
         clientSlots: updated.clientSlots,
         tabletSlots: updated.tabletSlots,
         monthlyPriceCents: updated.monthlyPriceCents,
-        priceImpact: seatPriceImpact(office.pricingPhase) * data.quantity,
+        priceImpact: seatPriceImpact() * data.quantity,
       });
     } catch (error: any) {
       if (error instanceof z.ZodError) {
@@ -224,7 +224,7 @@ export function createSeatsRouter(): Router {
         }
       }
 
-      const newPrice = calculateMonthlyPrice(newClientSlots, newTabletSlots, office.pricingPhase);
+      const newPrice = calculateMonthlyPrice(newClientSlots, newTabletSlots);
 
       // Update database
       const [updated] = await db
@@ -250,7 +250,7 @@ export function createSeatsRouter(): Router {
         clientSlots: updated.clientSlots,
         tabletSlots: updated.tabletSlots,
         monthlyPriceCents: updated.monthlyPriceCents,
-        priceImpact: -(seatPriceImpact(office.pricingPhase) * data.quantity),
+        priceImpact: -(seatPriceImpact() * data.quantity),
       };
 
       // Note: we don't disconnect active sessions when seats are removed.

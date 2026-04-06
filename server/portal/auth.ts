@@ -4,10 +4,10 @@ import { promisify } from "util";
 import { z } from "zod";
 import { db } from "../db";
 import { portalAccessRequests, portalHosts, portalOfficeAdmins, portalOffices, portalUsers } from "@shared/schema";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { checkRateLimit } from "../rate-limit";
 import { sendVerificationEmail, sendPasswordResetEmail } from "./email";
-import { determinePricingPhase, calculateMonthlyPrice } from "./pricing";
+import { calculateMonthlyPrice } from "./pricing";
 
 const scryptAsync = promisify(scrypt);
 
@@ -514,25 +514,14 @@ export function createPortalAuthRouter(): Router {
           emailVerificationExpiresAt: verificationExpiresAt,
         }).returning();
 
-        // Count existing offices for pricing phase assignment
-        const [{ count: officeCount }] = await tx
-          .select({ count: sql<number>`count(*)::int` })
-          .from(portalOffices);
-
-        const pricingPhase = determinePricingPhase(officeCount);
-        const monthlyPriceCents = calculateMonthlyPrice(1, 0, pricingPhase);
-
         const [office] = await tx.insert(portalOffices).values({
           name: data.practiceName,
           address: data.address,
           phone: data.phone,
           status: "ACTIVE",
-          // No subscriptionStatus or trialEndsAt — trial starts at host activation
-          pricingPhase,
-          pricingLockedAt: new Date(),
           clientSlots: 1,
           tabletSlots: 0,
-          monthlyPriceCents,
+          monthlyPriceCents: calculateMonthlyPrice(1, 0),
         }).returning();
 
         await tx.insert(portalOfficeAdmins).values({

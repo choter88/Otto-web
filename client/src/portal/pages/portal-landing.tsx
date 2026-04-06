@@ -14,7 +14,6 @@ import {
   Server,
   SlidersHorizontal,
   Star,
-  Tag,
   X,
 } from "lucide-react";
 import worklistPreview from "../../../../attached_assets/image_1760236403902.png";
@@ -322,30 +321,6 @@ export default function PortalLanding() {
               </Button>
             </div>
 
-            {/* Early adopter discount */}
-            <div className="mt-8 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 p-6 text-left text-white shadow-lg shadow-amber-200/50 dark:shadow-none">
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center shrink-0 mt-0.5">
-                  <Tag className="h-5 w-5" />
-                </div>
-                <div className="flex-1">
-                  <p className="font-bold text-lg">
-                    Founding &amp; early adopter pricing
-                  </p>
-                  <p className="text-sm text-amber-50 mt-1.5 leading-relaxed">
-                    First 25 offices get 30% off for life. Next 75 get 15% off for life.
-                    Discounts are locked in permanently — sign up early to save.
-                  </p>
-                  <a
-                    href="mailto:peter@ottojobtracker.com?subject=Founding member pricing"
-                    className="inline-flex items-center gap-2 mt-4 bg-white text-amber-700 font-semibold text-sm px-5 py-2.5 rounded-lg hover:bg-amber-50 transition-colors shadow-sm"
-                  >
-                    Learn More
-                    <ArrowRight className="h-4 w-4" />
-                  </a>
-                </div>
-              </div>
-            </div>
           </div>
         </section>
 

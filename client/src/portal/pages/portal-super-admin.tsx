@@ -252,13 +252,6 @@ function OfficeDetailPanel({ officeId, onDelete }: { officeId: string; onDelete:
           <span className="bg-white border border-gray-200 rounded-full px-3 py-1">
             ${(data.office.monthlyPriceCents / 100).toFixed(2)}/mo
           </span>
-          <span className={`rounded-full px-3 py-1 ${
-            data.office.pricingPhase === "founding" ? "bg-amber-50 text-amber-700 border border-amber-200" :
-            data.office.pricingPhase === "early" ? "bg-blue-50 text-blue-700 border border-blue-200" :
-            "bg-white border border-gray-200 text-gray-600"
-          }`}>
-            {data.office.pricingPhase}
-          </span>
         </div>
       </div>
 
@@ -372,31 +365,25 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-      <table className="w-full text-sm table-fixed">
-        <colgroup>
-          <col className="w-8" />
-          <col style={{ width: "28%" }} />
-          <col className="w-24" />
-          <col className="w-20" />
-          <col className="w-28" />
-          <col className="w-20" />
-          <col className="w-20" />
-          <col className="w-16" />
-        </colgroup>
-        <thead>
-          <tr className="bg-gray-50 border-b border-gray-200">
-            <th className="px-3 py-3"></th>
-            <th className="text-left px-3 py-3 font-medium text-gray-500">Office</th>
-            <th className="text-left px-3 py-3 font-medium text-gray-500">Subscription</th>
-            <th className="text-right px-3 py-3 font-medium text-gray-500">Plan</th>
-            <th className="text-left px-3 py-3 font-medium text-gray-500">Version</th>
-            <th className="text-left px-3 py-3 font-medium text-gray-500">Last Check-in</th>
-            <th className="text-right px-3 py-3 font-medium text-gray-500">Active</th>
-            <th className="text-right px-3 py-3 font-medium text-gray-500">Archived</th>
-            <th className="text-right px-3 py-3 font-medium text-gray-500">Clients</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-gray-100">
+      <div className="w-full text-sm">
+        {/* Header */}
+        <div
+          className="grid bg-gray-50 border-b border-gray-200"
+          style={{ gridTemplateColumns: "2rem 1fr 6rem 4rem 5.5rem 5.5rem 3.5rem 3.5rem 3.5rem" }}
+        >
+          <div className="px-3 py-3" />
+          <div className="px-3 py-3 font-medium text-gray-500">Office</div>
+          <div className="px-3 py-3 font-medium text-gray-500">Subscription</div>
+          <div className="px-3 py-3 font-medium text-gray-500 text-right">Plan</div>
+          <div className="px-3 py-3 font-medium text-gray-500">Version</div>
+          <div className="px-3 py-3 font-medium text-gray-500">Check-in</div>
+          <div className="px-3 py-3 font-medium text-gray-500 text-right">Active</div>
+          <div className="px-3 py-3 font-medium text-gray-500 text-right">Arch.</div>
+          <div className="px-3 py-3 font-medium text-gray-500 text-right">Clients</div>
+        </div>
+
+        {/* Rows */}
+        <div className="divide-y divide-gray-100">
           {offices.map((o) => {
             const isExpanded = expandedId === o.id;
             const checkinAge = o.host?.lastCheckinAt
@@ -405,76 +392,72 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
             const isStale = checkinAge > 7 * 24 * 60 * 60 * 1000;
 
             return (
-              <tr key={o.id} className="group">
-                <td colSpan={8} className="p-0">
-                  <div
-                    className="grid cursor-pointer hover:bg-gray-50 transition-colors"
-                    style={{ gridTemplateColumns: "2rem 28% 6rem 5rem 7rem 5rem 5rem 4rem" }}
-                    onClick={() => setExpandedId(isExpanded ? null : o.id)}
-                  >
-                    <div className="px-3 py-3 flex items-center">
-                      {isExpanded ? (
-                        <ChevronDown className="h-4 w-4 text-gray-400" />
-                      ) : (
-                        <ChevronRight className="h-4 w-4 text-gray-400" />
-                      )}
-                    </div>
-                    <div className="px-3 py-3 min-w-0">
-                      <div className="font-medium text-gray-900 truncate">{o.name}</div>
-                      <div className="text-xs text-gray-400">{o.adminCount} admin{o.adminCount !== 1 ? "s" : ""}</div>
-                    </div>
-                    <div className="px-3 py-3 flex items-center">
-                      <StatusBadge status={o.subscriptionStatus} />
-                    </div>
-                    <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-600">
-                      <span title={`${o.clientSlots}C + ${o.tabletSlots}T • ${o.pricingPhase}`}>
-                        ${(o.monthlyPriceCents / 100).toFixed(0)}
-                        {o.pricingPhase === "founding" && <span className="ml-0.5 text-amber-500">F</span>}
-                        {o.pricingPhase === "early" && <span className="ml-0.5 text-blue-500">E</span>}
-                      </span>
-                    </div>
-                    <div className="px-3 py-3 flex items-center font-mono text-xs text-gray-600">
-                      {o.host?.appVersion || <span className="text-gray-300">&mdash;</span>}
-                    </div>
-                    <div className="px-3 py-3 flex items-center">
-                      {o.host ? (
-                        <span className={`text-xs ${isStale ? "text-red-500" : "text-gray-600"}`}>
-                          {isStale && <AlertTriangle className="h-3 w-3 inline mr-1" />}
-                          {relativeTime(o.host.lastCheckinAt)}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-gray-300">No host</span>
-                      )}
-                    </div>
-                    <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-600">
-                      {o.host?.activeJobs != null ? (
-                        <span className="font-medium">{o.host.activeJobs}</span>
-                      ) : (
-                        <span className="text-gray-300">&mdash;</span>
-                      )}
-                    </div>
-                    <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-400">
-                      {o.host?.archivedJobs != null ? (
-                        <span>{o.host.archivedJobs}</span>
-                      ) : (
-                        <span className="text-gray-300">&mdash;</span>
-                      )}
-                    </div>
-                    <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-600">
-                      {o.host?.clientCount != null && o.host.clientCount > 0 ? (
-                        <span>{o.host.clientCount}</span>
-                      ) : (
-                        <span className="text-gray-300">&mdash;</span>
-                      )}
-                    </div>
+              <div key={o.id}>
+                <div
+                  className="grid cursor-pointer hover:bg-gray-50 transition-colors"
+                  style={{ gridTemplateColumns: "2rem 1fr 6rem 4rem 5.5rem 5.5rem 3.5rem 3.5rem 3.5rem" }}
+                  onClick={() => setExpandedId(isExpanded ? null : o.id)}
+                >
+                  <div className="px-3 py-3 flex items-center">
+                    {isExpanded ? (
+                      <ChevronDown className="h-4 w-4 text-gray-400" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4 text-gray-400" />
+                    )}
                   </div>
-                  {isExpanded && <OfficeDetailPanel officeId={o.id} onDelete={onDelete} />}
-                </td>
-              </tr>
+                  <div className="px-3 py-3 min-w-0">
+                    <div className="font-medium text-gray-900 truncate">{o.name}</div>
+                    <div className="text-xs text-gray-400">{o.adminCount} admin{o.adminCount !== 1 ? "s" : ""}</div>
+                  </div>
+                  <div className="px-3 py-3 flex items-center">
+                    <StatusBadge status={o.subscriptionStatus} />
+                  </div>
+                  <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-600">
+                    <span title={`${o.clientSlots}C + ${o.tabletSlots}T`}>
+                      ${(o.monthlyPriceCents / 100).toFixed(0)}
+                    </span>
+                  </div>
+                  <div className="px-3 py-3 flex items-center font-mono text-xs text-gray-600">
+                    {o.host?.appVersion || <span className="text-gray-300">&mdash;</span>}
+                  </div>
+                  <div className="px-3 py-3 flex items-center">
+                    {o.host ? (
+                      <span className={`text-xs ${isStale ? "text-red-500" : "text-gray-600"}`}>
+                        {isStale && <AlertTriangle className="h-3 w-3 inline mr-1" />}
+                        {relativeTime(o.host.lastCheckinAt)}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-gray-300">No host</span>
+                    )}
+                  </div>
+                  <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-600">
+                    {o.host?.activeJobs != null ? (
+                      <span className="font-medium">{o.host.activeJobs}</span>
+                    ) : (
+                      <span className="text-gray-300">&mdash;</span>
+                    )}
+                  </div>
+                  <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-400">
+                    {o.host?.archivedJobs != null ? (
+                      <span>{o.host.archivedJobs}</span>
+                    ) : (
+                      <span className="text-gray-300">&mdash;</span>
+                    )}
+                  </div>
+                  <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-600">
+                    {o.host?.clientCount != null && o.host.clientCount > 0 ? (
+                      <span>{o.host.clientCount}</span>
+                    ) : (
+                      <span className="text-gray-300">&mdash;</span>
+                    )}
+                  </div>
+                </div>
+                {isExpanded && <OfficeDetailPanel officeId={o.id} onDelete={onDelete} />}
+              </div>
             );
           })}
-        </tbody>
-      </table>
+        </div>
+      </div>
       {offices.length === 0 && (
         <div className="text-center py-12 text-gray-400">No offices yet</div>
       )}

@@ -281,8 +281,6 @@ export default function PortalBilling() {
               <dt className="text-gray-500">Monthly price</dt>
               <dd className="text-gray-900 font-medium">
                 ${((office.monthlyPriceCents ?? 4000) / 100).toFixed(2)}/mo
-                {office.pricingPhase === "founding" && <span className="ml-1 text-xs text-amber-600">(30% off)</span>}
-                {office.pricingPhase === "early" && <span className="ml-1 text-xs text-blue-600">(15% off)</span>}
               </dd>
             </div>
 

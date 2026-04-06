@@ -469,7 +469,6 @@ function PlanPricingSection({ office, officeId }: { office: PortalOffice; office
   const [pendingSeatAction, setPendingSeatAction] = useState<SeatAction>(null);
   const clientSlots = office.clientSlots ?? 1;
   const tabletSlots = office.tabletSlots ?? 0;
-  const pricingPhase = office.pricingPhase ?? "standard";
   const monthlyPrice = ((office.monthlyPriceCents ?? 4000) / 100).toFixed(2);
   const hasSubscription = office.stripeSubscriptionId && ["active", "trialing"].includes(office.subscriptionStatus ?? "");
   const isTrialing = !office.stripeSubscriptionId && office.trialEndsAt;
@@ -504,21 +503,10 @@ function PlanPricingSection({ office, officeId }: { office: PortalOffice; office
     },
   });
 
-  const phaseBadge = pricingPhase === "founding" ? (
-    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-      Founding Member — 30% off for life
-    </span>
-  ) : pricingPhase === "early" ? (
-    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">
-      Early Adopter — 15% off for life
-    </span>
-  ) : null;
-
   return (
     <div>
       <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
         Plan &amp; Pricing
-        {phaseBadge}
       </h4>
 
       {/* Trial banner */}

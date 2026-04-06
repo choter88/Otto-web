@@ -32,17 +32,12 @@ function stripeEnv() {
     ? (process.env.STRIPE_WEBHOOK_SECRET_LIVE || "").trim()
     : (process.env.STRIPE_WEBHOOK_SECRET_TEST || "").trim();
 
-  const foundingCouponId = (process.env.STRIPE_FOUNDING_COUPON_ID || "").trim();
-  const earlyCouponId = (process.env.STRIPE_EARLY_COUPON_ID || "").trim();
-
   return {
     secretKey: secretKey || undefined,
     basePriceId: basePriceId || undefined,
     clientSeatPriceId: clientSeatPriceId || undefined,
     tabletSeatPriceId: tabletSeatPriceId || undefined,
     webhookSecret: webhookSecret || undefined,
-    foundingCouponId: foundingCouponId || undefined,
-    earlyCouponId: earlyCouponId || undefined,
   };
 }
 
@@ -71,21 +66,6 @@ function getInvoiceSubscriptionId(invoice: Stripe.Invoice): string | null {
   return typeof subDetails.subscription === "string"
     ? subDetails.subscription
     : subDetails.subscription?.id ?? null;
-}
-
-/**
- * Returns the coupon ID for a given pricing phase, or undefined if none.
- */
-function getCouponForPhase(pricingPhase: string): string | undefined {
-  const { foundingCouponId, earlyCouponId } = stripeEnv();
-  switch (pricingPhase) {
-    case "founding":
-      return foundingCouponId;
-    case "early":
-      return earlyCouponId;
-    default:
-      return undefined;
-  }
 }
 
 /**
@@ -273,20 +253,12 @@ async function syncSlotsFromSubscription(officeId: string, subscription: Stripe.
     }
   }
 
-  const [office] = await db
-    .select({ pricingPhase: portalOffices.pricingPhase })
-    .from(portalOffices)
-    .where(eq(portalOffices.id, officeId))
-    .limit(1);
-
-  const pricingPhase = office?.pricingPhase ?? "standard";
-
   await db
     .update(portalOffices)
     .set({
       clientSlots,
       tabletSlots,
-      monthlyPriceCents: calculateMonthlyPrice(clientSlots, tabletSlots, pricingPhase),
+      monthlyPriceCents: calculateMonthlyPrice(clientSlots, tabletSlots),
     })
     .where(eq(portalOffices.id, officeId));
 }
@@ -368,9 +340,6 @@ export function createBillingRouter(): Router {
       const now = Date.now();
       const trialStillActive = trialEndsAt && trialEndsAt.getTime() > now;
 
-      // Apply coupon based on pricing phase
-      const couponId = getCouponForPhase(office.pricingPhase);
-
       const subscriptionData: Stripe.Checkout.SessionCreateParams.SubscriptionData = {};
       if (trialStillActive) {
         subscriptionData.trial_end = Math.floor(trialEndsAt!.getTime() / 1000);
@@ -382,17 +351,11 @@ export function createBillingRouter(): Router {
         mode: "subscription",
         line_items: lineItems,
         subscription_data: subscriptionData,
+        allow_promotion_codes: true,
         success_url: `${origin}/portal/billing?session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${origin}/portal/billing`,
         client_reference_id: officeId,
       };
-
-      // Apply discount coupon if applicable (instead of allowing arbitrary promotion codes)
-      if (couponId) {
-        sessionParams.discounts = [{ coupon: couponId }];
-      } else {
-        sessionParams.allow_promotion_codes = true;
-      }
 
       const session = await retryStripeCall(() =>
         stripe.checkout.sessions.create(sessionParams),
