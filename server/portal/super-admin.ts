@@ -215,6 +215,7 @@ export function createSuperAdminRouter(): Router {
                 archivedJobs: metrics.archivedJobs ?? null,
                 totalUsers: metrics.totalUsers ?? null,
                 clientCount: metrics.clientCount ?? null,
+                tabletCount: metrics.tabletCount ?? null,
                 platform: metrics.platform ?? null,
               }
             : null,
@@ -310,6 +311,7 @@ export function createSuperAdminRouter(): Router {
             archivedJobs: m.archivedJobs ?? null,
             totalUsers: m.totalUsers ?? null,
             clientCount: m.clientCount ?? null,
+            tabletCount: m.tabletCount ?? null,
             platform: m.platform ?? null,
           };
         }),

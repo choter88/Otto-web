@@ -23,6 +23,7 @@ const checkinMetricsSchema = z.object({
   archivedJobs: z.number().int().min(0).optional(),
   totalUsers: z.number().int().min(0).optional(),
   clientCount: z.number().int().min(0).optional(),
+  tabletCount: z.number().int().min(0).optional(),
   platform: z.string().max(20).optional(),
 }).optional();
 

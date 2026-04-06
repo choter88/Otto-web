@@ -53,6 +53,7 @@ type HostInfo = {
   archivedJobs: number | null;
   totalUsers: number | null;
   clientCount: number | null;
+  tabletCount: number | null;
   platform: string | null;
 };
 
@@ -364,22 +365,22 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-      <div className="w-full text-sm">
+    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-x-auto">
+      <div className="w-full text-sm min-w-[700px]">
         {/* Header */}
         <div
           className="grid bg-gray-50 border-b border-gray-200"
-          style={{ gridTemplateColumns: "2rem 1fr 6rem 4rem 5.5rem 5.5rem 3.5rem 3.5rem 3.5rem" }}
+          style={{ gridTemplateColumns: "2rem minmax(8rem, 1fr) 5.5rem 4rem 4.5rem 5rem 3rem 3rem 4rem" }}
         >
-          <div className="px-3 py-3" />
-          <div className="px-3 py-3 font-medium text-gray-500">Office</div>
-          <div className="px-3 py-3 font-medium text-gray-500">Subscription</div>
-          <div className="px-3 py-3 font-medium text-gray-500 text-right">Plan</div>
-          <div className="px-3 py-3 font-medium text-gray-500">Version</div>
-          <div className="px-3 py-3 font-medium text-gray-500">Check-in</div>
-          <div className="px-3 py-3 font-medium text-gray-500 text-right">Active</div>
-          <div className="px-3 py-3 font-medium text-gray-500 text-right">Arch.</div>
-          <div className="px-3 py-3 font-medium text-gray-500 text-right">Clients</div>
+          <div className="px-2 py-2.5" />
+          <div className="px-2 py-2.5 font-medium text-gray-500 text-xs">Office</div>
+          <div className="px-2 py-2.5 font-medium text-gray-500 text-xs">Status</div>
+          <div className="px-2 py-2.5 font-medium text-gray-500 text-xs text-right">Plan</div>
+          <div className="px-2 py-2.5 font-medium text-gray-500 text-xs">Version</div>
+          <div className="px-2 py-2.5 font-medium text-gray-500 text-xs">Check-in</div>
+          <div className="px-2 py-2.5 font-medium text-gray-500 text-xs text-right">Jobs</div>
+          <div className="px-2 py-2.5 font-medium text-gray-500 text-xs text-right">Arch.</div>
+          <div className="px-2 py-2.5 font-medium text-gray-500 text-xs text-right">Conn.</div>
         </div>
 
         {/* Rows */}
@@ -391,36 +392,44 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
               : Infinity;
             const isStale = checkinAge > 7 * 24 * 60 * 60 * 1000;
 
+            const clientConn = o.host?.clientCount ?? null;
+            const tabletConn = o.host?.tabletCount ?? null;
+            const hasConn = (clientConn != null && clientConn > 0) || (tabletConn != null && tabletConn > 0);
+            const connLabel = hasConn
+              ? [clientConn && clientConn > 0 ? `${clientConn}C` : null, tabletConn && tabletConn > 0 ? `${tabletConn}T` : null].filter(Boolean).join(" ")
+              : null;
+            const connTitle = `${o.host?.totalUsers ?? 0} registered users, ${clientConn ?? 0} clients online, ${tabletConn ?? 0} tablets online`;
+
             return (
               <div key={o.id}>
                 <div
                   className="grid cursor-pointer hover:bg-gray-50 transition-colors"
-                  style={{ gridTemplateColumns: "2rem 1fr 6rem 4rem 5.5rem 5.5rem 3.5rem 3.5rem 3.5rem" }}
+                  style={{ gridTemplateColumns: "2rem minmax(8rem, 1fr) 5.5rem 4rem 4.5rem 5rem 3rem 3rem 4rem" }}
                   onClick={() => setExpandedId(isExpanded ? null : o.id)}
                 >
-                  <div className="px-3 py-3 flex items-center">
+                  <div className="px-2 py-2.5 flex items-center">
                     {isExpanded ? (
                       <ChevronDown className="h-4 w-4 text-gray-400" />
                     ) : (
                       <ChevronRight className="h-4 w-4 text-gray-400" />
                     )}
                   </div>
-                  <div className="px-3 py-3 min-w-0">
-                    <div className="font-medium text-gray-900 truncate">{o.name}</div>
-                    <div className="text-xs text-gray-400">{o.adminCount} admin{o.adminCount !== 1 ? "s" : ""}</div>
+                  <div className="px-2 py-2.5 min-w-0">
+                    <div className="font-medium text-gray-900 text-xs truncate">{o.name}</div>
+                    <div className="text-[11px] text-gray-400">{o.adminCount} admin{o.adminCount !== 1 ? "s" : ""}</div>
                   </div>
-                  <div className="px-3 py-3 flex items-center">
+                  <div className="px-2 py-2.5 flex items-center">
                     <StatusBadge status={o.subscriptionStatus} />
                   </div>
-                  <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-600">
+                  <div className="px-2 py-2.5 flex items-center justify-end text-xs text-gray-600">
                     <span title={`$${(o.monthlyPriceCents / 100).toFixed(0)}/mo`}>
                       {o.clientSlots}C{o.tabletSlots > 0 ? ` ${o.tabletSlots}T` : ""}
                     </span>
                   </div>
-                  <div className="px-3 py-3 flex items-center font-mono text-xs text-gray-600">
+                  <div className="px-2 py-2.5 flex items-center font-mono text-[11px] text-gray-600">
                     {o.host?.appVersion || <span className="text-gray-300">&mdash;</span>}
                   </div>
-                  <div className="px-3 py-3 flex items-center">
+                  <div className="px-2 py-2.5 flex items-center">
                     {o.host ? (
                       <span className={`text-xs ${isStale ? "text-red-500" : "text-gray-600"}`}>
                         {isStale && <AlertTriangle className="h-3 w-3 inline mr-1" />}
@@ -430,23 +439,25 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
                       <span className="text-xs text-gray-300">No host</span>
                     )}
                   </div>
-                  <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-600">
+                  <div className="px-2 py-2.5 flex items-center justify-end text-xs text-gray-600">
                     {o.host?.activeJobs != null ? (
                       <span className="font-medium">{o.host.activeJobs}</span>
                     ) : (
                       <span className="text-gray-300">&mdash;</span>
                     )}
                   </div>
-                  <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-400">
+                  <div className="px-2 py-2.5 flex items-center justify-end text-xs text-gray-400">
                     {o.host?.archivedJobs != null ? (
                       <span>{o.host.archivedJobs}</span>
                     ) : (
                       <span className="text-gray-300">&mdash;</span>
                     )}
                   </div>
-                  <div className="px-3 py-3 flex items-center justify-end text-xs text-gray-600">
-                    {o.host?.clientCount != null && o.host.clientCount > 0 ? (
-                      <span>{o.host.clientCount}</span>
+                  <div className="px-2 py-2.5 flex items-center justify-end text-xs text-gray-600" title={o.host ? connTitle : undefined}>
+                    {connLabel ? (
+                      <span>{connLabel}</span>
+                    ) : o.host?.totalUsers != null && o.host.totalUsers > 0 ? (
+                      <span className="text-gray-400" title={`${o.host.totalUsers} registered users (connection data updates on next check-in)`}>{o.host.totalUsers}u</span>
                     ) : (
                       <span className="text-gray-300">&mdash;</span>
                     )}
