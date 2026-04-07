@@ -498,6 +498,8 @@ export const portalOfficeDailyActivity = pgTable("portal_office_daily_activity",
   actionCounts: jsonb("action_counts").default({}).notNull(),
   activeUserCount: integer("active_user_count").default(0).notNull(),
   sessionCount: integer("session_count").default(0).notNull(),
+  peakClientCount: integer("peak_client_count").default(0).notNull(),
+  peakTabletCount: integer("peak_tablet_count").default(0).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => ({

@@ -188,6 +188,29 @@ export function createSuperAdminRouter(): Router {
 
       const adminCountMap = new Map(adminCounts.map((a) => [a.officeId, a.adminCount]));
 
+      // Get 60-day peak connection data to flag over-provisioned offices
+      const sixtyDaysAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+      const peakData = await db
+        .select({
+          officeId: portalOfficeDailyActivity.officeId,
+          maxPeakClients: sql<number>`MAX(${portalOfficeDailyActivity.peakClientCount})`,
+          maxPeakTablets: sql<number>`MAX(${portalOfficeDailyActivity.peakTabletCount})`,
+          daysWithData: sql<number>`COUNT(*)`,
+        })
+        .from(portalOfficeDailyActivity)
+        .where(gte(portalOfficeDailyActivity.date, sixtyDaysAgo))
+        .groupBy(portalOfficeDailyActivity.officeId);
+
+      const overProvisionedSet = new Set<string>();
+      for (const p of peakData) {
+        if (Number(p.daysWithData) < 30) continue;
+        const office = offices.find((o) => o.id === p.officeId);
+        if (!office) continue;
+        if (Number(p.maxPeakClients) < office.clientSlots || Number(p.maxPeakTablets) < office.tabletSlots) {
+          overProvisionedSet.add(p.officeId);
+        }
+      }
+
       const [{ total }] = await db.select({ total: count() }).from(portalOffices);
 
       const rows = offices.map((o) => {
@@ -205,6 +228,7 @@ export function createSuperAdminRouter(): Router {
           monthlyPriceCents: o.monthlyPriceCents,
           createdAt: o.createdAt,
           adminCount: adminCountMap.get(o.id) || 0,
+          overProvisioned: overProvisionedSet.has(o.id),
           host: o.hostId
             ? {
                 id: o.hostId,
@@ -477,6 +501,105 @@ export function createSuperAdminRouter(): Router {
     } catch (error: any) {
       console.error("[super-admin] office usage error:", error?.message);
       res.status(500).json({ error: "Failed to load office usage" });
+    }
+  });
+
+  // ── Slot Optimization Endpoint ────────────────────────────────────────
+
+  // GET /portal/api/super-admin/slot-optimization
+  // Identifies offices paying for more client/tablet slots than they use (60-day lookback)
+  router.get("/slot-optimization", async (req, res) => {
+    try {
+      const sixtyDaysAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+
+      // Get peak connection data per office over last 60 days
+      const peakRows = await db
+        .select({
+          officeId: portalOfficeDailyActivity.officeId,
+          maxPeakClients: sql<number>`MAX(${portalOfficeDailyActivity.peakClientCount})`,
+          maxPeakTablets: sql<number>`MAX(${portalOfficeDailyActivity.peakTabletCount})`,
+          daysWithData: sql<number>`COUNT(*)`,
+        })
+        .from(portalOfficeDailyActivity)
+        .where(gte(portalOfficeDailyActivity.date, sixtyDaysAgo))
+        .groupBy(portalOfficeDailyActivity.officeId);
+
+      // Get all active offices with their slot counts
+      const activeOffices = await db
+        .select({
+          id: portalOffices.id,
+          name: portalOffices.name,
+          clientSlots: portalOffices.clientSlots,
+          tabletSlots: portalOffices.tabletSlots,
+          monthlyPriceCents: portalOffices.monthlyPriceCents,
+          subscriptionStatus: portalOffices.subscriptionStatus,
+        })
+        .from(portalOffices)
+        .where(eq(portalOffices.subscriptionStatus, "active"));
+
+      const officeMap = new Map(activeOffices.map((o) => [o.id, o]));
+
+      const flaggedOffices: Array<{
+        officeId: string;
+        officeName: string;
+        clientSlots: number;
+        tabletSlots: number;
+        recommendedClientSlots: number;
+        recommendedTabletSlots: number;
+        maxPeakClients: number;
+        maxPeakTablets: number;
+        daysWithData: number;
+        monthlySavingsCents: number;
+      }> = [];
+
+      for (const p of peakRows) {
+        const office = officeMap.get(p.officeId);
+        if (!office) continue;
+        const days = Number(p.daysWithData);
+        if (days < 30) continue;
+
+        const maxClients = Number(p.maxPeakClients);
+        const maxTablets = Number(p.maxPeakTablets);
+        const clientOver = maxClients < office.clientSlots;
+        const tabletOver = maxTablets < office.tabletSlots;
+
+        if (!clientOver && !tabletOver) continue;
+
+        const recommendedClientSlots = Math.max(maxClients, 1); // base plan includes 1
+        const recommendedTabletSlots = maxTablets;
+        const excessClients = clientOver ? office.clientSlots - recommendedClientSlots : 0;
+        const excessTablets = tabletOver ? office.tabletSlots - recommendedTabletSlots : 0;
+        const savingsCents = (excessClients + excessTablets) * 1000; // $10/slot
+
+        flaggedOffices.push({
+          officeId: office.id,
+          officeName: office.name,
+          clientSlots: office.clientSlots,
+          tabletSlots: office.tabletSlots,
+          recommendedClientSlots,
+          recommendedTabletSlots,
+          maxPeakClients: maxClients,
+          maxPeakTablets: maxTablets,
+          daysWithData: days,
+          monthlySavingsCents: savingsCents,
+        });
+      }
+
+      // Sort by savings descending
+      flaggedOffices.sort((a, b) => b.monthlySavingsCents - a.monthlySavingsCents);
+
+      const totalSavings = flaggedOffices.reduce((sum, o) => sum + o.monthlySavingsCents, 0);
+
+      res.json({
+        summary: {
+          totalOfficesFlagged: flaggedOffices.length,
+          totalMonthlySavingsCents: totalSavings,
+        },
+        offices: flaggedOffices,
+      });
+    } catch (error: any) {
+      console.error("[super-admin] slot optimization error:", error?.message);
+      res.status(500).json({ error: "Failed to load slot optimization data" });
     }
   });
 

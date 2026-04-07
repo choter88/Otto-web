@@ -424,6 +424,37 @@ export function createLicensingRouter(): Router {
         }
       }
 
+      // Track peak concurrent connections for today (separate from historical dailyActivity batch)
+      const currentClientCount = data.metrics?.clientCount ?? 0;
+      const currentTabletCount = data.metrics?.tabletCount ?? 0;
+      if (currentClientCount > 0 || currentTabletCount > 0) {
+        try {
+          const todayStr = now.toISOString().split("T")[0];
+          await db
+            .insert(portalOfficeDailyActivity)
+            .values({
+              officeId: office.id,
+              hostId: matchedHost.id,
+              date: todayStr,
+              actionCounts: {},
+              activeUserCount: 0,
+              sessionCount: 0,
+              peakClientCount: currentClientCount,
+              peakTabletCount: currentTabletCount,
+            })
+            .onConflictDoUpdate({
+              target: [portalOfficeDailyActivity.officeId, portalOfficeDailyActivity.date],
+              set: {
+                peakClientCount: sql`GREATEST(${portalOfficeDailyActivity.peakClientCount}, ${currentClientCount})`,
+                peakTabletCount: sql`GREATEST(${portalOfficeDailyActivity.peakTabletCount}, ${currentTabletCount})`,
+                updatedAt: sql`now()`,
+              },
+            });
+        } catch (e) {
+          console.error("Failed to track peak connections:", e);
+        }
+      }
+
       // Look up active invite code for this office
       const [activeInvite] = await db
         .select({ codeLast4: portalInviteCodes.codeLast4 })

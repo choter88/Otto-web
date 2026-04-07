@@ -72,7 +72,27 @@ type OfficeRow = {
   monthlyPriceCents: number;
   createdAt: string;
   adminCount: number;
+  overProvisioned: boolean;
   host: HostInfo | null;
+};
+
+type SlotOptimizationData = {
+  summary: {
+    totalOfficesFlagged: number;
+    totalMonthlySavingsCents: number;
+  };
+  offices: Array<{
+    officeId: string;
+    officeName: string;
+    clientSlots: number;
+    tabletSlots: number;
+    recommendedClientSlots: number;
+    recommendedTabletSlots: number;
+    maxPeakClients: number;
+    maxPeakTablets: number;
+    daysWithData: number;
+    monthlySavingsCents: number;
+  }>;
 };
 
 type OfficeDetail = {
@@ -212,6 +232,79 @@ function OverviewCards({ data }: { data: OverviewData }) {
           { text: `${engagement.neverActivated} never activated`, color: engagement.neverActivated > 0 ? "text-amber-600" : "text-gray-400" },
         ]}
       />
+    </div>
+  );
+}
+
+// --- Slot Optimization Card ---
+
+function SlotOptimizationCard() {
+  const [expanded, setExpanded] = useState(false);
+
+  const { data } = useQuery<SlotOptimizationData>({
+    queryKey: ["/portal/api/super-admin/slot-optimization"],
+    queryFn: async () => {
+      const res = await fetch("/portal/api/super-admin/slot-optimization", { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load");
+      return res.json();
+    },
+    refetchInterval: 60000,
+  });
+
+  if (!data || data.summary.totalOfficesFlagged === 0) return null;
+
+  const { summary, offices } = data;
+
+  return (
+    <div className="bg-white rounded-xl border border-amber-200 shadow-sm mb-8">
+      <div
+        className="flex items-center justify-between p-5 cursor-pointer"
+        onClick={() => setExpanded(!expanded)}
+      >
+        <div className="flex items-center gap-3">
+          <AlertTriangle className="h-5 w-5 text-amber-500" />
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900">Slot Optimization</h3>
+            <p className="text-xs text-gray-500">
+              {summary.totalOfficesFlagged} office{summary.totalOfficesFlagged !== 1 ? "s" : ""} paying for more slots than used (60-day analysis)
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-sm font-bold text-amber-600">
+            ${(summary.totalMonthlySavingsCents / 100).toFixed(0)}/mo potential savings
+          </span>
+          {expanded ? (
+            <ChevronDown className="h-4 w-4 text-gray-400" />
+          ) : (
+            <ChevronRight className="h-4 w-4 text-gray-400" />
+          )}
+        </div>
+      </div>
+      {expanded && (
+        <div className="border-t border-amber-100 p-5 pt-3">
+          <div className="space-y-2">
+            {offices.map((o) => (
+              <div key={o.officeId} className="flex items-center justify-between text-xs bg-amber-50 rounded-lg px-3 py-2">
+                <span className="font-medium text-gray-900">{o.officeName}</span>
+                <div className="flex items-center gap-4">
+                  <span className="text-gray-500">
+                    Current: {o.clientSlots}C {o.tabletSlots > 0 ? `${o.tabletSlots}T` : ""}
+                    {" → "}
+                    Suggested: {o.recommendedClientSlots}C {o.recommendedTabletSlots > 0 ? `${o.recommendedTabletSlots}T` : ""}
+                  </span>
+                  <span className="text-gray-400" title={`Peak over 60 days: ${o.maxPeakClients} clients, ${o.maxPeakTablets} tablets (${o.daysWithData} days of data)`}>
+                    Peak: {o.maxPeakClients}C {o.maxPeakTablets}T
+                  </span>
+                  <span className="font-medium text-amber-600">
+                    −${(o.monthlySavingsCents / 100).toFixed(0)}/mo
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -602,6 +695,11 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
                     <span title={`$${(o.monthlyPriceCents / 100).toFixed(0)}/mo`}>
                       {o.clientSlots}C{o.tabletSlots > 0 ? ` ${o.tabletSlots}T` : ""}
                     </span>
+                    {o.overProvisioned && (
+                      <span title="Over-provisioned — could reduce slots">
+                        <AlertTriangle className="h-3 w-3 ml-1 text-amber-500 shrink-0" />
+                      </span>
+                    )}
                   </div>
                   <div className="px-2 py-2.5 flex items-center font-mono text-[11px] text-gray-600">
                     {o.host?.appVersion || <span className="text-gray-300">&mdash;</span>}
@@ -725,6 +823,8 @@ export default function PortalSuperAdmin() {
         </div>
 
         {overviewQuery.data && <OverviewCards data={overviewQuery.data} />}
+
+        <SlotOptimizationCard />
 
         <UsageSection offices={officesQuery.data?.offices ?? []} />
 
