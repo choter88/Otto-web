@@ -404,13 +404,16 @@ function featureLabel(key: string): string {
 type TrendPoint = { date: string; totalActions: number; activeUsers: number; sessions: number };
 type FeatureEntry = { feature: string; count: number };
 
-function UsageSection() {
+function UsageSection({ offices }: { offices: OfficeRow[] }) {
   const [days, setDays] = useState(30);
+  const [officeId, setOfficeId] = useState("all");
+
+  const officeParam = officeId !== "all" ? `&officeId=${officeId}` : "";
 
   const trendsQuery = useQuery<{ trends: TrendPoint[] }>({
-    queryKey: ["/portal/api/super-admin/usage/trends", days],
+    queryKey: ["/portal/api/super-admin/usage/trends", days, officeId],
     queryFn: async () => {
-      const res = await fetch(`/portal/api/super-admin/usage/trends?days=${days}`, { credentials: "include" });
+      const res = await fetch(`/portal/api/super-admin/usage/trends?days=${days}${officeParam}`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to load");
       return res.json();
     },
@@ -418,9 +421,9 @@ function UsageSection() {
   });
 
   const featuresQuery = useQuery<{ features: FeatureEntry[] }>({
-    queryKey: ["/portal/api/super-admin/usage/features", days],
+    queryKey: ["/portal/api/super-admin/usage/features", days, officeId],
     queryFn: async () => {
-      const res = await fetch(`/portal/api/super-admin/usage/features?days=${days}`, { credentials: "include" });
+      const res = await fetch(`/portal/api/super-admin/usage/features?days=${days}${officeParam}`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to load");
       return res.json();
     },
@@ -438,16 +441,28 @@ function UsageSection() {
           <BarChart3 className="h-5 w-5 text-indigo-500" />
           Usage Analytics
         </h2>
-        <select
-          value={days}
-          onChange={(e) => setDays(Number(e.target.value))}
-          className="text-xs border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-600"
-        >
-          <option value={7}>7 days</option>
-          <option value={14}>14 days</option>
-          <option value={30}>30 days</option>
-          <option value={90}>90 days</option>
-        </select>
+        <div className="flex items-center gap-2">
+          <select
+            value={officeId}
+            onChange={(e) => setOfficeId(e.target.value)}
+            className="text-xs border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-600 max-w-[200px] truncate"
+          >
+            <option value="all">All Offices</option>
+            {offices.map((o) => (
+              <option key={o.id} value={o.id}>{o.name}</option>
+            ))}
+          </select>
+          <select
+            value={days}
+            onChange={(e) => setDays(Number(e.target.value))}
+            className="text-xs border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-600"
+          >
+            <option value={7}>7 days</option>
+            <option value={14}>14 days</option>
+            <option value={30}>30 days</option>
+            <option value={90}>90 days</option>
+          </select>
+        </div>
       </div>
 
       {!hasData ? (
@@ -711,7 +726,7 @@ export default function PortalSuperAdmin() {
 
         {overviewQuery.data && <OverviewCards data={overviewQuery.data} />}
 
-        <UsageSection />
+        <UsageSection offices={officesQuery.data?.offices ?? []} />
 
         <h2 className="text-lg font-semibold text-gray-900 mb-4">All Offices</h2>
         {officesQuery.data ? (

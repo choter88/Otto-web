@@ -357,12 +357,16 @@ export function createSuperAdminRouter(): Router {
 
   // ── Usage Analytics Endpoints ─────────────────────────────────────────
 
-  // GET /portal/api/super-admin/usage/trends?days=30
-  // Returns aggregate daily activity across all offices
+  // GET /portal/api/super-admin/usage/trends?days=30&officeId=xxx
+  // Returns aggregate daily activity across all offices (or a single office if officeId provided)
   router.get("/usage/trends", async (req, res) => {
     try {
       const days = Math.min(Number(req.query.days) || 30, 90);
       const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+      const officeId = typeof req.query.officeId === "string" ? req.query.officeId : undefined;
+
+      const conditions = [gte(portalOfficeDailyActivity.date, since)];
+      if (officeId) conditions.push(eq(portalOfficeDailyActivity.officeId, officeId));
 
       const rows = await db
         .select({
@@ -372,7 +376,7 @@ export function createSuperAdminRouter(): Router {
           sessionCount: portalOfficeDailyActivity.sessionCount,
         })
         .from(portalOfficeDailyActivity)
-        .where(gte(portalOfficeDailyActivity.date, since))
+        .where(and(...conditions))
         .orderBy(portalOfficeDailyActivity.date);
 
       // Aggregate across offices per day
@@ -398,17 +402,21 @@ export function createSuperAdminRouter(): Router {
     }
   });
 
-  // GET /portal/api/super-admin/usage/features?days=30
-  // Returns total action counts by feature across all offices
+  // GET /portal/api/super-admin/usage/features?days=30&officeId=xxx
+  // Returns total action counts by feature across all offices (or a single office if officeId provided)
   router.get("/usage/features", async (req, res) => {
     try {
       const days = Math.min(Number(req.query.days) || 30, 90);
       const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+      const officeId = typeof req.query.officeId === "string" ? req.query.officeId : undefined;
+
+      const conditions = [gte(portalOfficeDailyActivity.date, since)];
+      if (officeId) conditions.push(eq(portalOfficeDailyActivity.officeId, officeId));
 
       const rows = await db
         .select({ actionCounts: portalOfficeDailyActivity.actionCounts })
         .from(portalOfficeDailyActivity)
-        .where(gte(portalOfficeDailyActivity.date, since));
+        .where(and(...conditions));
 
       const featureMap = new Map<string, number>();
       for (const row of rows) {
