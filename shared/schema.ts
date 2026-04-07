@@ -1,5 +1,5 @@
 import { sql, relations } from "drizzle-orm";
-import { pgTable, varchar, text, timestamp, boolean, jsonb, integer, uuid, pgEnum, foreignKey, serial } from "drizzle-orm/pg-core";
+import { pgTable, varchar, text, timestamp, boolean, jsonb, integer, uuid, pgEnum, foreignKey, serial, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -488,6 +488,23 @@ export const portalFeedback = pgTable("portal_feedback", {
   platform: varchar("platform", { length: 50 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+// Daily activity analytics — aggregated usage data shipped from desktop hosts
+export const portalOfficeDailyActivity = pgTable("portal_office_daily_activity", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: "cascade" }).notNull(),
+  hostId: uuid("host_id").references(() => portalHosts.id, { onDelete: "set null" }),
+  date: varchar("date", { length: 10 }).notNull(), // "2025-04-06"
+  actionCounts: jsonb("action_counts").default({}).notNull(),
+  activeUserCount: integer("active_user_count").default(0).notNull(),
+  sessionCount: integer("session_count").default(0).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => ({
+  officeDateIdx: uniqueIndex("portal_office_daily_activity_office_date_idx").on(table.officeId, table.date),
+}));
+
+export type PortalOfficeDailyActivity = typeof portalOfficeDailyActivity.$inferSelect;
 
 // Portal type exports
 export type PortalUser = typeof portalUsers.$inferSelect;

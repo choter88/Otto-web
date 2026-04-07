@@ -13,7 +13,9 @@ import {
   ChevronRight,
   Clock,
   Trash2,
+  BarChart3,
 } from "lucide-react";
+import { LineChart, Line, BarChart, Bar, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 
 // --- Types ---
 
@@ -256,6 +258,12 @@ function OfficeDetailPanel({ officeId, onDelete }: { officeId: string; onDelete:
         </div>
       </div>
 
+      {/* Activity (30 days) */}
+      <div>
+        <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Activity (30 days)</h4>
+        <OfficeUsageChart officeId={officeId} />
+      </div>
+
       {/* Host History */}
       <div>
         <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Host History</h4>
@@ -360,6 +368,160 @@ function DeleteConfirmModal({
 }
 
 // --- Offices Table ---
+
+// --- Feature name formatting ---
+const FEATURE_LABELS: Record<string, string> = {
+  tab_worklist: "Worklist",
+  tab_important: "Important",
+  tab_past_jobs: "Past Jobs",
+  tab_overdue: "Overdue",
+  tab_analytics: "Analytics",
+  tab_team: "Team",
+  job_created: "Job Created",
+  job_updated: "Job Updated",
+  job_status_changed: "Status Changed",
+  job_archived: "Job Archived",
+  job_deleted: "Job Deleted",
+  job_bulk_update: "Bulk Update",
+  comment_added: "Comment Added",
+  comment_edited: "Comment Edited",
+  comment_deleted: "Comment Deleted",
+  search_performed: "Search",
+  csv_import_completed: "CSV Import",
+  user_login: "Login",
+  user_logout: "Logout",
+  job_flagged: "Flagged",
+  job_unflagged: "Unflagged",
+  settings_changed: "Settings Changed",
+};
+
+function featureLabel(key: string): string {
+  return FEATURE_LABELS[key] || key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+// --- Usage Section ---
+
+type TrendPoint = { date: string; totalActions: number; activeUsers: number; sessions: number };
+type FeatureEntry = { feature: string; count: number };
+
+function UsageSection() {
+  const [days, setDays] = useState(30);
+
+  const trendsQuery = useQuery<{ trends: TrendPoint[] }>({
+    queryKey: ["/portal/api/super-admin/usage/trends", days],
+    queryFn: async () => {
+      const res = await fetch(`/portal/api/super-admin/usage/trends?days=${days}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load");
+      return res.json();
+    },
+    refetchInterval: 60000,
+  });
+
+  const featuresQuery = useQuery<{ features: FeatureEntry[] }>({
+    queryKey: ["/portal/api/super-admin/usage/features", days],
+    queryFn: async () => {
+      const res = await fetch(`/portal/api/super-admin/usage/features?days=${days}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load");
+      return res.json();
+    },
+    refetchInterval: 60000,
+  });
+
+  const trends = trendsQuery.data?.trends ?? [];
+  const features = (featuresQuery.data?.features ?? []).slice(0, 12);
+  const hasData = trends.length > 0 || features.length > 0;
+
+  return (
+    <div className="space-y-4 mb-8">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+          <BarChart3 className="h-5 w-5 text-indigo-500" />
+          Usage Analytics
+        </h2>
+        <select
+          value={days}
+          onChange={(e) => setDays(Number(e.target.value))}
+          className="text-xs border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-600"
+        >
+          <option value={7}>7 days</option>
+          <option value={14}>14 days</option>
+          <option value={30}>30 days</option>
+          <option value={90}>90 days</option>
+        </select>
+      </div>
+
+      {!hasData ? (
+        <div className="bg-white rounded-xl border border-gray-200 p-8 text-center text-gray-400 text-sm">
+          No usage data yet. Analytics will appear after desktop hosts check in.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Activity Trends */}
+          <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+            <h3 className="text-sm font-medium text-gray-500 mb-4">Activity Trends</h3>
+            <ResponsiveContainer width="100%" height={200}>
+              <LineChart data={trends}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                <XAxis dataKey="date" tick={{ fontSize: 10 }} tickFormatter={(d) => d.slice(5)} />
+                <YAxis tick={{ fontSize: 10 }} width={35} />
+                <Tooltip
+                  contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e5e7eb" }}
+                  labelFormatter={(d) => d}
+                />
+                <Line type="monotone" dataKey="totalActions" name="Actions" stroke="#6366f1" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="activeUsers" name="Users" stroke="#10b981" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="sessions" name="Sessions" stroke="#f59e0b" strokeWidth={2} dot={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+
+          {/* Feature Adoption */}
+          <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+            <h3 className="text-sm font-medium text-gray-500 mb-4">Feature Usage (top 12)</h3>
+            <ResponsiveContainer width="100%" height={200}>
+              <BarChart data={features.map((f) => ({ ...f, label: featureLabel(f.feature) }))} layout="vertical">
+                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" horizontal={false} />
+                <XAxis type="number" tick={{ fontSize: 10 }} />
+                <YAxis type="category" dataKey="label" tick={{ fontSize: 10 }} width={100} />
+                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e5e7eb" }} />
+                <Bar dataKey="count" name="Count" fill="#6366f1" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// --- Per-office usage chart for detail panel ---
+
+function OfficeUsageChart({ officeId }: { officeId: string }) {
+  const { data, isLoading } = useQuery<{ activity: Array<{ date: string; totalActions: number; activeUsers: number }> }>({
+    queryKey: ["/portal/api/super-admin/offices", officeId, "usage"],
+    queryFn: async () => {
+      const res = await fetch(`/portal/api/super-admin/offices/${officeId}/usage?days=30`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load");
+      return res.json();
+    },
+  });
+
+  if (isLoading) return <div className="text-xs text-gray-400">Loading activity...</div>;
+  if (!data?.activity?.length) return <div className="text-xs text-gray-400">No activity data yet</div>;
+
+  return (
+    <ResponsiveContainer width="100%" height={120}>
+      <AreaChart data={data.activity}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+        <XAxis dataKey="date" tick={{ fontSize: 9 }} tickFormatter={(d) => d.slice(5)} />
+        <YAxis tick={{ fontSize: 9 }} width={25} />
+        <Tooltip contentStyle={{ fontSize: 11, borderRadius: 8, border: "1px solid #e5e7eb" }} />
+        <Area type="monotone" dataKey="totalActions" name="Actions" stroke="#6366f1" fill="#6366f1" fillOpacity={0.1} strokeWidth={1.5} />
+        <Area type="monotone" dataKey="activeUsers" name="Users" stroke="#10b981" fill="#10b981" fillOpacity={0.1} strokeWidth={1.5} />
+      </AreaChart>
+    </ResponsiveContainer>
+  );
+}
 
 function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (id: string, name: string) => void }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -548,6 +710,8 @@ export default function PortalSuperAdmin() {
         </div>
 
         {overviewQuery.data && <OverviewCards data={overviewQuery.data} />}
+
+        <UsageSection />
 
         <h2 className="text-lg font-semibold text-gray-900 mb-4">All Offices</h2>
         {officesQuery.data ? (

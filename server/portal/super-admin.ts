@@ -7,6 +7,7 @@ import {
   portalUsers,
   portalAuditEvents,
   portalFeedback,
+  portalOfficeDailyActivity,
 } from "@shared/schema";
 import { and, count, desc, eq, gte, isNull, isNotNull, sql } from "drizzle-orm";
 import { requireSuperAdmin } from "./auth";
@@ -351,6 +352,123 @@ export function createSuperAdminRouter(): Router {
     } catch (error: any) {
       console.error("[super-admin] delete office error:", error?.message);
       res.status(500).json({ error: "Failed to delete office" });
+    }
+  });
+
+  // ── Usage Analytics Endpoints ─────────────────────────────────────────
+
+  // GET /portal/api/super-admin/usage/trends?days=30
+  // Returns aggregate daily activity across all offices
+  router.get("/usage/trends", async (req, res) => {
+    try {
+      const days = Math.min(Number(req.query.days) || 30, 90);
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+
+      const rows = await db
+        .select({
+          date: portalOfficeDailyActivity.date,
+          actionCounts: portalOfficeDailyActivity.actionCounts,
+          activeUserCount: portalOfficeDailyActivity.activeUserCount,
+          sessionCount: portalOfficeDailyActivity.sessionCount,
+        })
+        .from(portalOfficeDailyActivity)
+        .where(gte(portalOfficeDailyActivity.date, since))
+        .orderBy(portalOfficeDailyActivity.date);
+
+      // Aggregate across offices per day
+      const dayMap = new Map<string, { totalActions: number; activeUsers: number; sessions: number }>();
+      for (const row of rows) {
+        const d = row.date;
+        if (!dayMap.has(d)) dayMap.set(d, { totalActions: 0, activeUsers: 0, sessions: 0 });
+        const entry = dayMap.get(d)!;
+        const counts = (row.actionCounts && typeof row.actionCounts === "object") ? row.actionCounts as Record<string, number> : {};
+        for (const v of Object.values(counts)) entry.totalActions += Number(v) || 0;
+        entry.activeUsers += row.activeUserCount;
+        entry.sessions += row.sessionCount;
+      }
+
+      const trends = Array.from(dayMap.entries())
+        .map(([date, data]) => ({ date, ...data }))
+        .sort((a, b) => a.date.localeCompare(b.date));
+
+      res.json({ trends });
+    } catch (error: any) {
+      console.error("[super-admin] usage trends error:", error?.message);
+      res.status(500).json({ error: "Failed to load usage trends" });
+    }
+  });
+
+  // GET /portal/api/super-admin/usage/features?days=30
+  // Returns total action counts by feature across all offices
+  router.get("/usage/features", async (req, res) => {
+    try {
+      const days = Math.min(Number(req.query.days) || 30, 90);
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+
+      const rows = await db
+        .select({ actionCounts: portalOfficeDailyActivity.actionCounts })
+        .from(portalOfficeDailyActivity)
+        .where(gte(portalOfficeDailyActivity.date, since));
+
+      const featureMap = new Map<string, number>();
+      for (const row of rows) {
+        const counts = (row.actionCounts && typeof row.actionCounts === "object") ? row.actionCounts as Record<string, number> : {};
+        for (const [key, val] of Object.entries(counts)) {
+          featureMap.set(key, (featureMap.get(key) || 0) + (Number(val) || 0));
+        }
+      }
+
+      const features = Array.from(featureMap.entries())
+        .map(([feature, count]) => ({ feature, count }))
+        .sort((a, b) => b.count - a.count);
+
+      res.json({ features });
+    } catch (error: any) {
+      console.error("[super-admin] feature adoption error:", error?.message);
+      res.status(500).json({ error: "Failed to load feature adoption" });
+    }
+  });
+
+  // GET /portal/api/super-admin/offices/:officeId/usage?days=30
+  // Returns daily activity for a single office
+  router.get("/offices/:officeId/usage", async (req, res) => {
+    try {
+      const { officeId } = req.params;
+      const days = Math.min(Number(req.query.days) || 30, 90);
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+
+      const rows = await db
+        .select({
+          date: portalOfficeDailyActivity.date,
+          actionCounts: portalOfficeDailyActivity.actionCounts,
+          activeUserCount: portalOfficeDailyActivity.activeUserCount,
+          sessionCount: portalOfficeDailyActivity.sessionCount,
+        })
+        .from(portalOfficeDailyActivity)
+        .where(
+          and(
+            eq(portalOfficeDailyActivity.officeId, officeId),
+            gte(portalOfficeDailyActivity.date, since),
+          ),
+        )
+        .orderBy(portalOfficeDailyActivity.date);
+
+      const activity = rows.map((row) => {
+        const counts = (row.actionCounts && typeof row.actionCounts === "object") ? row.actionCounts as Record<string, number> : {};
+        const totalActions = Object.values(counts).reduce((sum, v) => sum + (Number(v) || 0), 0);
+        return {
+          date: row.date,
+          totalActions,
+          activeUsers: row.activeUserCount,
+          sessions: row.sessionCount,
+          actions: counts,
+        };
+      });
+
+      res.json({ activity });
+    } catch (error: any) {
+      console.error("[super-admin] office usage error:", error?.message);
+      res.status(500).json({ error: "Failed to load office usage" });
     }
   });
 

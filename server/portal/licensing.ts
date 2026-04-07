@@ -2,8 +2,8 @@ import { Router } from "express";
 import { randomBytes, createHash, randomInt, timingSafeEqual } from "crypto";
 import { z } from "zod";
 import { db } from "../db";
-import { portalActivationCodes, portalOffices, portalHosts, portalInviteCodes, portalFeedback } from "@shared/schema";
-import { eq, and, isNull } from "drizzle-orm";
+import { portalActivationCodes, portalOffices, portalHosts, portalInviteCodes, portalFeedback, portalOfficeDailyActivity } from "@shared/schema";
+import { eq, and, isNull, sql } from "drizzle-orm";
 import { checkRateLimit } from "../rate-limit";
 import { syncLicenseStatusFromSubscription } from "./billing";
 
@@ -18,6 +18,13 @@ const activateSchema = z.object({
   appVersion: z.string().optional(),
 });
 
+const dailyActivitySchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  actions: z.record(z.string(), z.number().int().min(0)),
+  activeUsers: z.number().int().min(0),
+  sessions: z.number().int().min(0),
+});
+
 const checkinMetricsSchema = z.object({
   activeJobs: z.number().int().min(0).optional(),
   archivedJobs: z.number().int().min(0).optional(),
@@ -25,6 +32,7 @@ const checkinMetricsSchema = z.object({
   clientCount: z.number().int().min(0).optional(),
   tabletCount: z.number().int().min(0).optional(),
   platform: z.string().max(20).optional(),
+  dailyActivity: z.array(dailyActivitySchema).max(30).optional(),
 }).optional();
 
 const checkinSchema = z.object({
@@ -384,6 +392,37 @@ export function createLicensingRouter(): Router {
       await db.update(portalHosts)
         .set(updateSet)
         .where(eq(portalHosts.id, matchedHost.id));
+
+      // Ingest daily activity analytics (fire-and-forget, non-blocking)
+      if (data.metrics?.dailyActivity && data.metrics.dailyActivity.length > 0) {
+        try {
+          for (const day of data.metrics.dailyActivity) {
+            await db
+              .insert(portalOfficeDailyActivity)
+              .values({
+                officeId: office.id,
+                hostId: matchedHost.id,
+                date: day.date,
+                actionCounts: day.actions,
+                activeUserCount: day.activeUsers,
+                sessionCount: day.sessions,
+              })
+              .onConflictDoUpdate({
+                target: [portalOfficeDailyActivity.officeId, portalOfficeDailyActivity.date],
+                set: {
+                  actionCounts: sql`excluded.action_counts`,
+                  activeUserCount: sql`excluded.active_user_count`,
+                  sessionCount: sql`excluded.session_count`,
+                  hostId: sql`excluded.host_id`,
+                  updatedAt: sql`now()`,
+                },
+              });
+          }
+        } catch (e) {
+          // Non-critical — don't fail the check-in if analytics ingestion fails
+          console.error("Failed to ingest daily activity:", e);
+        }
+      }
 
       // Look up active invite code for this office
       const [activeInvite] = await db
