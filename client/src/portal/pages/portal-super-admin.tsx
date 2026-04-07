@@ -640,7 +640,7 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
         {/* Header */}
         <div
           className="grid bg-gray-50 border-b border-gray-200"
-          style={{ gridTemplateColumns: "2rem minmax(8rem, 1fr) 5.5rem 4rem 4.5rem 5rem 3rem 3rem 4rem" }}
+          style={{ gridTemplateColumns: "2rem minmax(4rem, 0.5fr) 7rem 4rem 4.5rem 5rem 3rem 3rem 4rem" }}
         >
           <div className="px-2 py-2.5" />
           <div className="px-2 py-2.5 font-medium text-gray-500 text-xs">Office</div>
@@ -674,7 +674,7 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
               <div key={o.id}>
                 <div
                   className="grid cursor-pointer hover:bg-gray-50 transition-colors"
-                  style={{ gridTemplateColumns: "2rem minmax(8rem, 1fr) 5.5rem 4rem 4.5rem 5rem 3rem 3rem 4rem" }}
+                  style={{ gridTemplateColumns: "2rem minmax(4rem, 0.5fr) 7rem 4rem 4.5rem 5rem 3rem 3rem 4rem" }}
                   onClick={() => setExpandedId(isExpanded ? null : o.id)}
                 >
                   <div className="px-2 py-2.5 flex items-center">
@@ -688,8 +688,16 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
                     <div className="font-medium text-gray-900 text-xs truncate">{o.name}</div>
                     <div className="text-[11px] text-gray-400">{o.adminCount} admin{o.adminCount !== 1 ? "s" : ""}</div>
                   </div>
-                  <div className="px-2 py-2.5 flex items-center">
+                  <div className="px-2 py-2.5 flex items-center gap-1.5">
                     <StatusBadge status={o.subscriptionStatus} />
+                    {o.subscriptionStatus === "trialing" && o.trialEndsAt && (() => {
+                      const daysLeft = Math.ceil((new Date(o.trialEndsAt).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+                      return (
+                        <span className={`text-[10px] font-medium ${daysLeft <= 2 ? "text-red-500" : "text-blue-500"}`}>
+                          {daysLeft > 0 ? `${daysLeft}d` : "exp"}
+                        </span>
+                      );
+                    })()}
                   </div>
                   <div className="px-2 py-2.5 flex items-center justify-end text-xs text-gray-600">
                     <span title={`$${(o.monthlyPriceCents / 100).toFixed(0)}/mo`}>
