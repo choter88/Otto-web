@@ -48,6 +48,13 @@ declare module 'http' {
     rawBody: unknown
   }
 }
+// License check-in can include raw usage events (~1MB), so allow larger payloads
+app.use("/license", express.json({
+  limit: "2mb",
+  verify: (req, _res, buf) => {
+    req.rawBody = buf;
+  }
+}));
 app.use(express.json({
   verify: (req, _res, buf) => {
     req.rawBody = buf;

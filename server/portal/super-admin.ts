@@ -8,8 +8,9 @@ import {
   portalAuditEvents,
   portalFeedback,
   portalOfficeDailyActivity,
+  portalOfficeRawEvents,
 } from "@shared/schema";
-import { and, count, desc, eq, gte, isNull, isNotNull, sql } from "drizzle-orm";
+import { and, count, desc, asc, eq, gte, like, isNull, isNotNull, sql } from "drizzle-orm";
 import { requireSuperAdmin } from "./auth";
 
 export function createSuperAdminRouter(): Router {
@@ -600,6 +601,53 @@ export function createSuperAdminRouter(): Router {
     } catch (error: any) {
       console.error("[super-admin] slot optimization error:", error?.message);
       res.status(500).json({ error: "Failed to load slot optimization data" });
+    }
+  });
+
+  // ── Raw Events Endpoint ──────────────────────────────────────────────
+
+  // GET /portal/api/super-admin/offices/:officeId/raw-events?days=7&eventType=tab_%
+  // Returns raw usage events for a specific office (filterable)
+  router.get("/offices/:officeId/raw-events", async (req, res) => {
+    try {
+      const { officeId } = req.params;
+      const days = Math.min(Number(req.query.days) || 7, 30);
+      const eventType = typeof req.query.eventType === "string" ? req.query.eventType : undefined;
+      const limit = Math.min(Number(req.query.limit) || 1000, 5000);
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+      const conditions = [
+        eq(portalOfficeRawEvents.officeId, officeId),
+        gte(portalOfficeRawEvents.occurredAt, since),
+      ];
+      if (eventType) {
+        // Support SQL LIKE patterns (e.g., "tab_%" for all tab events)
+        conditions.push(like(portalOfficeRawEvents.eventType, eventType));
+      }
+
+      const events = await db
+        .select({
+          id: portalOfficeRawEvents.id,
+          userIdHash: portalOfficeRawEvents.userIdHash,
+          eventType: portalOfficeRawEvents.eventType,
+          metadata: portalOfficeRawEvents.metadata,
+          occurredAt: portalOfficeRawEvents.occurredAt,
+        })
+        .from(portalOfficeRawEvents)
+        .where(and(...conditions))
+        .orderBy(asc(portalOfficeRawEvents.occurredAt))
+        .limit(limit);
+
+      // Get total count for pagination awareness
+      const [{ total }] = await db
+        .select({ total: count() })
+        .from(portalOfficeRawEvents)
+        .where(and(...conditions));
+
+      res.json({ events, total });
+    } catch (error: any) {
+      console.error("[super-admin] raw events error:", error?.message);
+      res.status(500).json({ error: "Failed to load raw events" });
     }
   });
 

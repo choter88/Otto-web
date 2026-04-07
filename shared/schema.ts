@@ -1,5 +1,5 @@
 import { sql, relations } from "drizzle-orm";
-import { pgTable, varchar, text, timestamp, boolean, jsonb, integer, uuid, pgEnum, foreignKey, serial, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, varchar, text, timestamp, boolean, jsonb, integer, uuid, pgEnum, foreignKey, serial, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -507,6 +507,23 @@ export const portalOfficeDailyActivity = pgTable("portal_office_daily_activity",
 }));
 
 export type PortalOfficeDailyActivity = typeof portalOfficeDailyActivity.$inferSelect;
+
+// Raw usage events from desktop apps (hashed userIds, 30-day retention)
+export const portalOfficeRawEvents = pgTable("portal_office_raw_events", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: "cascade" }).notNull(),
+  hostId: uuid("host_id").references(() => portalHosts.id, { onDelete: "set null" }),
+  userIdHash: varchar("user_id_hash", { length: 64 }).notNull(),
+  eventType: varchar("event_type", { length: 50 }).notNull(),
+  metadata: jsonb("metadata").default({}).notNull(),
+  occurredAt: timestamp("occurred_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => ({
+  officeOccurredIdx: index("portal_office_raw_events_office_occurred_idx").on(table.officeId, table.occurredAt),
+  officeEventTypeIdx: index("portal_office_raw_events_office_event_type_idx").on(table.officeId, table.eventType),
+}));
+
+export type PortalOfficeRawEvent = typeof portalOfficeRawEvents.$inferSelect;
 
 // Portal type exports
 export type PortalUser = typeof portalUsers.$inferSelect;

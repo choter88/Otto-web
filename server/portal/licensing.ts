@@ -2,8 +2,8 @@ import { Router } from "express";
 import { randomBytes, createHash, randomInt, timingSafeEqual } from "crypto";
 import { z } from "zod";
 import { db } from "../db";
-import { portalActivationCodes, portalOffices, portalHosts, portalInviteCodes, portalFeedback, portalOfficeDailyActivity } from "@shared/schema";
-import { eq, and, isNull, sql } from "drizzle-orm";
+import { portalActivationCodes, portalOffices, portalHosts, portalInviteCodes, portalFeedback, portalOfficeDailyActivity, portalOfficeRawEvents } from "@shared/schema";
+import { eq, and, isNull, lt, sql } from "drizzle-orm";
 import { checkRateLimit } from "../rate-limit";
 import { syncLicenseStatusFromSubscription } from "./billing";
 
@@ -25,6 +25,13 @@ const dailyActivitySchema = z.object({
   sessions: z.number().int().min(0),
 });
 
+const rawEventSchema = z.object({
+  userIdHash: z.string().max(64),
+  eventType: z.string().max(50),
+  metadata: z.record(z.string(), z.any()).optional().default({}),
+  occurredAt: z.number().int().positive(),
+});
+
 const checkinMetricsSchema = z.object({
   activeJobs: z.number().int().min(0).optional(),
   archivedJobs: z.number().int().min(0).optional(),
@@ -33,6 +40,7 @@ const checkinMetricsSchema = z.object({
   tabletCount: z.number().int().min(0).optional(),
   platform: z.string().max(20).optional(),
   dailyActivity: z.array(dailyActivitySchema).max(30).optional(),
+  rawEvents: z.array(rawEventSchema).max(5000).optional(),
 }).optional();
 
 const checkinSchema = z.object({
@@ -452,6 +460,38 @@ export function createLicensingRouter(): Router {
             });
         } catch (e) {
           console.error("Failed to track peak connections:", e);
+        }
+      }
+
+      // Ingest raw usage events (fire-and-forget, non-blocking)
+      if (data.metrics?.rawEvents && data.metrics.rawEvents.length > 0) {
+        try {
+          const rawRows = data.metrics.rawEvents.map((e) => ({
+            officeId: office.id,
+            hostId: matchedHost.id,
+            userIdHash: e.userIdHash,
+            eventType: e.eventType,
+            metadata: e.metadata,
+            occurredAt: new Date(e.occurredAt),
+          }));
+          // Batch insert in chunks of 500 to avoid oversized queries
+          for (let i = 0; i < rawRows.length; i += 500) {
+            await db.insert(portalOfficeRawEvents).values(rawRows.slice(i, i + 500));
+          }
+          // Non-blocking cleanup: remove raw events older than 30 days for this office
+          setTimeout(async () => {
+            try {
+              const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+              await db.delete(portalOfficeRawEvents).where(
+                and(
+                  eq(portalOfficeRawEvents.officeId, office.id),
+                  lt(portalOfficeRawEvents.occurredAt, thirtyDaysAgo),
+                ),
+              );
+            } catch {}
+          }, 0);
+        } catch (e) {
+          console.error("Failed to ingest raw events:", e);
         }
       }
 

@@ -636,11 +636,11 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-x-auto">
-      <div className="w-full text-sm min-w-[700px]">
+      <div className="w-full text-sm">
         {/* Header */}
         <div
           className="grid bg-gray-50 border-b border-gray-200"
-          style={{ gridTemplateColumns: "2rem minmax(4rem, 0.5fr) 7rem 4rem 4.5rem 5rem 3rem 3rem 4rem" }}
+          style={{ gridTemplateColumns: "2rem 3fr 2fr 1fr 1fr 1.5fr 1fr 1fr 1.5fr" }}
         >
           <div className="px-2 py-2.5" />
           <div className="px-2 py-2.5 font-medium text-gray-500 text-xs">Office</div>
@@ -662,19 +662,15 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
               : Infinity;
             const isStale = checkinAge > 7 * 24 * 60 * 60 * 1000;
 
-            const clientConn = o.host?.clientCount ?? null;
-            const tabletConn = o.host?.tabletCount ?? null;
-            const hasConn = (clientConn != null && clientConn > 0) || (tabletConn != null && tabletConn > 0);
-            const connLabel = hasConn
-              ? [clientConn && clientConn > 0 ? `${clientConn}C` : null, tabletConn && tabletConn > 0 ? `${tabletConn}T` : null].filter(Boolean).join(" ")
-              : null;
-            const connTitle = `${o.host?.totalUsers ?? 0} registered users, ${clientConn ?? 0} clients online, ${tabletConn ?? 0} tablets online`;
+            const clientConn = o.host?.clientCount ?? 0;
+            const tabletConn = o.host?.tabletCount ?? 0;
+            const totalUsers = o.host?.totalUsers ?? 0;
 
             return (
               <div key={o.id}>
                 <div
                   className="grid cursor-pointer hover:bg-gray-50 transition-colors"
-                  style={{ gridTemplateColumns: "2rem minmax(4rem, 0.5fr) 7rem 4rem 4.5rem 5rem 3rem 3rem 4rem" }}
+                  style={{ gridTemplateColumns: "2rem 3fr 2fr 1fr 1fr 1.5fr 1fr 1fr 1.5fr" }}
                   onClick={() => setExpandedId(isExpanded ? null : o.id)}
                 >
                   <div className="px-2 py-2.5 flex items-center">
@@ -736,11 +732,15 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
                       <span className="text-gray-300">&mdash;</span>
                     )}
                   </div>
-                  <div className="px-2 py-2.5 flex items-center justify-end text-xs text-gray-600" title={o.host ? connTitle : undefined}>
-                    {connLabel ? (
-                      <span>{connLabel}</span>
-                    ) : o.host?.totalUsers != null && o.host.totalUsers > 0 ? (
-                      <span className="text-gray-400" title={`${o.host.totalUsers} registered users (connection data updates on next check-in)`}>{o.host.totalUsers}u</span>
+                  <div className="px-2 py-2.5 flex items-center justify-end text-xs text-gray-600">
+                    {o.host ? (
+                      <span title={`${totalUsers} registered users, ${clientConn} clients online, ${tabletConn} tablets online`}>
+                        {[
+                          clientConn > 0 ? `${clientConn}C` : null,
+                          tabletConn > 0 ? `${tabletConn}T` : null,
+                        ].filter(Boolean).join(" ") || "0"}
+                        {totalUsers > 0 && <span className="text-gray-400">{` · ${totalUsers}u`}</span>}
+                      </span>
                     ) : (
                       <span className="text-gray-300">&mdash;</span>
                     )}
