@@ -35,6 +35,16 @@ export default function PortalLanding() {
     <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100">
       <PortalHeader />
 
+      {/* Legacy web app users */}
+      <div className="bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 px-4 py-2 text-center">
+        <a
+          href="/auth"
+          className="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+        >
+          Legacy web app user? Click here to sign in
+        </a>
+      </div>
+
       <main>
         {/* ── Hero ────────────────────────────────────────────── */}
         <section
