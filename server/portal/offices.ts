@@ -171,6 +171,7 @@ export function createPortalOfficesRouter(): Router {
           lastCheckinAt: activeHost.lastCheckinAt,
           appVersion: activeHost.appVersion,
           lastSeenIp: activeHost.lastSeenIp,
+          metrics: activeHost.metrics ?? null,
         } : null,
         admins,
         currentAdminRole: admin.role,

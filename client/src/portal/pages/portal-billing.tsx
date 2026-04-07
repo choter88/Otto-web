@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { ArrowLeft, CreditCard, ExternalLink, AlertTriangle, Clock } from "lucide-react";
+import { ArrowLeft, CreditCard, ExternalLink, AlertTriangle, Clock, Minus, Plus, Monitor, Tablet } from "lucide-react";
 
 type PortalOffice = {
   id: string;
@@ -58,9 +58,130 @@ function statusLabel(status: string | null): { text: string; color: string } {
   }
 }
 
+function PlanConfigurator({
+  clientSlots,
+  tabletSlots,
+  onClientChange,
+  onTabletChange,
+  suggestedClients,
+}: {
+  clientSlots: number;
+  tabletSlots: number;
+  onClientChange: (n: number) => void;
+  onTabletChange: (n: number) => void;
+  suggestedClients: number | null;
+}) {
+  const baseCents = 4000;
+  const seatCents = 1000;
+  const additionalClients = Math.max(0, clientSlots - 1);
+  const totalCents = baseCents + additionalClients * seatCents + tabletSlots * seatCents;
+
+  return (
+    <div className="bg-white rounded-lg border border-gray-200 p-6 mb-6">
+      <h2 className="text-lg font-semibold text-gray-900 mb-1">Choose Your Plan</h2>
+      <p className="text-sm text-gray-500 mb-5">Select the number of workstations for your office.</p>
+
+      <div className="space-y-4">
+        {/* Client Workstations */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Monitor className="w-5 h-5 text-gray-400" />
+            <div>
+              <p className="text-sm font-medium text-gray-900">Client Workstations</p>
+              <p className="text-xs text-gray-500">
+                Base includes 1 · additional at $10/mo each
+                {suggestedClients != null && suggestedClients > 1 && (
+                  <span className="text-blue-600"> · {suggestedClients} currently connected</span>
+                )}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onClientChange(Math.max(1, clientSlots - 1))}
+              disabled={clientSlots <= 1}
+              className="w-8 h-8 flex items-center justify-center rounded-md border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+            <span className="w-8 text-center text-sm font-semibold text-gray-900">{clientSlots}</span>
+            <button
+              type="button"
+              onClick={() => onClientChange(Math.min(30, clientSlots + 1))}
+              disabled={clientSlots >= 30}
+              className="w-8 h-8 flex items-center justify-center rounded-md border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Tablets */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Tablet className="w-5 h-5 text-gray-400" />
+            <div>
+              <p className="text-sm font-medium text-gray-900">Tablets</p>
+              <p className="text-xs text-gray-500">$10/mo each · optional lab display boards</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onTabletChange(Math.max(0, tabletSlots - 1))}
+              disabled={tabletSlots <= 0}
+              className="w-8 h-8 flex items-center justify-center rounded-md border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+            <span className="w-8 text-center text-sm font-semibold text-gray-900">{tabletSlots}</span>
+            <button
+              type="button"
+              onClick={() => onTabletChange(Math.min(30, tabletSlots + 1))}
+              disabled={tabletSlots >= 30}
+              className="w-8 h-8 flex items-center justify-center rounded-md border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Price breakdown */}
+      <div className="mt-5 pt-4 border-t border-gray-100">
+        <div className="space-y-1 text-sm">
+          <div className="flex justify-between text-gray-500">
+            <span>Base (Host + 1 Client)</span>
+            <span>$40</span>
+          </div>
+          {additionalClients > 0 && (
+            <div className="flex justify-between text-gray-500">
+              <span>{additionalClients} additional client{additionalClients !== 1 ? "s" : ""}</span>
+              <span>${additionalClients * 10}</span>
+            </div>
+          )}
+          {tabletSlots > 0 && (
+            <div className="flex justify-between text-gray-500">
+              <span>{tabletSlots} tablet{tabletSlots !== 1 ? "s" : ""}</span>
+              <span>${tabletSlots * 10}</span>
+            </div>
+          )}
+          <div className="flex justify-between font-semibold text-gray-900 pt-2 border-t border-gray-100">
+            <span>Total</span>
+            <span>${(totalCents / 100).toFixed(2)}/mo</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function PortalBilling() {
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [selectedClients, setSelectedClients] = useState<number | null>(null);
+  const [selectedTablets, setSelectedTablets] = useState<number | null>(null);
   const queryClient = useQueryClient();
 
   // Scenario A — this tab was redirected from Stripe (new tab flow).
@@ -112,6 +233,25 @@ export default function PortalBilling() {
   const offices = officesQuery.data ?? [];
   const office = offices[0];
 
+  // Fetch office detail to get host metrics (clientCount for pre-populating plan selector)
+  const officeDetailQuery = useQuery<{ host: { metrics: any } | null }>({
+    queryKey: ["/portal/api/offices", office?.id],
+    queryFn: async () => {
+      const res = await portalFetch(`/portal/api/offices/${office!.id}`);
+      if (!res.ok) throw new Error("Failed");
+      return res.json();
+    },
+    enabled: !!office?.id,
+  });
+
+  const hostMetrics = officeDetailQuery.data?.host?.metrics;
+  const connectedClients = hostMetrics?.clientCount ?? null;
+  const connectedTablets = hostMetrics?.tabletCount ?? 0;
+
+  // Initialize selected slots from connected device counts (or office defaults)
+  const clientSlots = selectedClients ?? Math.max(connectedClients ?? office?.clientSlots ?? 1, 1);
+  const tabletSlots = selectedTablets ?? (connectedTablets > 0 ? connectedTablets : office?.tabletSlots ?? 0);
+
   async function startCheckout() {
     if (!office) return;
     setLoading("checkout");
@@ -119,7 +259,7 @@ export default function PortalBilling() {
     try {
       const res = await portalFetch("/portal/api/billing/create-checkout-session", {
         method: "POST",
-        body: JSON.stringify({ officeId: office.id }),
+        body: JSON.stringify({ officeId: office.id, clientSlots, tabletSlots }),
       });
       const data = await res.json();
       if (data.url) {
@@ -257,6 +397,17 @@ export default function PortalBilling() {
               </div>
             </div>
           </div>
+        )}
+
+        {/* Plan configurator — shown when user doesn't have an active subscription */}
+        {!isActive && !isPastDue && (
+          <PlanConfigurator
+            clientSlots={clientSlots}
+            tabletSlots={tabletSlots}
+            onClientChange={setSelectedClients}
+            onTabletChange={setSelectedTablets}
+            suggestedClients={connectedClients}
+          />
         )}
 
         {/* Subscription info card */}

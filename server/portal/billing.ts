@@ -303,6 +303,24 @@ export function createBillingRouter(): Router {
         return res.status(409).json({ error: "Office already has an active subscription. Use the billing portal to manage it." });
       }
 
+      // If the user selected specific slot counts, update the office before checkout
+      const requestedClients = typeof req.body.clientSlots === "number" ? Math.max(1, Math.min(30, req.body.clientSlots)) : null;
+      const requestedTablets = typeof req.body.tabletSlots === "number" ? Math.max(0, Math.min(30, req.body.tabletSlots)) : null;
+      if (requestedClients != null || requestedTablets != null) {
+        const newClients = requestedClients ?? office.clientSlots;
+        const newTablets = requestedTablets ?? office.tabletSlots;
+        const newPrice = calculateMonthlyPrice(newClients, newTablets);
+        await db.update(portalOffices).set({
+          clientSlots: newClients,
+          tabletSlots: newTablets,
+          monthlyPriceCents: newPrice,
+        }).where(eq(portalOffices.id, officeId));
+        // Refresh office data for line item calculation
+        office.clientSlots = newClients;
+        office.tabletSlots = newTablets;
+        office.monthlyPriceCents = newPrice;
+      }
+
       const stripe = getStripe();
 
       // Create or retrieve Stripe customer

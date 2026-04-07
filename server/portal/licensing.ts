@@ -502,10 +502,16 @@ export function createLicensingRouter(): Router {
         .where(and(eq(portalInviteCodes.officeId, office.id), eq(portalInviteCodes.status, "active")))
         .limit(1);
 
+      // During trial (no active subscription), allow unlimited clients/tablets
+      // so users can experiment freely before choosing a plan
+      const isTrial = office.subscriptionStatus !== "active" && !paymentRequired;
+      const planClientSlots = isTrial ? 999 : office.clientSlots;
+      const planTabletSlots = isTrial ? 999 : office.tabletSlots;
+
       // Derive backward-compatible plan fields from new seat-based model
-      const legacyTier = office.clientSlots <= 2 ? "core" : "pro";
-      const legacyMaxClients = office.clientSlots;
-      const legacyTabletAddonEnabled = office.tabletSlots > 0;
+      const legacyTier = planClientSlots <= 2 ? "core" : "pro";
+      const legacyMaxClients = planClientSlots;
+      const legacyTabletAddonEnabled = planTabletSlots > 0;
 
       res.json({
         serverTime: Date.now(),
@@ -515,9 +521,9 @@ export function createLicensingRouter(): Router {
         currentPeriodEnd: office.currentPeriodEnd ? office.currentPeriodEnd.getTime() : null,
         paymentRequired,
         plan: {
-          // New seat-based fields
-          clientSlots: office.clientSlots,
-          tabletSlots: office.tabletSlots,
+          // New seat-based fields (unlimited during trial)
+          clientSlots: planClientSlots,
+          tabletSlots: planTabletSlots,
           // Backward-compatible legacy fields for older desktop versions
           tier: legacyTier,
           maxClients: legacyMaxClients,
