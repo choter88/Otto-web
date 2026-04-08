@@ -254,6 +254,58 @@ cron.schedule('30 0 * * *', async () => {
   }
 });
 
+// Trial ending email reminder — runs daily at 1 PM UTC (~8 AM ET / 5 AM PT)
+// Sends a reminder email to office owners whose trial ends in 2 calendar days.
+cron.schedule('0 13 * * *', async () => {
+  console.log('Running trial ending email reminder job...');
+  try {
+    const { portalOffices, portalOfficeAdmins, portalUsers } = await import('@shared/schema');
+    const { sendTrialEndingEmail } = await import('./portal/email');
+
+    // Find offices whose trial ends in ~2 days (between 1.5 and 2.5 days from now)
+    const now = new Date();
+    const windowStart = new Date(now.getTime() + 1.5 * 24 * 60 * 60 * 1000);
+    const windowEnd = new Date(now.getTime() + 2.5 * 24 * 60 * 60 * 1000);
+
+    const expiringOffices = await db.select({
+      id: portalOffices.id,
+      name: portalOffices.name,
+      trialEndsAt: portalOffices.trialEndsAt,
+      subscriptionStatus: portalOffices.subscriptionStatus,
+    })
+      .from(portalOffices)
+      .where(sql`${portalOffices.trialEndsAt} >= ${windowStart} AND ${portalOffices.trialEndsAt} < ${windowEnd} AND (${portalOffices.subscriptionStatus} IS NULL OR ${portalOffices.subscriptionStatus} = 'trialing')`);
+
+    let sent = 0;
+    for (const office of expiringOffices) {
+      // Find the office owner's email
+      const [admin] = await db.select({
+        email: portalUsers.email,
+        firstName: portalUsers.firstName,
+      })
+        .from(portalOfficeAdmins)
+        .innerJoin(portalUsers, eq(portalUsers.id, portalOfficeAdmins.userId))
+        .where(and(
+          eq(portalOfficeAdmins.officeId, office.id),
+          sql`${portalOfficeAdmins.role} = 'owner'`,
+        ))
+        .limit(1);
+
+      if (admin?.email) {
+        const daysLeft = Math.ceil((office.trialEndsAt!.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+        await sendTrialEndingEmail(admin.email, office.name, daysLeft, admin.firstName);
+        sent++;
+      }
+    }
+
+    if (sent > 0) {
+      console.log(`Trial ending reminder: sent ${sent} email(s).`);
+    }
+  } catch (error) {
+    console.error('Trial ending email reminder job failed:', error);
+  }
+});
+
 export function startBackgroundJobs() {
-  console.log('Background jobs scheduled - Overdue detection at midnight, Analytics at 1 AM, Grace period enforcement at 00:30');
+  console.log('Background jobs scheduled - Overdue detection at midnight, Analytics at 1 AM, Grace period enforcement at 00:30, Trial reminder at 1 PM UTC');
 }

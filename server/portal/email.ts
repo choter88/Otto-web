@@ -281,6 +281,46 @@ export async function sendPaymentFailedEmail(
   }
 }
 
+/** Send trial ending reminder (2 days before expiry) */
+export async function sendTrialEndingEmail(
+  to: string,
+  officeName: string,
+  daysLeft: number,
+  firstName?: string | null,
+) {
+  try {
+    const { client, from } = await getResendClient();
+    const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
+    const billingUrl = `${appOrigin()}/portal/billing`;
+
+    await client.emails.send({
+      from,
+      to,
+      subject: `Your Otto trial ends in ${daysLeft} day${daysLeft !== 1 ? "s" : ""}`,
+      html: emailHtml(`
+        <p style="font-size:16px;line-height:1.5;color:#111827;margin:0 0 16px;">${greeting}</p>
+        <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 8px;">
+          Your free trial for <strong>${officeName}</strong> ends in <strong>${daysLeft} day${daysLeft !== 1 ? "s" : ""}</strong>.
+          After your trial, your team will lose access to Otto until you subscribe.
+        </p>
+        <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 8px;">
+          Add a payment method now to keep Otto running without any interruption:
+        </p>
+        <div style="text-align:center;">
+          ${ctaButton(billingUrl, "Add Payment Method")}
+        </div>
+        <p style="font-size:13px;line-height:1.5;color:#6b7280;margin:24px 0 0;">
+          Your data is safe regardless — nothing is deleted when a trial ends. You can subscribe anytime to pick up right where you left off.
+        </p>
+      `),
+      text: `${greeting}\n\nYour free trial for ${officeName} ends in ${daysLeft} day${daysLeft !== 1 ? "s" : ""}. Add a payment method to keep using Otto:\n\n${billingUrl}\n\nYour data is safe — nothing is deleted when a trial ends.`,
+    });
+    console.log(`[email] Sent trial ending reminder to ${to} (${daysLeft}d left)`);
+  } catch (err) {
+    console.error("[email] sendTrialEndingEmail failed:", err);
+  }
+}
+
 /** Send confirmation when a subscription is canceled */
 export async function sendCancellationEmail(
   to: string,
