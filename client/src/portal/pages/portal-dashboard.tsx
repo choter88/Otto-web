@@ -627,7 +627,6 @@ function PlanPricingSection({ office, officeId }: { office: PortalOffice; office
 function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenDesktopFlow: () => void }) {
   const { toast } = useToast();
   const [isClaimDialogOpen, setIsClaimDialogOpen] = useState(false);
-  const [claimDialogMode, setClaimDialogMode] = useState<"host_setup" | "host_replace">("host_setup");
   const [freshClaim, setFreshClaim] = useState<ClaimIssueResponse | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
@@ -675,7 +674,6 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
       return data as ClaimIssueResponse;
     },
     onSuccess: (data) => {
-      setClaimDialogMode("host_setup");
       setFreshClaim(data);
       setIsClaimDialogOpen(true);
       queryClient.invalidateQueries({ queryKey: ["/portal/api/offices", officeId] });
@@ -695,17 +693,14 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Failed to create recovery claim code");
+        throw new Error(data.error || "Failed to replace host");
       }
-      return data as ClaimIssueResponse;
+      return data;
     },
-    onSuccess: (data) => {
-      setClaimDialogMode("host_replace");
-      setFreshClaim(data);
-      setIsClaimDialogOpen(true);
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/portal/api/offices", officeId] });
       queryClient.invalidateQueries({ queryKey: ["/portal/api/desktop/history", officeId] });
-      toast({ title: "Recovery claim code generated", description: "Use this single-use code on the replacement Host computer." });
+      toast({ title: "Host replaced", description: "Sign in to Otto Desktop on the new computer to reactivate." });
     },
     onError: (error: any) => {
       toast({ title: "Error", description: error.message, variant: "destructive" });
@@ -1033,7 +1028,7 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
       <Dialog open={isClaimDialogOpen} onOpenChange={setIsClaimDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{claimDialogMode === "host_replace" ? "Recovery Claim Code" : "Host Claim Code"}</DialogTitle>
+            <DialogTitle>Host Claim Code</DialogTitle>
             <DialogDescription>
               This code is single-use and expires in 24 hours. For security, it cannot be viewed again after closing.
             </DialogDescription>
@@ -1066,14 +1061,8 @@ function OfficeCard({ officeId, onOpenDesktopFlow }: { officeId: string; onOpenD
               Copy
             </Button>
             <Button
-              onClick={() => {
-                if (claimDialogMode === "host_replace") {
-                  replaceHostMutation.mutate();
-                  return;
-                }
-                generateClaimMutation.mutate();
-              }}
-              disabled={generateClaimMutation.isPending || replaceHostMutation.isPending}
+              onClick={() => generateClaimMutation.mutate()}
+              disabled={generateClaimMutation.isPending}
               data-testid={`button-regenerate-claim-${officeId}`}
             >
               Regenerate
