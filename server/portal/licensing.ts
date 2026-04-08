@@ -418,9 +418,22 @@ export function createLicensingRouter(): Router {
               .onConflictDoUpdate({
                 target: [portalOfficeDailyActivity.officeId, portalOfficeDailyActivity.date],
                 set: {
-                  actionCounts: sql`excluded.action_counts`,
-                  activeUserCount: sql`excluded.active_user_count`,
-                  sessionCount: sql`excluded.session_count`,
+                  // Merge action counts: for each key, add the new count to the existing count.
+                  // jsonb_object_agg rebuilds the object with summed values from both sides.
+                  actionCounts: sql`(
+                    SELECT COALESCE(jsonb_object_agg(key, COALESCE(old_val, 0) + COALESCE(new_val, 0)), '{}')
+                    FROM (
+                      SELECT
+                        COALESCE(o.key, n.key) AS key,
+                        o.value::int AS old_val,
+                        n.value::int AS new_val
+                      FROM jsonb_each_text(${portalOfficeDailyActivity.actionCounts}) o
+                      FULL OUTER JOIN jsonb_each_text(excluded.action_counts) n ON o.key = n.key
+                    ) merged
+                  )`,
+                  // Use the greater of existing or incoming values for user/session counts
+                  activeUserCount: sql`GREATEST(${portalOfficeDailyActivity.activeUserCount}, excluded.active_user_count)`,
+                  sessionCount: sql`${portalOfficeDailyActivity.sessionCount} + excluded.session_count`,
                   hostId: sql`excluded.host_id`,
                   updatedAt: sql`now()`,
                 },
