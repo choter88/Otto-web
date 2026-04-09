@@ -651,5 +651,74 @@ export function createSuperAdminRouter(): Router {
     }
   });
 
+  // ── Job Volume Endpoint ──────────────────────────────────────────────
+
+  // GET /portal/api/super-admin/usage/job-volume?days=30&officeId=xxx
+  // Returns daily job_created counts per office (or all offices aggregated)
+  router.get("/usage/job-volume", async (req, res) => {
+    try {
+      const days = Math.min(Number(req.query.days) || 30, 90);
+      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+      const officeId = typeof req.query.officeId === "string" ? req.query.officeId : undefined;
+
+      const conditions = [gte(portalOfficeDailyActivity.date, since)];
+      if (officeId) conditions.push(eq(portalOfficeDailyActivity.officeId, officeId));
+
+      const rows = await db
+        .select({
+          date: portalOfficeDailyActivity.date,
+          officeId: portalOfficeDailyActivity.officeId,
+          actionCounts: portalOfficeDailyActivity.actionCounts,
+        })
+        .from(portalOfficeDailyActivity)
+        .where(and(...conditions))
+        .orderBy(portalOfficeDailyActivity.date);
+
+      // Extract job_created from actionCounts for each day
+      const dayMap = new Map<string, number>();
+      const perOffice = new Map<string, Map<string, number>>();
+
+      for (const row of rows) {
+        const counts = (row.actionCounts && typeof row.actionCounts === "object") ? row.actionCounts as Record<string, number> : {};
+        const jobsCreated = Number(counts.job_created) || 0;
+
+        // Aggregate by day
+        dayMap.set(row.date, (dayMap.get(row.date) || 0) + jobsCreated);
+
+        // Per-office breakdown
+        if (!perOffice.has(row.officeId)) perOffice.set(row.officeId, new Map());
+        const officeMap = perOffice.get(row.officeId)!;
+        officeMap.set(row.date, (officeMap.get(row.date) || 0) + jobsCreated);
+      }
+
+      // Get office names for the legend
+      const officeIds = Array.from(perOffice.keys());
+      const officeNames = new Map<string, string>();
+      if (officeIds.length > 0) {
+        const offices = await db
+          .select({ id: portalOffices.id, name: portalOffices.name })
+          .from(portalOffices);
+        for (const o of offices) officeNames.set(o.id, o.name);
+      }
+
+      const daily = Array.from(dayMap.entries())
+        .map(([date, total]) => ({ date, total }))
+        .sort((a, b) => a.date.localeCompare(b.date));
+
+      const totalJobs = daily.reduce((sum, d) => sum + d.total, 0);
+
+      const byOffice = officeIds.map((oid) => ({
+        officeId: oid,
+        officeName: officeNames.get(oid) || "Unknown",
+        total: Array.from(perOffice.get(oid)!.values()).reduce((s, v) => s + v, 0),
+      })).sort((a, b) => b.total - a.total);
+
+      res.json({ daily, totalJobs, byOffice });
+    } catch (error: any) {
+      console.error("[super-admin] job volume error:", error?.message);
+      res.status(500).json({ error: "Failed to load job volume data" });
+    }
+  });
+
   return router;
 }

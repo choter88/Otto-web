@@ -492,6 +492,118 @@ function featureLabel(key: string): string {
   return FEATURE_LABELS[key] || key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+// --- Job Volume Section ---
+
+type JobVolumeData = {
+  daily: Array<{ date: string; total: number }>;
+  totalJobs: number;
+  byOffice: Array<{ officeId: string; officeName: string; total: number }>;
+};
+
+function JobVolumeSection({ offices }: { offices: OfficeRow[] }) {
+  const [days, setDays] = useState(30);
+  const [officeId, setOfficeId] = useState("all");
+  const officeParam = officeId !== "all" ? `&officeId=${officeId}` : "";
+
+  const { data } = useQuery<JobVolumeData>({
+    queryKey: ["/portal/api/super-admin/usage/job-volume", days, officeId],
+    queryFn: async () => {
+      const res = await fetch(`/portal/api/super-admin/usage/job-volume?days=${days}${officeParam}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load");
+      return res.json();
+    },
+    refetchInterval: 60000,
+  });
+
+  const daily = data?.daily ?? [];
+  const totalJobs = data?.totalJobs ?? 0;
+  const byOffice = data?.byOffice ?? [];
+
+  return (
+    <div className="space-y-4 mb-8">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+          <TrendingUp className="h-5 w-5 text-emerald-500" />
+          Job Volume
+        </h2>
+        <div className="flex items-center gap-2">
+          <select
+            value={officeId}
+            onChange={(e) => setOfficeId(e.target.value)}
+            className="text-xs border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-600 max-w-[200px] truncate"
+          >
+            <option value="all">All Offices</option>
+            {offices.map((o) => (
+              <option key={o.id} value={o.id}>{o.name}</option>
+            ))}
+          </select>
+          <select
+            value={days}
+            onChange={(e) => setDays(Number(e.target.value))}
+            className="text-xs border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-600"
+          >
+            <option value={7}>7 days</option>
+            <option value={14}>14 days</option>
+            <option value={30}>30 days</option>
+            <option value={90}>90 days</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Total jobs metric */}
+        <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+          <div className="text-3xl font-bold text-gray-900 tabular-nums">{totalJobs}</div>
+          <div className="text-xs text-gray-500 mt-1">Jobs created in last {days} days</div>
+        </div>
+
+        {/* Daily trend chart */}
+        <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm lg:col-span-2">
+          <h3 className="text-sm font-medium text-gray-500 mb-3">Daily Jobs Created</h3>
+          {daily.length > 0 ? (
+            <ResponsiveContainer width="100%" height={160}>
+              <BarChart data={daily}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                <XAxis dataKey="date" tick={{ fontSize: 10 }} tickFormatter={(d) => d.slice(5)} />
+                <YAxis tick={{ fontSize: 10 }} width={30} allowDecimals={false} />
+                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e5e7eb" }} />
+                <Bar dataKey="total" name="Jobs" fill="#10b981" radius={[3, 3, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-[160px] flex items-center justify-center text-sm text-gray-400">
+              No job data yet
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Per-office breakdown (only when viewing All Offices) */}
+      {officeId === "all" && byOffice.length > 0 && (
+        <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+          <h3 className="text-sm font-medium text-gray-500 mb-3">Jobs by Office</h3>
+          <div className="space-y-2">
+            {byOffice.map((o) => (
+              <div key={o.officeId} className="flex items-center justify-between text-sm">
+                <span className="text-gray-700">{o.officeName}</span>
+                <div className="flex items-center gap-3">
+                  <div className="w-32 h-2 bg-gray-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-500 rounded-full"
+                      style={{ width: `${Math.min(100, totalJobs > 0 ? (o.total / totalJobs) * 100 : 0)}%` }}
+                    />
+                  </div>
+                  <span className="text-gray-900 font-medium tabular-nums w-10 text-right">{o.total}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // --- Usage Section ---
 
 type TrendPoint = { date: string; totalActions: number; activeUsers: number; sessions: number };
@@ -833,6 +945,8 @@ export default function PortalSuperAdmin() {
         {overviewQuery.data && <OverviewCards data={overviewQuery.data} />}
 
         <SlotOptimizationCard />
+
+        <JobVolumeSection offices={officesQuery.data?.offices ?? []} />
 
         <UsageSection offices={officesQuery.data?.offices ?? []} />
 
