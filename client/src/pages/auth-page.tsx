@@ -48,9 +48,9 @@ export default function AuthPage() {
     defaultValues: { email: "", password: "", firstName: "", lastName: "" },
   });
 
-  // Redirect if already logged in
+  // Redirect if already logged in — go to dashboard, not / (which redirects to portal)
   if (user) {
-    return <Redirect to="/" />;
+    return <Redirect to="/dashboard" />;
   }
 
   if (isLoading) {
