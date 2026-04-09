@@ -39,6 +39,7 @@ export default function PortalLanding() {
       <div className="bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 px-4 py-2 text-center">
         <a
           href="/auth"
+          onClick={(e) => { e.preventDefault(); window.location.href = "/auth"; }}
           className="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
         >
           Legacy web app user? Click here to sign in
