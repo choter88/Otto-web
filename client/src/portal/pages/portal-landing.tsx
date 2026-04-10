@@ -12,6 +12,7 @@ import {
   Globe,
   MessageSquare,
   Server,
+  Play,
   SlidersHorizontal,
   Star,
   X,
@@ -83,6 +84,16 @@ export default function PortalLanding() {
               >
                 Start Free Trial
                 <ArrowRight className="h-4 w-4 ml-2" />
+              </Button>
+              <Button
+                variant="outline"
+                size="lg"
+                className="px-8 border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950"
+                onClick={() => setLocation("/demo")}
+                data-testid="button-hero-try-demo"
+              >
+                <Play className="h-4 w-4 mr-2" />
+                Try Interactive Demo
               </Button>
               <Button
                 variant="outline"
