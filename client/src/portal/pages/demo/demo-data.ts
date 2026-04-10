@@ -245,6 +245,95 @@ export const DEMO_JOBS: DemoJob[] = [
     isRedoJob: true, originalJobId: "archived-03", notes: "Redo — wrong PD on first cut",
     createdAt: daysAgo(3), updatedAt: daysAgo(3),
   },
+
+  // --- additional overdue jobs (10) for severity variety ---
+  // Critical: 7+ days overdue
+  {
+    id: "job-19", orderId: "OD-1044", patientFirstName: "Janet", patientLastName: "Morrison",
+    trayNumber: "T-120", phone: "(512) 555-3001", jobType: "glasses", status: "ordered",
+    orderDestination: "vision_lab", officeId: OFFICE_ID, createdBy: "user-2",
+    statusChangedAt: daysAgo(15), customColumnValues: { frame_description: "Tiffany TF2109HB", supplier: "Essilor" },
+    isRedoJob: false, originalJobId: null, notes: "Lab not responding to follow-ups",
+    createdAt: daysAgo(16), updatedAt: daysAgo(15),
+  },
+  {
+    id: "job-20", orderId: "OD-1045", patientFirstName: "Walter", patientLastName: "Brooks",
+    trayNumber: "T-121", phone: "(512) 555-3002", jobType: "prescription", status: "ordered",
+    orderDestination: "eyetech_labs", officeId: OFFICE_ID, createdBy: "user-3",
+    statusChangedAt: daysAgo(17), customColumnValues: { supplier: "Hoya" },
+    isRedoJob: false, originalJobId: null, notes: "Safety Rx — patient needs for work Monday",
+    createdAt: daysAgo(18), updatedAt: daysAgo(17),
+  },
+  {
+    id: "job-21", orderId: "OD-1046", patientFirstName: "Gloria", patientLastName: "Reyes",
+    trayNumber: "T-122", phone: "(512) 555-3003", jobType: "glasses", status: "in_progress",
+    orderDestination: "premium_optics", officeId: OFFICE_ID, createdBy: "user-1",
+    statusChangedAt: daysAgo(25), customColumnValues: { frame_description: "Chanel CH3281", supplier: "Zeiss" },
+    isRedoJob: false, originalJobId: null, notes: "Bifocal — lab says complex grinding",
+    createdAt: daysAgo(28), updatedAt: daysAgo(25),
+  },
+
+  // High: 4-6 days overdue
+  {
+    id: "job-22", orderId: "OD-1047", patientFirstName: "Philip", patientLastName: "Chang",
+    trayNumber: "T-123", phone: "(512) 555-3004", jobType: "sunglasses", status: "ordered",
+    orderDestination: "premium_optics", officeId: OFFICE_ID, createdBy: "user-4",
+    statusChangedAt: daysAgo(12), customColumnValues: { frame_description: "Ray-Ban RB3025 Aviator", supplier: "Essilor" },
+    isRedoJob: false, originalJobId: null, notes: null,
+    createdAt: daysAgo(13), updatedAt: daysAgo(12),
+  },
+  {
+    id: "job-23", orderId: "OD-1048", patientFirstName: "Diane", patientLastName: "Keller",
+    trayNumber: "T-124", phone: "(512) 555-3005", jobType: "glasses", status: "ordered",
+    orderDestination: "vision_lab", officeId: OFFICE_ID, createdBy: "user-2",
+    statusChangedAt: daysAgo(13), customColumnValues: { frame_description: "Michael Kors MK4030", supplier: "Hoya" },
+    isRedoJob: false, originalJobId: null, notes: "Patient called twice asking for update",
+    createdAt: daysAgo(14), updatedAt: daysAgo(13),
+  },
+  {
+    id: "job-24", orderId: "OD-1049", patientFirstName: "Roy", patientLastName: "Nakamura",
+    trayNumber: "T-125", phone: "(512) 555-3006", jobType: "contacts", status: "in_progress",
+    orderDestination: "eyetech_labs", officeId: OFFICE_ID, createdBy: "user-3",
+    statusChangedAt: daysAgo(19), customColumnValues: { supplier: "CooperVision" },
+    isRedoJob: false, originalJobId: null, notes: "Custom toric — extended lead time",
+    createdAt: daysAgo(22), updatedAt: daysAgo(19),
+  },
+
+  // Medium: 2-3 days overdue
+  {
+    id: "job-25", orderId: "OD-1050", patientFirstName: "Sandra", patientLastName: "Hoffman",
+    trayNumber: "T-126", phone: "(512) 555-3007", jobType: "glasses", status: "ordered",
+    orderDestination: "vision_lab", officeId: OFFICE_ID, createdBy: "user-1",
+    statusChangedAt: daysAgo(9), customColumnValues: { frame_description: "Dolce & Gabbana DG3190", supplier: "Essilor" },
+    isRedoJob: false, originalJobId: null, notes: null,
+    createdAt: daysAgo(10), updatedAt: daysAgo(9),
+  },
+  {
+    id: "job-26", orderId: "OD-1051", patientFirstName: "Craig", patientLastName: "Vasquez",
+    trayNumber: "T-127", phone: "(512) 555-3008", jobType: "prescription", status: "ordered",
+    orderDestination: "eyetech_labs", officeId: OFFICE_ID, createdBy: "user-4",
+    statusChangedAt: daysAgo(10), customColumnValues: { supplier: "Zeiss" },
+    isRedoJob: false, originalJobId: null, notes: "Computer glasses — blue light filter",
+    createdAt: daysAgo(11), updatedAt: daysAgo(10),
+  },
+
+  // Low: 1 day overdue
+  {
+    id: "job-27", orderId: "OD-1052", patientFirstName: "Pamela", patientLastName: "Dunn",
+    trayNumber: "T-128", phone: "(512) 555-3009", jobType: "glasses", status: "ordered",
+    orderDestination: "premium_optics", officeId: OFFICE_ID, createdBy: "user-2",
+    statusChangedAt: daysAgo(8), customColumnValues: { frame_description: "Cartier CT0012O", supplier: "Hoya" },
+    isRedoJob: false, originalJobId: null, notes: null,
+    createdAt: daysAgo(9), updatedAt: daysAgo(8),
+  },
+  {
+    id: "job-28", orderId: "OD-1053", patientFirstName: "Victor", patientLastName: "Okonkwo",
+    trayNumber: "T-129", phone: "(512) 555-3010", jobType: "glasses", status: "in_progress",
+    orderDestination: "vision_lab", officeId: OFFICE_ID, createdBy: "user-3",
+    statusChangedAt: daysAgo(15), customColumnValues: { frame_description: "Lindberg Spirit", supplier: "Zeiss" },
+    isRedoJob: false, originalJobId: null, notes: "Rimless mount — extra care needed",
+    createdAt: daysAgo(18), updatedAt: daysAgo(15),
+  },
 ];
 
 // ── Archived Jobs (8) ────────────────────────────────────
@@ -356,6 +445,13 @@ export const DEMO_COMMENTS: DemoComment[] = [
 
   // job-15 (Brian Kim — completed)
   { id: "c-18", jobId: "job-15", authorId: "user-4", content: "Patient picked up and was happy with the fit. No adjustments needed.", isOverdueComment: false, createdAt: hoursAgo(8) },
+
+  // Comments on critical overdue jobs
+  { id: "c-19", jobId: "job-19", authorId: "user-2", content: "Called Vision Lab 3 times. They keep saying 'next week.'", isOverdueComment: false, createdAt: daysAgo(8) },
+  { id: "c-20", jobId: "job-19", authorId: "user-1", content: "Escalating to lab manager. This is unacceptable.", isOverdueComment: false, createdAt: daysAgo(4) },
+  { id: "c-21", jobId: "job-20", authorId: "user-3", content: "Patient needs these for work. Called EyeTech — they're backed up.", isOverdueComment: false, createdAt: daysAgo(10) },
+  { id: "c-22", jobId: "job-21", authorId: "user-1", content: "Premium Optics says the bifocal grind is taking extra time on this Rx.", isOverdueComment: false, createdAt: daysAgo(15) },
+  { id: "c-23", jobId: "job-23", authorId: "user-2", content: "Patient called twice this week. Getting frustrated.", isOverdueComment: false, createdAt: daysAgo(5) },
 ];
 
 // ── Status History ───────────────────────────────────────
@@ -452,6 +548,40 @@ export const DEMO_STATUS_HISTORY: DemoStatusHistory[] = [
   // job-18 (redo — ordered)
   { id: "h-56", jobId: "job-18", oldStatus: null, newStatus: "job_created", changedBy: "user-1", changedAt: daysAgo(3) },
   { id: "h-57", jobId: "job-18", oldStatus: "job_created", newStatus: "ordered", changedBy: "user-1", changedAt: daysAgo(3) },
+
+  // Additional overdue jobs history
+  { id: "h-58", jobId: "job-19", oldStatus: null, newStatus: "job_created", changedBy: "user-2", changedAt: daysAgo(16) },
+  { id: "h-59", jobId: "job-19", oldStatus: "job_created", newStatus: "ordered", changedBy: "user-2", changedAt: daysAgo(15) },
+
+  { id: "h-60", jobId: "job-20", oldStatus: null, newStatus: "job_created", changedBy: "user-3", changedAt: daysAgo(18) },
+  { id: "h-61", jobId: "job-20", oldStatus: "job_created", newStatus: "ordered", changedBy: "user-3", changedAt: daysAgo(17) },
+
+  { id: "h-62", jobId: "job-21", oldStatus: null, newStatus: "job_created", changedBy: "user-1", changedAt: daysAgo(28) },
+  { id: "h-63", jobId: "job-21", oldStatus: "job_created", newStatus: "ordered", changedBy: "user-1", changedAt: daysAgo(27) },
+  { id: "h-64", jobId: "job-21", oldStatus: "ordered", newStatus: "in_progress", changedBy: "user-2", changedAt: daysAgo(25) },
+
+  { id: "h-65", jobId: "job-22", oldStatus: null, newStatus: "job_created", changedBy: "user-4", changedAt: daysAgo(13) },
+  { id: "h-66", jobId: "job-22", oldStatus: "job_created", newStatus: "ordered", changedBy: "user-4", changedAt: daysAgo(12) },
+
+  { id: "h-67", jobId: "job-23", oldStatus: null, newStatus: "job_created", changedBy: "user-2", changedAt: daysAgo(14) },
+  { id: "h-68", jobId: "job-23", oldStatus: "job_created", newStatus: "ordered", changedBy: "user-2", changedAt: daysAgo(13) },
+
+  { id: "h-69", jobId: "job-24", oldStatus: null, newStatus: "job_created", changedBy: "user-3", changedAt: daysAgo(22) },
+  { id: "h-70", jobId: "job-24", oldStatus: "job_created", newStatus: "ordered", changedBy: "user-3", changedAt: daysAgo(21) },
+  { id: "h-71", jobId: "job-24", oldStatus: "ordered", newStatus: "in_progress", changedBy: "user-2", changedAt: daysAgo(19) },
+
+  { id: "h-72", jobId: "job-25", oldStatus: null, newStatus: "job_created", changedBy: "user-1", changedAt: daysAgo(10) },
+  { id: "h-73", jobId: "job-25", oldStatus: "job_created", newStatus: "ordered", changedBy: "user-1", changedAt: daysAgo(9) },
+
+  { id: "h-74", jobId: "job-26", oldStatus: null, newStatus: "job_created", changedBy: "user-4", changedAt: daysAgo(11) },
+  { id: "h-75", jobId: "job-26", oldStatus: "job_created", newStatus: "ordered", changedBy: "user-4", changedAt: daysAgo(10) },
+
+  { id: "h-76", jobId: "job-27", oldStatus: null, newStatus: "job_created", changedBy: "user-2", changedAt: daysAgo(9) },
+  { id: "h-77", jobId: "job-27", oldStatus: "job_created", newStatus: "ordered", changedBy: "user-2", changedAt: daysAgo(8) },
+
+  { id: "h-78", jobId: "job-28", oldStatus: null, newStatus: "job_created", changedBy: "user-3", changedAt: daysAgo(18) },
+  { id: "h-79", jobId: "job-28", oldStatus: "job_created", newStatus: "ordered", changedBy: "user-3", changedAt: daysAgo(17) },
+  { id: "h-80", jobId: "job-28", oldStatus: "ordered", newStatus: "in_progress", changedBy: "user-2", changedAt: daysAgo(15) },
 ];
 
 // ── Notification Rules (2) ───────────────────────────────

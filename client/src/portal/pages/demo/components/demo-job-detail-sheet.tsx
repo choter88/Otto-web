@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Clock3, History, MessageSquare, Star, Send } from "lucide-react";
 import { format } from "date-fns";
 import { getColorForBadge, getDefaultStatusColor, getDefaultJobTypeColor, getDefaultDestinationColor } from "@/lib/default-colors";
@@ -40,6 +41,8 @@ export default function DemoJobDetailSheet() {
 
   const [activeTab, setActiveTab] = useState<string>("overview");
   const [newComment, setNewComment] = useState("");
+  const [flagDialogOpen, setFlagDialogOpen] = useState(false);
+  const [flagNote, setFlagNote] = useState("");
 
   const job = jobs.find((j) => j.id === selectedJobId);
   const open = !!job;
@@ -111,7 +114,14 @@ export default function DemoJobDetailSheet() {
               variant="ghost"
               size="sm"
               className="shrink-0"
-              onClick={() => dispatch({ type: "TOGGLE_FLAG", jobId: job.id })}
+              onClick={() => {
+                if (isFlagged) {
+                  dispatch({ type: "TOGGLE_FLAG", jobId: job.id });
+                } else {
+                  setFlagDialogOpen(true);
+                  setFlagNote("");
+                }
+              }}
             >
               <Star className={cn("h-4 w-4 mr-1", isFlagged ? "fill-yellow-500 text-yellow-500" : "text-muted-foreground")} />
               {isFlagged ? "Starred" : "Star"}
@@ -387,6 +397,43 @@ export default function DemoJobDetailSheet() {
           )}
         </Tabs>
       </SheetContent>
+
+      {/* Flag dialog — requires a note */}
+      <Dialog open={flagDialogOpen} onOpenChange={setFlagDialogOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Flag as Important</DialogTitle>
+          </DialogHeader>
+          <div className="py-2">
+            <p className="text-sm text-muted-foreground mb-2">
+              Add a note explaining why this job is important.
+            </p>
+            <Textarea
+              value={flagNote}
+              onChange={(e) => setFlagNote(e.target.value)}
+              placeholder="e.g. Patient traveling next week — needs rush"
+              rows={3}
+              autoFocus
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setFlagDialogOpen(false)}>Cancel</Button>
+            <Button
+              disabled={!flagNote.trim()}
+              onClick={() => {
+                if (job && flagNote.trim()) {
+                  dispatch({ type: "TOGGLE_FLAG", jobId: job.id, note: flagNote.trim() });
+                  setFlagDialogOpen(false);
+                  setFlagNote("");
+                }
+              }}
+            >
+              <Star className="h-4 w-4 mr-1.5" />
+              Flag as Important
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Sheet>
   );
 }

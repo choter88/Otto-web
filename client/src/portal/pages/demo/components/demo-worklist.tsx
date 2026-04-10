@@ -6,7 +6,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Search, ChevronUp, ChevronDown, Star, MessageSquare, X, Type, List } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+import { Search, ChevronUp, ChevronDown, Star, MessageSquare, X, Type, List, Link2 } from "lucide-react";
 import { format } from "date-fns";
 import { getColorForBadge, getDefaultStatusColor, getDefaultJobTypeColor, getDefaultDestinationColor } from "@/lib/default-colors";
 import { cn } from "@/lib/utils";
@@ -107,7 +109,7 @@ function EditableCell({ value, columnType, options, onSave }: EditableCellProps)
 
 export default function DemoWorklist() {
   const {
-    jobs, officeSettings, flaggedJobIds, commentCounts, isJobOverdue, dispatch,
+    jobs, officeSettings, flaggedJobIds, linkedGroups, commentCounts, isJobOverdue, dispatch,
   } = useDemoContext();
 
   const { customStatuses, customJobTypes, customOrderDestinations, customColumns } = officeSettings;
@@ -118,6 +120,22 @@ export default function DemoWorklist() {
   const [destinationFilter, setDestinationFilter] = useState("all");
   const [sortBy, setSortBy] = useState("createdAt");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
+  // Flag dialog
+  const [flagDialogJobId, setFlagDialogJobId] = useState<string | null>(null);
+  const [flagNote, setFlagNote] = useState("");
+  // Link mode
+  const [linkMode, setLinkMode] = useState(false);
+  const [selectedJobs, setSelectedJobs] = useState<string[]>([]);
+
+  const linkedJobIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const group of linkedGroups) {
+      if (group.jobIds.length >= 2) {
+        for (const id of group.jobIds) set.add(id);
+      }
+    }
+    return set;
+  }, [linkedGroups]);
 
   const handleSort = useCallback((column: string) => {
     if (sortBy === column) {
@@ -189,6 +207,38 @@ export default function DemoWorklist() {
             className="pl-8 h-8 w-56 text-sm"
           />
         </div>
+
+        {/* Link mode toggle */}
+        <Button
+          variant={linkMode ? "secondary" : "ghost"}
+          size="sm"
+          className="h-8 gap-1.5 text-xs"
+          onClick={() => { if (linkMode) { setLinkMode(false); setSelectedJobs([]); } else { setLinkMode(true); setSelectedJobs([]); } }}
+        >
+          <Link2 className="h-3.5 w-3.5" />
+          {linkMode ? "Cancel" : "Link Jobs"}
+          {linkMode && selectedJobs.length > 0 && (
+            <span className="ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary text-[10px] text-primary-foreground px-1">
+              {selectedJobs.length}
+            </span>
+          )}
+        </Button>
+        {linkMode && (
+          <>
+            <div className="w-px h-4 bg-border" />
+            <span className="text-xs text-muted-foreground">Select 2+ to link</span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs"
+              disabled={selectedJobs.length < 2}
+              onClick={() => { dispatch({ type: "LINK_JOBS", jobIds: selectedJobs }); setLinkMode(false); setSelectedJobs([]); }}
+            >
+              <Link2 className="mr-1.5 h-3.5 w-3.5" />
+              Link{selectedJobs.length > 0 ? ` (${selectedJobs.length})` : ""}
+            </Button>
+          </>
+        )}
 
         <Select value={statusFilter} onValueChange={setStatusFilter}>
           <SelectTrigger className="h-8 w-auto min-w-[130px] text-xs">
@@ -280,11 +330,19 @@ export default function DemoWorklist() {
                   key={job.id}
                   className={cn(
                     "cursor-pointer transition-colors border-b border-border/30",
-                    index % 2 === 0
-                      ? "bg-card dark:bg-card hover:bg-primary/[0.03] dark:hover:bg-primary/[0.06]"
-                      : "bg-primary/[0.02] dark:bg-primary/[0.04] hover:bg-primary/[0.05] dark:hover:bg-primary/[0.08]",
+                    linkMode && selectedJobs.includes(job.id)
+                      ? "bg-primary/10 dark:bg-primary/15 border-l-[3px] border-l-primary"
+                      : index % 2 === 0
+                        ? "bg-card dark:bg-card hover:bg-primary/[0.03] dark:hover:bg-primary/[0.06]"
+                        : "bg-primary/[0.02] dark:bg-primary/[0.04] hover:bg-primary/[0.05] dark:hover:bg-primary/[0.08]",
                   )}
-                  onClick={() => handleOpenJob(job)}
+                  onClick={() => {
+                    if (linkMode) {
+                      setSelectedJobs((prev) => prev.includes(job.id) ? prev.filter((id) => id !== job.id) : [...prev, job.id]);
+                    } else {
+                      handleOpenJob(job);
+                    }
+                  }}
                 >
                   {/* Star */}
                   <TableCell onClick={(e) => e.stopPropagation()}>
@@ -292,7 +350,14 @@ export default function DemoWorklist() {
                       variant="ghost"
                       size="sm"
                       className="h-7 w-7 p-0"
-                      onClick={() => dispatch({ type: "TOGGLE_FLAG", jobId: job.id })}
+                      onClick={() => {
+                        if (isFlagged) {
+                          dispatch({ type: "TOGGLE_FLAG", jobId: job.id });
+                        } else {
+                          setFlagDialogJobId(job.id);
+                          setFlagNote("");
+                        }
+                      }}
                     >
                       <Star className={cn("h-4 w-4", isFlagged ? "fill-yellow-500 text-yellow-500" : "text-muted-foreground")} />
                     </Button>
@@ -304,6 +369,16 @@ export default function DemoWorklist() {
                       <span className="font-medium truncate">
                         {job.patientFirstName} {job.patientLastName}
                       </span>
+                      {linkedJobIds.has(job.id) && (
+                        <span
+                          className="inline-flex items-center gap-0.5 text-[10px] cursor-pointer"
+                          style={{ color: "hsl(var(--primary))" }}
+                          title="Linked to other jobs"
+                          onClick={(e) => { e.stopPropagation(); handleOpenJob(job); }}
+                        >
+                          <Link2 className="h-3 w-3" />
+                        </span>
+                      )}
                       {job.isRedoJob && (
                         <Badge className="text-[11px] px-1.5 py-0 h-5 border-0 bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
                           REDO
@@ -401,6 +476,43 @@ export default function DemoWorklist() {
           </TableBody>
         </Table>
       </div>
+
+      {/* Flag dialog — requires a note */}
+      <Dialog open={!!flagDialogJobId} onOpenChange={(open) => { if (!open) setFlagDialogJobId(null); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Flag as Important</DialogTitle>
+          </DialogHeader>
+          <div className="py-2">
+            <p className="text-sm text-muted-foreground mb-2">
+              Add a note explaining why this job is important.
+            </p>
+            <Textarea
+              value={flagNote}
+              onChange={(e) => setFlagNote(e.target.value)}
+              placeholder="e.g. Patient traveling next week — needs rush"
+              rows={3}
+              autoFocus
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setFlagDialogJobId(null)}>Cancel</Button>
+            <Button
+              disabled={!flagNote.trim()}
+              onClick={() => {
+                if (flagDialogJobId && flagNote.trim()) {
+                  dispatch({ type: "TOGGLE_FLAG", jobId: flagDialogJobId, note: flagNote.trim() });
+                  setFlagDialogJobId(null);
+                  setFlagNote("");
+                }
+              }}
+            >
+              <Star className="h-4 w-4 mr-1.5" />
+              Flag as Important
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

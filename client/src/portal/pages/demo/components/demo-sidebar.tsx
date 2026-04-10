@@ -10,6 +10,7 @@ import {
   Star,
   Bell,
   SlidersHorizontal,
+  Tablet,
   PanelLeft,
   ChevronRight,
 } from "lucide-react";
@@ -50,6 +51,7 @@ export default function DemoSidebar() {
   ];
 
   const bottomMenuItems = [
+    { id: "tablet", label: "Tablet View", icon: Tablet },
     { id: "notification-rules", label: "Overdue Rules", icon: Bell },
     { id: "settings", label: "Settings", icon: SlidersHorizontal },
   ];

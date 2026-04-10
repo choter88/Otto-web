@@ -67,7 +67,12 @@ type DemoAction =
   | { type: "UPDATE_CUSTOM_COLUMN"; jobId: string; columnId: string; value: any }
   | { type: "ADD_COMMENT"; jobId: string; content: string }
   | { type: "TOGGLE_FLAG"; jobId: string; note?: string }
-  | { type: "UPDATE_FLAG_NOTE"; jobId: string; note: string };
+  | { type: "UPDATE_FLAG_NOTE"; jobId: string; note: string }
+  | { type: "ADD_CUSTOM_STATUS"; item: { id: string; label: string; color: string; hsl: string; order: number } }
+  | { type: "ADD_CUSTOM_JOB_TYPE"; item: { id: string; label: string; color: string; hsl: string; order: number } }
+  | { type: "ADD_CUSTOM_DESTINATION"; item: { id: string; label: string; color: string; hsl: string; order: number } }
+  | { type: "ADD_CUSTOM_COLUMN"; column: { id: string; name: string; type: "text" | "select" | "number" | "date"; options?: string[] } }
+  | { type: "LINK_JOBS"; jobIds: string[] };
 
 function demoReducer(state: DemoState, action: DemoAction): DemoState {
   switch (action.type) {
@@ -164,6 +169,78 @@ function demoReducer(state: DemoState, action: DemoAction): DemoState {
             ? { ...f, importantNote: action.note, importantNoteUpdatedAt: Date.now() }
             : f,
         ),
+      };
+    }
+
+    case "ADD_CUSTOM_STATUS": {
+      return {
+        ...state,
+        officeSettings: {
+          ...state.officeSettings,
+          customStatuses: [...state.officeSettings.customStatuses, action.item],
+        },
+      };
+    }
+
+    case "ADD_CUSTOM_JOB_TYPE": {
+      return {
+        ...state,
+        officeSettings: {
+          ...state.officeSettings,
+          customJobTypes: [...state.officeSettings.customJobTypes, action.item],
+        },
+      };
+    }
+
+    case "ADD_CUSTOM_DESTINATION": {
+      return {
+        ...state,
+        officeSettings: {
+          ...state.officeSettings,
+          customOrderDestinations: [...state.officeSettings.customOrderDestinations, action.item],
+        },
+      };
+    }
+
+    case "ADD_CUSTOM_COLUMN": {
+      return {
+        ...state,
+        officeSettings: {
+          ...state.officeSettings,
+          customColumns: [
+            ...state.officeSettings.customColumns,
+            {
+              ...action.column,
+              active: true,
+              editableInWorklist: true,
+              order: state.officeSettings.customColumns.length + 1,
+            },
+          ],
+        },
+      };
+    }
+
+    case "LINK_JOBS": {
+      if (action.jobIds.length < 2) return state;
+      // Check if any selected job is already in a group — merge
+      const existingGroup = state.linkedGroups.find((g) =>
+        action.jobIds.some((id) => g.jobIds.includes(id)),
+      );
+      if (existingGroup) {
+        const mergedArr = Array.from(new Set(existingGroup.jobIds.concat(action.jobIds)));
+        return {
+          ...state,
+          linkedGroups: state.linkedGroups.map((g) =>
+            g.id === existingGroup.id ? { ...g, jobIds: mergedArr } : g,
+          ),
+        };
+      }
+      return {
+        ...state,
+        linkedGroups: [
+          ...state.linkedGroups,
+          { id: `group-demo-${Date.now()}`, jobIds: action.jobIds },
+        ],
       };
     }
 

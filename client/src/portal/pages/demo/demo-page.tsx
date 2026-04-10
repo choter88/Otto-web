@@ -9,6 +9,7 @@ import DemoPastJobs from "./components/demo-past-jobs";
 import DemoOverdue from "./components/demo-overdue";
 import DemoNotificationRules from "./components/demo-notification-rules";
 import DemoSettingsViewer from "./components/demo-settings-viewer";
+import DemoTabletView from "./components/demo-tablet-view";
 import DemoJobDetailSheet from "./components/demo-job-detail-sheet";
 
 function DemoContent() {
@@ -19,6 +20,7 @@ function DemoContent() {
     important: "Important",
     past: "Past Jobs",
     overdue: "Overdue",
+    tablet: "Tablet View",
     "notification-rules": "Overdue Rules",
     settings: "Settings",
   };
@@ -30,13 +32,14 @@ function DemoContent() {
         <DemoSidebar />
         <main className="flex-1 overflow-y-auto">
           <div className="p-6">
-            {activeTab !== "notification-rules" && activeTab !== "settings" && (
+            {activeTab !== "notification-rules" && activeTab !== "settings" && activeTab !== "tablet" && (
               <h1 className="text-xl font-bold mb-4">{titles[activeTab] || "Worklist"}</h1>
             )}
             {activeTab === "all" && <DemoWorklist />}
             {activeTab === "important" && <DemoImportant />}
             {activeTab === "past" && <DemoPastJobs />}
             {activeTab === "overdue" && <DemoOverdue />}
+            {activeTab === "tablet" && <DemoTabletView />}
             {activeTab === "notification-rules" && <DemoNotificationRules />}
             {activeTab === "settings" && <DemoSettingsViewer />}
           </div>
