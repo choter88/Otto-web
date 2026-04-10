@@ -60,7 +60,7 @@ function EditableCell({ value, columnType, options, onSave }: EditableCellProps)
 
   if (columnType === "select" && options && options.length > 0) {
     return (
-      <Select value={String(value ?? "")} onValueChange={(v) => { if (v !== (value ?? "")) onSave(v || null); }}>
+      <Select value={value ?? "__none__"} onValueChange={(v) => { const next = v === "__none__" ? null : v; if (next !== (value ?? null)) onSave(next); }}>
         <SelectTrigger
           className="w-auto border-none p-0 h-auto min-h-0 focus:ring-0 focus:ring-offset-0 shadow-none"
           onClick={(e) => e.stopPropagation()}
@@ -70,7 +70,7 @@ function EditableCell({ value, columnType, options, onSave }: EditableCellProps)
           </span>
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="">(none)</SelectItem>
+          <SelectItem value="__none__">(none)</SelectItem>
           {options.map((opt) => <SelectItem key={opt} value={opt}>{opt}</SelectItem>)}
         </SelectContent>
       </Select>
