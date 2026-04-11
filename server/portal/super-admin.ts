@@ -10,7 +10,7 @@ import {
   portalOfficeDailyActivity,
   portalOfficeRawEvents,
 } from "@shared/schema";
-import { and, count, desc, asc, eq, gte, like, isNull, isNotNull, sql } from "drizzle-orm";
+import { and, count, desc, asc, eq, gte, lte, like, isNull, isNotNull, sql } from "drizzle-orm";
 import { requireSuperAdmin } from "./auth";
 
 export function createSuperAdminRouter(): Router {
@@ -383,14 +383,22 @@ export function createSuperAdminRouter(): Router {
   // ── Usage Analytics Endpoints ─────────────────────────────────────────
 
   // GET /portal/api/super-admin/usage/trends?days=30&officeId=xxx
-  // Returns aggregate daily activity across all offices (or a single office if officeId provided)
+  // Also supports: ?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD for custom ranges
   router.get("/usage/trends", async (req, res) => {
     try {
-      const days = Math.min(Number(req.query.days) || 30, 90);
-      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+      let since: string;
+      let until: string | undefined;
+      if (typeof req.query.startDate === "string" && typeof req.query.endDate === "string") {
+        since = req.query.startDate;
+        until = req.query.endDate;
+      } else {
+        const days = Math.min(Number(req.query.days) || 30, 365);
+        since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+      }
       const officeId = typeof req.query.officeId === "string" ? req.query.officeId : undefined;
 
       const conditions = [gte(portalOfficeDailyActivity.date, since)];
+      if (until) conditions.push(lte(portalOfficeDailyActivity.date, until));
       if (officeId) conditions.push(eq(portalOfficeDailyActivity.officeId, officeId));
 
       const rows = await db
@@ -428,14 +436,22 @@ export function createSuperAdminRouter(): Router {
   });
 
   // GET /portal/api/super-admin/usage/features?days=30&officeId=xxx
-  // Returns total action counts by feature across all offices (or a single office if officeId provided)
+  // Also supports: ?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD for custom ranges
   router.get("/usage/features", async (req, res) => {
     try {
-      const days = Math.min(Number(req.query.days) || 30, 90);
-      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+      let since: string;
+      let until: string | undefined;
+      if (typeof req.query.startDate === "string" && typeof req.query.endDate === "string") {
+        since = req.query.startDate;
+        until = req.query.endDate;
+      } else {
+        const days = Math.min(Number(req.query.days) || 30, 365);
+        since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+      }
       const officeId = typeof req.query.officeId === "string" ? req.query.officeId : undefined;
 
       const conditions = [gte(portalOfficeDailyActivity.date, since)];
+      if (until) conditions.push(lte(portalOfficeDailyActivity.date, until));
       if (officeId) conditions.push(eq(portalOfficeDailyActivity.officeId, officeId));
 
       const rows = await db
@@ -654,14 +670,22 @@ export function createSuperAdminRouter(): Router {
   // ── Job Volume Endpoint ──────────────────────────────────────────────
 
   // GET /portal/api/super-admin/usage/job-volume?days=30&officeId=xxx
-  // Returns daily job_created counts per office (or all offices aggregated)
+  // Also supports: ?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD for custom ranges
   router.get("/usage/job-volume", async (req, res) => {
     try {
-      const days = Math.min(Number(req.query.days) || 30, 90);
-      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+      let since: string;
+      let until: string | undefined;
+      if (typeof req.query.startDate === "string" && typeof req.query.endDate === "string") {
+        since = req.query.startDate;
+        until = req.query.endDate;
+      } else {
+        const days = Math.min(Number(req.query.days) || 30, 365);
+        since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+      }
       const officeId = typeof req.query.officeId === "string" ? req.query.officeId : undefined;
 
       const conditions = [gte(portalOfficeDailyActivity.date, since)];
+      if (until) conditions.push(lte(portalOfficeDailyActivity.date, until));
       if (officeId) conditions.push(eq(portalOfficeDailyActivity.officeId, officeId));
 
       const rows = await db

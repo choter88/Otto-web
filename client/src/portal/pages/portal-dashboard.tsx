@@ -1124,6 +1124,18 @@ export default function PortalDashboard() {
               <CreditCard className="h-4 w-4 mr-1" />
               Billing
             </Button>
+            {user?.isSuperAdmin && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setLocation("/super-admin")}
+                data-testid="button-header-platform-admin"
+                className="border-indigo-200 text-indigo-600 hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-400 dark:hover:bg-indigo-950"
+              >
+                <Shield className="h-4 w-4 mr-1" />
+                Platform Admin
+              </Button>
+            )}
             <span className="text-sm text-gray-600 dark:text-gray-400" data-testid="text-user-email">{user?.email}</span>
             <Button variant="ghost" size="sm" onClick={logout} data-testid="button-logout">
               <LogOut className="h-4 w-4 mr-1" />

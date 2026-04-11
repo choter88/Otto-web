@@ -464,28 +464,49 @@ function DeleteConfirmModal({
 
 // --- Feature name formatting ---
 const FEATURE_LABELS: Record<string, string> = {
+  // Navigation
   tab_worklist: "Worklist",
   tab_important: "Important",
   tab_past_jobs: "Past Jobs",
   tab_overdue: "Overdue",
   tab_analytics: "Analytics",
   tab_team: "Team",
+  // Jobs
   job_created: "Job Created",
   job_updated: "Job Updated",
   job_status_changed: "Status Changed",
   job_archived: "Job Archived",
   job_deleted: "Job Deleted",
   job_bulk_update: "Bulk Update",
+  job_restored: "Job Restored",
+  job_linked: "Jobs Linked",
+  job_unlinked: "Job Unlinked",
+  // Job detail views
+  job_detail_viewed: "Detail Opened",
+  job_detail_tab_overview: "Detail: Overview",
+  job_detail_tab_comments: "Detail: Comments",
+  job_detail_tab_related: "Detail: Related",
+  // Comments
   comment_added: "Comment Added",
   comment_edited: "Comment Edited",
   comment_deleted: "Comment Deleted",
+  // Custom columns
+  custom_column_edited: "Column Edited",
+  // Search & Import
   search_performed: "Search",
   csv_import_completed: "CSV Import",
+  // Auth
   user_login: "Login",
   user_logout: "Logout",
+  // Flags
   job_flagged: "Flagged",
   job_unflagged: "Unflagged",
+  // Settings
   settings_changed: "Settings Changed",
+  // Notification rules
+  notification_rule_created: "Rule Created",
+  notification_rule_updated: "Rule Updated",
+  notification_rule_deleted: "Rule Deleted",
 };
 
 function featureLabel(key: string): string {
@@ -500,19 +521,82 @@ type JobVolumeData = {
   byOffice: Array<{ officeId: string; officeName: string; total: number }>;
 };
 
+function useDateRange(initial: number = 30) {
+  const [preset, setPreset] = useState<string>(String(initial));
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+
+  const isCustom = preset === "custom";
+  const days = isCustom ? 0 : Number(preset);
+
+  const queryParam = isCustom && startDate && endDate
+    ? `&startDate=${startDate}&endDate=${endDate}`
+    : `&days=${days}`;
+
+  const rangeLabel = isCustom && startDate && endDate
+    ? `${startDate} to ${endDate}`
+    : `${days} day${days !== 1 ? "s" : ""}`;
+
+  return { preset, setPreset, startDate, setStartDate, endDate, setEndDate, isCustom, days, queryParam, rangeLabel };
+}
+
+function TimeRangeSelector({ preset, onPresetChange, startDate, endDate, onStartDateChange, onEndDateChange }: {
+  preset: string;
+  onPresetChange: (v: string) => void;
+  startDate: string;
+  endDate: string;
+  onStartDateChange: (v: string) => void;
+  onEndDateChange: (v: string) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <select
+        value={preset}
+        onChange={(e) => onPresetChange(e.target.value)}
+        className="text-xs border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-600"
+      >
+        <option value="1">1 day</option>
+        <option value="7">7 days</option>
+        <option value="14">14 days</option>
+        <option value="30">30 days</option>
+        <option value="90">90 days</option>
+        <option value="custom">Custom range</option>
+      </select>
+      {preset === "custom" && (
+        <>
+          <input
+            type="date"
+            value={startDate}
+            onChange={(e) => onStartDateChange(e.target.value)}
+            className="text-xs border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-600"
+          />
+          <span className="text-xs text-gray-400">to</span>
+          <input
+            type="date"
+            value={endDate}
+            onChange={(e) => onEndDateChange(e.target.value)}
+            className="text-xs border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-600"
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
 function JobVolumeSection({ offices }: { offices: OfficeRow[] }) {
-  const [days, setDays] = useState(30);
+  const range = useDateRange(30);
   const [officeId, setOfficeId] = useState("all");
   const officeParam = officeId !== "all" ? `&officeId=${officeId}` : "";
 
   const { data } = useQuery<JobVolumeData>({
-    queryKey: ["/portal/api/super-admin/usage/job-volume", days, officeId],
+    queryKey: ["/portal/api/super-admin/usage/job-volume", range.queryParam, officeId],
     queryFn: async () => {
-      const res = await fetch(`/portal/api/super-admin/usage/job-volume?days=${days}${officeParam}`, { credentials: "include" });
+      const res = await fetch(`/portal/api/super-admin/usage/job-volume?${range.queryParam.slice(1)}${officeParam}`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to load");
       return res.json();
     },
     refetchInterval: 60000,
+    enabled: !range.isCustom || (!!range.startDate && !!range.endDate),
   });
 
   const daily = data?.daily ?? [];
@@ -520,7 +604,7 @@ function JobVolumeSection({ offices }: { offices: OfficeRow[] }) {
   const byOffice = data?.byOffice ?? [];
 
   return (
-    <div className="space-y-4 mb-8">
+    <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
           <TrendingUp className="h-5 w-5 text-emerald-500" />
@@ -537,16 +621,14 @@ function JobVolumeSection({ offices }: { offices: OfficeRow[] }) {
               <option key={o.id} value={o.id}>{o.name}</option>
             ))}
           </select>
-          <select
-            value={days}
-            onChange={(e) => setDays(Number(e.target.value))}
-            className="text-xs border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-600"
-          >
-            <option value={7}>7 days</option>
-            <option value={14}>14 days</option>
-            <option value={30}>30 days</option>
-            <option value={90}>90 days</option>
-          </select>
+          <TimeRangeSelector
+            preset={range.preset}
+            onPresetChange={range.setPreset}
+            startDate={range.startDate}
+            endDate={range.endDate}
+            onStartDateChange={range.setStartDate}
+            onEndDateChange={range.setEndDate}
+          />
         </div>
       </div>
 
@@ -554,7 +636,7 @@ function JobVolumeSection({ offices }: { offices: OfficeRow[] }) {
         {/* Total jobs metric */}
         <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
           <div className="text-3xl font-bold text-gray-900 tabular-nums">{totalJobs}</div>
-          <div className="text-xs text-gray-500 mt-1">Jobs created in last {days} days</div>
+          <div className="text-xs text-gray-500 mt-1">Jobs created in {range.rangeLabel}</div>
         </div>
 
         {/* Daily trend chart */}
@@ -610,37 +692,42 @@ type TrendPoint = { date: string; totalActions: number; activeUsers: number; ses
 type FeatureEntry = { feature: string; count: number };
 
 function UsageSection({ offices }: { offices: OfficeRow[] }) {
-  const [days, setDays] = useState(30);
+  const range = useDateRange(30);
   const [officeId, setOfficeId] = useState("all");
 
   const officeParam = officeId !== "all" ? `&officeId=${officeId}` : "";
+  const enabled = !range.isCustom || (!!range.startDate && !!range.endDate);
 
   const trendsQuery = useQuery<{ trends: TrendPoint[] }>({
-    queryKey: ["/portal/api/super-admin/usage/trends", days, officeId],
+    queryKey: ["/portal/api/super-admin/usage/trends", range.queryParam, officeId],
     queryFn: async () => {
-      const res = await fetch(`/portal/api/super-admin/usage/trends?days=${days}${officeParam}`, { credentials: "include" });
+      const res = await fetch(`/portal/api/super-admin/usage/trends?${range.queryParam.slice(1)}${officeParam}`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to load");
       return res.json();
     },
     refetchInterval: 60000,
+    enabled,
   });
 
   const featuresQuery = useQuery<{ features: FeatureEntry[] }>({
-    queryKey: ["/portal/api/super-admin/usage/features", days, officeId],
+    queryKey: ["/portal/api/super-admin/usage/features", range.queryParam, officeId],
     queryFn: async () => {
-      const res = await fetch(`/portal/api/super-admin/usage/features?days=${days}${officeParam}`, { credentials: "include" });
+      const res = await fetch(`/portal/api/super-admin/usage/features?${range.queryParam.slice(1)}${officeParam}`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to load");
       return res.json();
     },
     refetchInterval: 60000,
+    enabled,
   });
 
   const trends = trendsQuery.data?.trends ?? [];
-  const features = (featuresQuery.data?.features ?? []).slice(0, 12);
+  const features = featuresQuery.data?.features ?? []; // Show ALL features
   const hasData = trends.length > 0 || features.length > 0;
+  const featureChartHeight = Math.max(200, features.length * 22);
+  const totalEventCount = features.reduce((sum, f) => sum + f.count, 0);
 
   return (
-    <div className="space-y-4 mb-8">
+    <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
           <BarChart3 className="h-5 w-5 text-indigo-500" />
@@ -657,16 +744,14 @@ function UsageSection({ offices }: { offices: OfficeRow[] }) {
               <option key={o.id} value={o.id}>{o.name}</option>
             ))}
           </select>
-          <select
-            value={days}
-            onChange={(e) => setDays(Number(e.target.value))}
-            className="text-xs border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-600"
-          >
-            <option value={7}>7 days</option>
-            <option value={14}>14 days</option>
-            <option value={30}>30 days</option>
-            <option value={90}>90 days</option>
-          </select>
+          <TimeRangeSelector
+            preset={range.preset}
+            onPresetChange={range.setPreset}
+            startDate={range.startDate}
+            endDate={range.endDate}
+            onStartDateChange={range.setStartDate}
+            onEndDateChange={range.setEndDate}
+          />
         </div>
       </div>
 
@@ -675,8 +760,8 @@ function UsageSection({ offices }: { offices: OfficeRow[] }) {
           No usage data yet. Analytics will appear after desktop hosts check in.
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Activity Trends */}
+        <div className="space-y-4">
+          {/* Activity Trends — full width */}
           <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
             <h3 className="text-sm font-medium text-gray-500 mb-4">Activity Trends</h3>
             <ResponsiveContainer width="100%" height={200}>
@@ -695,14 +780,19 @@ function UsageSection({ offices }: { offices: OfficeRow[] }) {
             </ResponsiveContainer>
           </div>
 
-          {/* Feature Adoption */}
+          {/* Feature Usage — full width, dynamic height, ALL features */}
           <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
-            <h3 className="text-sm font-medium text-gray-500 mb-4">Feature Usage (top 12)</h3>
-            <ResponsiveContainer width="100%" height={200}>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-medium text-gray-500">Feature Usage</h3>
+              <span className="text-xs text-gray-400">
+                {features.length} features &middot; {totalEventCount.toLocaleString()} total events
+              </span>
+            </div>
+            <ResponsiveContainer width="100%" height={featureChartHeight}>
               <BarChart data={features.map((f) => ({ ...f, label: featureLabel(f.feature) }))} layout="vertical">
                 <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" horizontal={false} />
                 <XAxis type="number" tick={{ fontSize: 10 }} />
-                <YAxis type="category" dataKey="label" tick={{ fontSize: 10 }} width={100} />
+                <YAxis type="category" dataKey="label" tick={{ fontSize: 10 }} width={120} />
                 <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e5e7eb" }} />
                 <Bar dataKey="count" name="Count" fill="#6366f1" radius={[0, 4, 4, 0]} />
               </BarChart>
@@ -873,10 +963,13 @@ function OfficesTable({ offices, onDelete }: { offices: OfficeRow[]; onDelete: (
 
 // --- Main Page ---
 
+type AdminTab = "overview" | "analytics" | "offices";
+
 export default function PortalSuperAdmin() {
   const { user, isLoading: authLoading } = usePortalAuth();
   const queryClient = useQueryClient();
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const [activeTab, setActiveTab] = useState<AdminTab>("overview");
 
   const overviewQuery = useQuery<OverviewData>({
     queryKey: ["/portal/api/super-admin/overview"],
@@ -927,10 +1020,17 @@ export default function PortalSuperAdmin() {
     return <Redirect to="/dashboard" />;
   }
 
+  const tabs: { id: AdminTab; label: string }[] = [
+    { id: "overview", label: "Overview" },
+    { id: "analytics", label: "Analytics" },
+    { id: "offices", label: "Offices" },
+  ];
+
   return (
     <div className="min-h-screen bg-gray-50">
       <PortalHeader />
       <main className="max-w-7xl mx-auto px-6 py-8">
+        {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Platform Admin</h1>
@@ -942,24 +1042,57 @@ export default function PortalSuperAdmin() {
           </div>
         </div>
 
-        {overviewQuery.data && <OverviewCards data={overviewQuery.data} />}
+        {/* Tab bar */}
+        <div className="border-b border-gray-200 mb-6">
+          <nav className="flex gap-6" aria-label="Admin sections">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
+                  activeTab === tab.id
+                    ? "border-indigo-600 text-indigo-600"
+                    : "border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+        </div>
 
-        <SlotOptimizationCard />
+        {/* Overview tab */}
+        {activeTab === "overview" && (
+          <div className="space-y-6">
+            {overviewQuery.data && <OverviewCards data={overviewQuery.data} />}
+            <SlotOptimizationCard />
+          </div>
+        )}
 
-        <JobVolumeSection offices={officesQuery.data?.offices ?? []} />
+        {/* Analytics tab */}
+        {activeTab === "analytics" && (
+          <div className="space-y-8">
+            <JobVolumeSection offices={officesQuery.data?.offices ?? []} />
+            <UsageSection offices={officesQuery.data?.offices ?? []} />
+          </div>
+        )}
 
-        <UsageSection offices={officesQuery.data?.offices ?? []} />
-
-        <h2 className="text-lg font-semibold text-gray-900 mb-4">All Offices</h2>
-        {officesQuery.data ? (
-          <OfficesTable
-            offices={officesQuery.data.offices}
-            onDelete={(id, name) => setDeleteTarget({ id, name })}
-          />
-        ) : officesQuery.isLoading ? (
-          <div className="text-gray-400 text-center py-12">Loading offices...</div>
-        ) : (
-          <div className="text-red-500 text-center py-12">Failed to load offices</div>
+        {/* Offices tab */}
+        {activeTab === "offices" && (
+          <div>
+            <h2 className="text-lg font-semibold text-gray-900 mb-4">All Offices</h2>
+            {officesQuery.data ? (
+              <OfficesTable
+                offices={officesQuery.data.offices}
+                onDelete={(id, name) => setDeleteTarget({ id, name })}
+              />
+            ) : officesQuery.isLoading ? (
+              <div className="text-gray-400 text-center py-12">Loading offices...</div>
+            ) : (
+              <div className="text-red-500 text-center py-12">Failed to load offices</div>
+            )}
+          </div>
         )}
       </main>
 
