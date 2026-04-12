@@ -266,12 +266,12 @@ export default function DemoJobDialog({ open, onOpenChange, editJob }: DemoJobDi
                     <Label>{col.name}</Label>
                     {col.type === "select" && col.options ? (
                       <Select
-                        value={customValues[col.id] ?? ""}
-                        onValueChange={(v) => setCustomValues((prev) => ({ ...prev, [col.id]: v || null }))}
+                        value={customValues[col.id] ?? "__none__"}
+                        onValueChange={(v) => setCustomValues((prev) => ({ ...prev, [col.id]: v === "__none__" ? null : v }))}
                       >
                         <SelectTrigger><SelectValue placeholder="Select..." /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="">(none)</SelectItem>
+                          <SelectItem value="__none__">(none)</SelectItem>
                           {col.options.map((opt) => (
                             <SelectItem key={opt} value={opt}>{opt}</SelectItem>
                           ))}
