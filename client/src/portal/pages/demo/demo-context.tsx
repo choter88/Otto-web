@@ -72,7 +72,8 @@ type DemoAction =
   | { type: "ADD_CUSTOM_JOB_TYPE"; item: { id: string; label: string; color: string; hsl: string; order: number } }
   | { type: "ADD_CUSTOM_DESTINATION"; item: { id: string; label: string; color: string; hsl: string; order: number } }
   | { type: "ADD_CUSTOM_COLUMN"; column: { id: string; name: string; type: "text" | "select" | "number" | "date"; options?: string[] } }
-  | { type: "LINK_JOBS"; jobIds: string[] };
+  | { type: "LINK_JOBS"; jobIds: string[] }
+  | { type: "CREATE_JOB"; job: import("./demo-types").DemoJob };
 
 function demoReducer(state: DemoState, action: DemoAction): DemoState {
   switch (action.type) {
@@ -217,6 +218,24 @@ function demoReducer(state: DemoState, action: DemoAction): DemoState {
             },
           ],
         },
+      };
+    }
+
+    case "CREATE_JOB": {
+      return {
+        ...state,
+        jobs: [action.job, ...state.jobs],
+        statusHistory: [
+          ...state.statusHistory,
+          {
+            id: `h-new-${action.job.id}`,
+            jobId: action.job.id,
+            oldStatus: null,
+            newStatus: action.job.status,
+            changedBy: state.currentUser.id,
+            changedAt: action.job.createdAt,
+          },
+        ],
       };
     }
 

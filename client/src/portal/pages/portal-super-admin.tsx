@@ -464,43 +464,43 @@ function DeleteConfirmModal({
 
 // --- Feature name formatting ---
 const FEATURE_LABELS: Record<string, string> = {
-  // Navigation
-  tab_worklist: "Worklist",
-  tab_important: "Important",
-  tab_past_jobs: "Past Jobs",
-  tab_overdue: "Overdue",
-  tab_analytics: "Analytics",
-  tab_team: "Team",
-  // Jobs
+  // Tab navigation (page views)
+  tab_worklist: "Tab: Worklist",
+  tab_important: "Tab: Important",
+  tab_past_jobs: "Tab: Past Jobs",
+  tab_overdue: "Tab: Overdue",
+  tab_analytics: "Tab: Analytics",
+  tab_team: "Tab: Team",
+  // Job actions
   job_created: "Job Created",
   job_updated: "Job Updated",
-  job_status_changed: "Status Changed",
+  job_status_changed: "Job Status Changed",
   job_archived: "Job Archived",
   job_deleted: "Job Deleted",
-  job_bulk_update: "Bulk Update",
+  job_bulk_update: "Job Bulk Update",
   job_restored: "Job Restored",
   job_linked: "Jobs Linked",
   job_unlinked: "Job Unlinked",
-  // Job detail views
-  job_detail_viewed: "Detail Opened",
-  job_detail_tab_overview: "Detail: Overview",
-  job_detail_tab_comments: "Detail: Comments",
-  job_detail_tab_related: "Detail: Related",
+  // Job detail panel
+  job_detail_viewed: "Detail: Opened",
+  job_detail_tab_overview: "Detail: Overview Tab",
+  job_detail_tab_comments: "Detail: Comments Tab",
+  job_detail_tab_related: "Detail: Related Tab",
   // Comments
   comment_added: "Comment Added",
   comment_edited: "Comment Edited",
   comment_deleted: "Comment Deleted",
   // Custom columns
-  custom_column_edited: "Column Edited",
+  custom_column_edited: "Custom Column Edited",
   // Search & Import
-  search_performed: "Search",
-  csv_import_completed: "CSV Import",
+  search_performed: "Search Performed",
+  csv_import_completed: "CSV Import Completed",
   // Auth
-  user_login: "Login",
-  user_logout: "Logout",
-  // Flags
-  job_flagged: "Flagged",
-  job_unflagged: "Unflagged",
+  user_login: "User Login",
+  user_logout: "User Logout",
+  // Job flagging
+  job_flagged: "Job Flagged",
+  job_unflagged: "Job Unflagged",
   // Settings
   settings_changed: "Settings Changed",
   // Notification rules

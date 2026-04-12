@@ -8,7 +8,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { Search, ChevronUp, ChevronDown, Star, MessageSquare, X, Type, List, Link2 } from "lucide-react";
+import { Search, Plus, ChevronUp, ChevronDown, Star, MessageSquare, X, Type, List, Link2 } from "lucide-react";
+import DemoJobDialog from "./demo-job-dialog";
 import { format } from "date-fns";
 import { getColorForBadge, getDefaultStatusColor, getDefaultJobTypeColor, getDefaultDestinationColor } from "@/lib/default-colors";
 import { cn } from "@/lib/utils";
@@ -123,6 +124,8 @@ export default function DemoWorklist() {
   // Flag dialog
   const [flagDialogJobId, setFlagDialogJobId] = useState<string | null>(null);
   const [flagNote, setFlagNote] = useState("");
+  // New job dialog
+  const [jobDialogOpen, setJobDialogOpen] = useState(false);
   // Link mode
   const [linkMode, setLinkMode] = useState(false);
   const [selectedJobs, setSelectedJobs] = useState<string[]>([]);
@@ -207,6 +210,15 @@ export default function DemoWorklist() {
             className="pl-8 h-8 w-56 text-sm"
           />
         </div>
+
+        <Button
+          size="sm"
+          className="h-8 text-xs"
+          onClick={() => setJobDialogOpen(true)}
+        >
+          <Plus className="mr-1.5 h-3.5 w-3.5" />
+          New Job
+        </Button>
 
         {/* Link mode toggle */}
         <Button
@@ -513,6 +525,9 @@ export default function DemoWorklist() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* New Job dialog */}
+      <DemoJobDialog open={jobDialogOpen} onOpenChange={setJobDialogOpen} />
     </div>
   );
 }
