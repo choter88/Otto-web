@@ -721,8 +721,20 @@ function UsageSection({ offices }: { offices: OfficeRow[] }) {
   });
 
   const trends = trendsQuery.data?.trends ?? [];
-  const features = featuresQuery.data?.features ?? []; // Show ALL features
-  const hasData = trends.length > 0 || features.length > 0;
+  // Merge API data with all known features so 0-count ones still appear
+  const rawFeatures = featuresQuery.data?.features ?? [];
+  const features = (() => {
+    const countMap = new Map(rawFeatures.map((f) => [f.feature, f.count]));
+    const allKeys = Object.keys(FEATURE_LABELS);
+    // Add any API keys not in FEATURE_LABELS (future-proofing)
+    for (const f of rawFeatures) {
+      if (!allKeys.includes(f.feature)) allKeys.push(f.feature);
+    }
+    return allKeys
+      .map((key) => ({ feature: key, count: countMap.get(key) || 0 }))
+      .sort((a, b) => b.count - a.count);
+  })();
+  const hasData = trends.length > 0 || rawFeatures.length > 0;
   const featureChartHeight = Math.max(200, features.length * 22);
   const totalEventCount = features.reduce((sum, f) => sum + f.count, 0);
 
