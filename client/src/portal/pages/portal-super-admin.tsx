@@ -15,7 +15,7 @@ import {
   Trash2,
   BarChart3,
 } from "lucide-react";
-import { LineChart, Line, BarChart, Bar, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
+import { LineChart, Line, BarChart, Bar, Cell, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 
 // --- Types ---
 
@@ -691,9 +691,12 @@ function JobVolumeSection({ offices }: { offices: OfficeRow[] }) {
 type TrendPoint = { date: string; totalActions: number; activeUsers: number; sessions: number };
 type FeatureEntry = { feature: string; count: number };
 
+type FeatureTrendData = { feature: string; daily: Array<{ date: string; count: number }>; totalCount: number; avgDaily: number };
+
 function UsageSection({ offices }: { offices: OfficeRow[] }) {
   const range = useDateRange(30);
   const [officeId, setOfficeId] = useState("all");
+  const [selectedFeature, setSelectedFeature] = useState<string | null>(null);
 
   const officeParam = officeId !== "all" ? `&officeId=${officeId}` : "";
   const enabled = !range.isCustom || (!!range.startDate && !!range.endDate);
@@ -718,6 +721,16 @@ function UsageSection({ offices }: { offices: OfficeRow[] }) {
     },
     refetchInterval: 60000,
     enabled,
+  });
+
+  const featureTrendQuery = useQuery<FeatureTrendData>({
+    queryKey: ["/portal/api/super-admin/usage/feature-trend", selectedFeature, range.queryParam, officeId],
+    queryFn: async () => {
+      const res = await fetch(`/portal/api/super-admin/usage/feature-trend?feature=${selectedFeature}${range.queryParam}${officeParam}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load");
+      return res.json();
+    },
+    enabled: !!selectedFeature && enabled,
   });
 
   const trends = trendsQuery.data?.trends ?? [];
@@ -792,24 +805,87 @@ function UsageSection({ offices }: { offices: OfficeRow[] }) {
             </ResponsiveContainer>
           </div>
 
-          {/* Feature Usage — full width, dynamic height, ALL features */}
+          {/* Feature Usage — full width, dynamic height, ALL features, clickable */}
           <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-medium text-gray-500">Feature Usage</h3>
-              <span className="text-xs text-gray-400">
-                {features.length} features &middot; {totalEventCount.toLocaleString()} total events
-              </span>
+              <div className="flex items-center gap-3">
+                {selectedFeature && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFeature(null)}
+                    className="text-xs text-indigo-600 hover:text-indigo-800 font-medium"
+                  >
+                    Clear selection
+                  </button>
+                )}
+                <span className="text-xs text-gray-400">
+                  {features.length} features &middot; {totalEventCount.toLocaleString()} total events
+                </span>
+              </div>
             </div>
+            <p className="text-xs text-gray-400 mb-3">Click a feature to see its daily trend below.</p>
             <ResponsiveContainer width="100%" height={featureChartHeight}>
-              <BarChart data={features.map((f) => ({ ...f, label: featureLabel(f.feature) }))} layout="vertical">
+              <BarChart
+                data={features.map((f) => ({ ...f, label: featureLabel(f.feature) }))}
+                layout="vertical"
+                onClick={(state) => {
+                  if (state?.activePayload?.[0]?.payload?.feature) {
+                    const clicked = state.activePayload[0].payload.feature;
+                    setSelectedFeature(clicked === selectedFeature ? null : clicked);
+                  }
+                }}
+                style={{ cursor: "pointer" }}
+              >
                 <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" horizontal={false} />
                 <XAxis type="number" tick={{ fontSize: 10 }} />
                 <YAxis type="category" dataKey="label" tick={{ fontSize: 10 }} width={120} />
                 <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e5e7eb" }} />
-                <Bar dataKey="count" name="Count" fill="#6366f1" radius={[0, 4, 4, 0]} />
+                <Bar dataKey="count" name="Count" radius={[0, 4, 4, 0]}>
+                  {features.map((f) => (
+                    <Cell
+                      key={f.feature}
+                      fill={f.feature === selectedFeature ? "#4338ca" : "#6366f1"}
+                      fillOpacity={selectedFeature && f.feature !== selectedFeature ? 0.4 : 1}
+                    />
+                  ))}
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
+
+          {/* Selected feature daily trend */}
+          {selectedFeature && (
+            <div className="bg-white rounded-xl border-2 border-indigo-200 p-5 shadow-sm">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-medium text-gray-900 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-indigo-600 inline-block" />
+                  {featureLabel(selectedFeature)} — Daily Trend
+                </h3>
+                {featureTrendQuery.data && (
+                  <div className="flex items-center gap-4 text-xs text-gray-500">
+                    <span>Total: <strong className="text-gray-900">{featureTrendQuery.data.totalCount.toLocaleString()}</strong></span>
+                    <span>Avg/day: <strong className="text-gray-900">{featureTrendQuery.data.avgDaily}</strong></span>
+                  </div>
+                )}
+              </div>
+              {featureTrendQuery.isLoading ? (
+                <div className="h-[180px] flex items-center justify-center text-sm text-gray-400">Loading trend data...</div>
+              ) : featureTrendQuery.data?.daily?.length ? (
+                <ResponsiveContainer width="100%" height={180}>
+                  <BarChart data={featureTrendQuery.data.daily}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                    <XAxis dataKey="date" tick={{ fontSize: 10 }} tickFormatter={(d) => d.slice(5)} />
+                    <YAxis tick={{ fontSize: 10 }} width={35} allowDecimals={false} />
+                    <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e5e7eb" }} labelFormatter={(d) => d} />
+                    <Bar dataKey="count" name={featureLabel(selectedFeature)} fill="#4338ca" radius={[3, 3, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="h-[180px] flex items-center justify-center text-sm text-gray-400">No data for this feature in the selected range.</div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

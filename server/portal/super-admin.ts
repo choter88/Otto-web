@@ -478,6 +478,57 @@ export function createSuperAdminRouter(): Router {
     }
   });
 
+  // GET /portal/api/super-admin/usage/feature-trend?feature=tab_worklist&days=30&officeId=xxx
+  // Returns daily trend for a single feature type
+  router.get("/usage/feature-trend", async (req, res) => {
+    try {
+      const feature = typeof req.query.feature === "string" ? req.query.feature : "";
+      if (!feature) return res.status(400).json({ error: "feature parameter is required" });
+
+      let since: string;
+      let until: string | undefined;
+      if (typeof req.query.startDate === "string" && typeof req.query.endDate === "string") {
+        since = req.query.startDate;
+        until = req.query.endDate;
+      } else {
+        const days = Math.min(Number(req.query.days) || 30, 365);
+        since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+      }
+      const officeId = typeof req.query.officeId === "string" ? req.query.officeId : undefined;
+
+      const conditions = [gte(portalOfficeDailyActivity.date, since)];
+      if (until) conditions.push(lte(portalOfficeDailyActivity.date, until));
+      if (officeId) conditions.push(eq(portalOfficeDailyActivity.officeId, officeId));
+
+      const rows = await db
+        .select({
+          date: portalOfficeDailyActivity.date,
+          actionCounts: portalOfficeDailyActivity.actionCounts,
+        })
+        .from(portalOfficeDailyActivity)
+        .where(and(...conditions))
+        .orderBy(portalOfficeDailyActivity.date);
+
+      const dayMap = new Map<string, number>();
+      let totalCount = 0;
+      for (const row of rows) {
+        const counts = (row.actionCounts && typeof row.actionCounts === "object") ? row.actionCounts as Record<string, number> : {};
+        const val = Number(counts[feature]) || 0;
+        dayMap.set(row.date, (dayMap.get(row.date) || 0) + val);
+        totalCount += val;
+      }
+
+      const daily = Array.from(dayMap.entries())
+        .map(([date, count]) => ({ date, count }))
+        .sort((a, b) => a.date.localeCompare(b.date));
+
+      res.json({ feature, daily, totalCount, avgDaily: daily.length > 0 ? Math.round(totalCount / daily.length * 100) / 100 : 0 });
+    } catch (error: any) {
+      console.error("[super-admin] feature trend error:", error?.message);
+      res.status(500).json({ error: "Failed to load feature trend" });
+    }
+  });
+
   // GET /portal/api/super-admin/offices/:officeId/usage?days=30
   // Returns daily activity for a single office
   router.get("/offices/:officeId/usage", async (req, res) => {
