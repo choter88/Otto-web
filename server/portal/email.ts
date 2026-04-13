@@ -357,3 +357,89 @@ export async function sendCancellationEmail(
     console.error("[email] sendCancellationEmail failed:", err);
   }
 }
+
+/** Send grace period warning after trial has expired but before account is disabled */
+export async function sendTrialGracePeriodEmail(
+  to: string,
+  officeName: string,
+  daysLeft: number,
+  firstName?: string | null,
+) {
+  try {
+    const { client, from } = await getResendClient();
+    const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
+    const billingUrl = `${appOrigin()}/portal/billing`;
+
+    await client.emails.send({
+      from,
+      to,
+      subject: `Your Otto trial has expired \u2014 ${daysLeft} day${daysLeft !== 1 ? "s" : ""} to subscribe`,
+      html: emailHtml(`
+        <p style="font-size:16px;line-height:1.5;color:#111827;margin:0 0 16px;">${greeting}</p>
+        <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 8px;">
+          Your free trial for <strong>${officeName}</strong> has expired. Your office is still functional, but you have
+          <strong>${daysLeft} day${daysLeft !== 1 ? "s" : ""}</strong> left before access is disabled.
+        </p>
+        <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 8px;">
+          Subscribe now to keep your team using Otto without interruption:
+        </p>
+        <div style="text-align:center;">
+          ${ctaButton(billingUrl, "Add Payment Method")}
+        </div>
+        <p style="font-size:13px;line-height:1.5;color:#6b7280;margin:24px 0 0;">
+          Your data is safe regardless \u2014 nothing is deleted. You can subscribe anytime to restore full access.
+        </p>
+      `),
+      text: `${greeting}\n\nYour free trial for ${officeName} has expired. You have ${daysLeft} day${daysLeft !== 1 ? "s" : ""} left before access is disabled.\n\nSubscribe now: ${billingUrl}\n\nYour data is safe.`,
+    });
+    console.log(`[email] Sent trial grace period warning to ${to} (${daysLeft}d left)`);
+  } catch (err) {
+    console.error("[email] sendTrialGracePeriodEmail failed:", err);
+  }
+}
+
+/** Send notification when an office has been disabled (trial expired or payment failed) */
+export async function sendAccountDisabledEmail(
+  to: string,
+  officeName: string,
+  reason: "trial_expired" | "payment_failed",
+  firstName?: string | null,
+) {
+  try {
+    const { client, from } = await getResendClient();
+    const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
+    const billingUrl = `${appOrigin()}/portal/billing`;
+
+    const reasonText = reason === "trial_expired"
+      ? "your free trial period has ended"
+      : "your payment could not be processed after multiple attempts";
+
+    const ctaLabel = reason === "trial_expired" ? "Subscribe Now" : "Update Payment Method";
+
+    await client.emails.send({
+      from,
+      to,
+      subject: "Your Otto office has been disabled",
+      html: emailHtml(`
+        <p style="font-size:16px;line-height:1.5;color:#111827;margin:0 0 16px;">${greeting}</p>
+        <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 8px;">
+          Your Otto office <strong>${officeName}</strong> has been disabled because ${reasonText}.
+          Your team can no longer create or update jobs until this is resolved.
+        </p>
+        <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 8px;">
+          <strong>Your data is completely safe.</strong> Nothing has been deleted. Resolve this to restore full access immediately:
+        </p>
+        <div style="text-align:center;">
+          ${ctaButton(billingUrl, ctaLabel)}
+        </div>
+        <p style="font-size:13px;line-height:1.5;color:#6b7280;margin:24px 0 0;">
+          If you have any questions, reply to this email \u2014 we're here to help.
+        </p>
+      `),
+      text: `${greeting}\n\nYour Otto office ${officeName} has been disabled because ${reasonText}.\n\nYour data is safe. Restore access: ${billingUrl}`,
+    });
+    console.log(`[email] Sent account disabled email to ${to} (reason: ${reason})`);
+  } catch (err) {
+    console.error("[email] sendAccountDisabledEmail failed:", err);
+  }
+}

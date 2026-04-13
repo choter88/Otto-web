@@ -280,6 +280,7 @@ export const portalUsers = pgTable("portal_users", {
   emailVerifiedAt: timestamp("email_verified_at"),
   emailVerificationTokenHash: text("email_verification_token_hash"),
   emailVerificationExpiresAt: timestamp("email_verification_expires_at"),
+  firstTrialAt: timestamp("first_trial_at"), // set once when user's first trial is initialized — prevents trial reset exploit
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

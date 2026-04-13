@@ -227,15 +227,40 @@ cron.schedule('30 0 * * *', async () => {
   console.log('Running grace period enforcement, trial expiry, and webhook cleanup...');
   try {
     const { enforceExpiredGracePeriods, enforceExpiredTrials, pruneOldWebhookEvents, pruneExpiredIdempotencyCache } = await import('./portal/billing');
+    const { sendAccountDisabledEmail } = await import('./portal/email');
+    const { portalOffices, portalOfficeAdmins, portalUsers } = await import('@shared/schema');
 
-    const disabledCount = await enforceExpiredGracePeriods();
-    if (disabledCount > 0) {
-      console.log(`Grace period enforcement: disabled ${disabledCount} office(s) with expired grace periods.`);
+    // Helper: send disable email to office owner
+    const notifyDisabled = async (officeIds: string[], reason: "trial_expired" | "payment_failed") => {
+      for (const officeId of officeIds) {
+        try {
+          const [row] = await db.select({
+            email: portalUsers.email,
+            firstName: portalUsers.firstName,
+            officeName: portalOffices.name,
+          })
+            .from(portalOfficeAdmins)
+            .innerJoin(portalUsers, eq(portalUsers.id, portalOfficeAdmins.userId))
+            .innerJoin(portalOffices, eq(portalOffices.id, portalOfficeAdmins.officeId))
+            .where(and(eq(portalOfficeAdmins.officeId, officeId), sql`${portalOfficeAdmins.role} = 'owner'`))
+            .limit(1);
+          if (row?.email) {
+            await sendAccountDisabledEmail(row.email, row.officeName, reason, row.firstName);
+          }
+        } catch { /* fire-and-forget per office */ }
+      }
+    };
+
+    const disabledIds = await enforceExpiredGracePeriods();
+    if (disabledIds.length > 0) {
+      console.log(`Grace period enforcement: disabled ${disabledIds.length} office(s) with expired grace periods.`);
+      await notifyDisabled(disabledIds, "payment_failed");
     }
 
-    const trialDisabledCount = await enforceExpiredTrials();
-    if (trialDisabledCount > 0) {
-      console.log(`Trial expiry enforcement: disabled ${trialDisabledCount} office(s) with expired trials.`);
+    const trialDisabledIds = await enforceExpiredTrials();
+    if (trialDisabledIds.length > 0) {
+      console.log(`Trial expiry enforcement: disabled ${trialDisabledIds.length} office(s) with expired trials.`);
+      await notifyDisabled(trialDisabledIds, "trial_expired");
     }
 
     const prunedCount = await pruneOldWebhookEvents();
@@ -306,6 +331,83 @@ cron.schedule('0 13 * * *', async () => {
   }
 });
 
+// Grace period warning emails — runs daily at 1:30 PM UTC (just after trial ending reminder)
+// Sends warnings to offices in the grace period (trial expired but not yet disabled).
+cron.schedule('30 13 * * *', async () => {
+  console.log('Running grace period warning email job...');
+  try {
+    const { portalOffices, portalOfficeAdmins, portalUsers } = await import('@shared/schema');
+    const { sendTrialGracePeriodEmail, sendPaymentFailedEmail } = await import('./portal/email');
+
+    const now = new Date();
+    let sent = 0;
+
+    // Trial grace warnings: trial expired within last 2 days, no subscription, not yet disabled
+    const trialGraceOffices = await db.select({
+      id: portalOffices.id,
+      name: portalOffices.name,
+      trialEndsAt: portalOffices.trialEndsAt,
+    })
+      .from(portalOffices)
+      .where(sql`
+        ${portalOffices.trialEndsAt} IS NOT NULL
+        AND ${portalOffices.trialEndsAt} < ${now}
+        AND ${portalOffices.trialEndsAt} > ${new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000)}
+        AND ${portalOffices.stripeSubscriptionId} IS NULL
+        AND ${portalOffices.status} != 'DISABLED'
+      `);
+
+    for (const office of trialGraceOffices) {
+      const daysSinceExpiry = (now.getTime() - office.trialEndsAt!.getTime()) / (1000 * 60 * 60 * 24);
+      const daysLeft = Math.max(1, Math.ceil(3 - daysSinceExpiry));
+
+      const [admin] = await db.select({ email: portalUsers.email, firstName: portalUsers.firstName })
+        .from(portalOfficeAdmins)
+        .innerJoin(portalUsers, eq(portalUsers.id, portalOfficeAdmins.userId))
+        .where(and(eq(portalOfficeAdmins.officeId, office.id), sql`${portalOfficeAdmins.role} = 'owner'`))
+        .limit(1);
+
+      if (admin?.email) {
+        await sendTrialGracePeriodEmail(admin.email, office.name, daysLeft, admin.firstName);
+        sent++;
+      }
+    }
+
+    // Payment grace warnings: past due for 5-6 days (1-2 days before 7-day grace expires)
+    const paymentGraceOffices = await db.select({
+      id: portalOffices.id,
+      name: portalOffices.name,
+    })
+      .from(portalOffices)
+      .where(sql`
+        ${portalOffices.subscriptionStatus} = 'past_due'
+        AND ${portalOffices.pastDueAt} IS NOT NULL
+        AND ${portalOffices.pastDueAt} < ${new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000)}
+        AND ${portalOffices.pastDueAt} > ${new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000)}
+        AND ${portalOffices.status} != 'DISABLED'
+      `);
+
+    for (const office of paymentGraceOffices) {
+      const [admin] = await db.select({ email: portalUsers.email, firstName: portalUsers.firstName })
+        .from(portalOfficeAdmins)
+        .innerJoin(portalUsers, eq(portalUsers.id, portalOfficeAdmins.userId))
+        .where(and(eq(portalOfficeAdmins.officeId, office.id), sql`${portalOfficeAdmins.role} = 'owner'`))
+        .limit(1);
+
+      if (admin?.email) {
+        await sendPaymentFailedEmail(admin.email, office.name, admin.firstName);
+        sent++;
+      }
+    }
+
+    if (sent > 0) {
+      console.log(`Grace period warnings: sent ${sent} email(s).`);
+    }
+  } catch (error) {
+    console.error('Grace period warning email job failed:', error);
+  }
+});
+
 export function startBackgroundJobs() {
-  console.log('Background jobs scheduled - Overdue detection at midnight, Analytics at 1 AM, Grace period enforcement at 00:30, Trial reminder at 1 PM UTC');
+  console.log('Background jobs scheduled - Overdue detection at midnight, Analytics at 1 AM, Grace period enforcement at 00:30, Trial/grace reminders at 1 PM/1:30 PM UTC');
 }

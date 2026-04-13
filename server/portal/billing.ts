@@ -145,8 +145,9 @@ export async function syncLicenseStatusFromSubscription(officeId: string): Promi
 /**
  * Disables offices whose grace period has expired.
  * Called by the daily cron job as a safety net for offices whose host isn't checking in.
+ * Returns the IDs of disabled offices so callers can send notification emails.
  */
-export async function enforceExpiredGracePeriods(): Promise<number> {
+export async function enforceExpiredGracePeriods(): Promise<string[]> {
   const cutoff = new Date(Date.now() - GRACE_PERIOD_MS);
   const expired = await db
     .update(portalOffices)
@@ -161,14 +162,15 @@ export async function enforceExpiredGracePeriods(): Promise<number> {
     )
     .returning({ id: portalOffices.id });
 
-  return expired.length;
+  return expired.map((r) => r.id);
 }
 
 /**
  * Disables offices whose free trial + 3-day soft grace has expired and have no subscription.
  * Called by the daily cron job as a safety net for offices whose host isn't checking in.
+ * Returns the IDs of disabled offices so callers can send notification emails.
  */
-export async function enforceExpiredTrials(): Promise<number> {
+export async function enforceExpiredTrials(): Promise<string[]> {
   const SOFT_GRACE_MS = 3 * 24 * 60 * 60 * 1000;
   // Trial + soft grace = total 10 days from activation
   const cutoff = new Date(Date.now() - SOFT_GRACE_MS);
@@ -185,7 +187,7 @@ export async function enforceExpiredTrials(): Promise<number> {
     )
     .returning({ id: portalOffices.id });
 
-  return expired.length;
+  return expired.map((r) => r.id);
 }
 
 /**
@@ -645,6 +647,15 @@ export function createStripeWebhookRouter(): Router {
               .where(eq(portalOffices.id, office.id));
 
             await syncLicenseStatusFromSubscription(office.id);
+
+            // Send payment failed email to office owner
+            try {
+              const owner = await getOfficeOwner(office.id);
+              if (owner?.email) {
+                const [officeData] = await db.select({ name: portalOffices.name }).from(portalOffices).where(eq(portalOffices.id, office.id)).limit(1);
+                sendPaymentFailedEmail(owner.email, officeData?.name || "your practice", owner.firstName).catch(() => {});
+              }
+            } catch { /* fire-and-forget */ }
           }
           break;
         }

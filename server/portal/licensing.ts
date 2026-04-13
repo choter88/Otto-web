@@ -2,7 +2,7 @@ import { Router } from "express";
 import { randomBytes, createHash, randomInt, timingSafeEqual } from "crypto";
 import { z } from "zod";
 import { db } from "../db";
-import { portalActivationCodes, portalOffices, portalHosts, portalInviteCodes, portalFeedback, portalOfficeDailyActivity, portalOfficeRawEvents } from "@shared/schema";
+import { portalActivationCodes, portalOffices, portalHosts, portalInviteCodes, portalFeedback, portalOfficeDailyActivity, portalOfficeRawEvents, portalOfficeAdmins, portalUsers } from "@shared/schema";
 import { eq, and, isNull, lt, sql } from "drizzle-orm";
 import { checkRateLimit } from "../rate-limit";
 import { syncLicenseStatusFromSubscription } from "./billing";
@@ -288,12 +288,28 @@ export function createLicensingRouter(): Router {
           lastSeenIp: clientIp,
         });
 
-        // Set trial start if not already set — 7-day free trial begins at activation
+        // Set trial start if not already set — 7-day free trial begins at activation.
+        // Trial is per-user (not per-office) to prevent delete+recreate exploit.
         if (!office.trialEndsAt) {
-          const trialEndsAt = new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
-          await tx.update(portalOffices)
-            .set({ trialEndsAt })
-            .where(eq(portalOffices.id, office.id));
+          const [owner] = await tx
+            .select({ userId: portalOfficeAdmins.userId, firstTrialAt: portalUsers.firstTrialAt })
+            .from(portalOfficeAdmins)
+            .innerJoin(portalUsers, eq(portalUsers.id, portalOfficeAdmins.userId))
+            .where(and(eq(portalOfficeAdmins.officeId, office.id), sql`${portalOfficeAdmins.role} = 'owner'`))
+            .limit(1);
+
+          if (owner && !owner.firstTrialAt) {
+            // First trial for this user — grant it
+            const trialEndsAt = new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
+            await tx.update(portalOffices)
+              .set({ trialEndsAt })
+              .where(eq(portalOffices.id, office.id));
+            await tx.update(portalUsers)
+              .set({ firstTrialAt: now })
+              .where(eq(portalUsers.id, owner.userId));
+          }
+          // If owner.firstTrialAt is set, user already used their trial.
+          // Office stays with trialEndsAt = null → paymentRequired = true immediately.
         }
 
         return {
