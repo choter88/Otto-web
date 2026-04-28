@@ -28,6 +28,10 @@ const dailyActivitySchema = z.object({
 const rawEventSchema = z.object({
   userIdHash: z.string().max(64),
   eventType: z.string().max(50),
+  // Older hosts don't send this field; default to "app" so their events
+  // continue tagging cleanly. New hosts send "tablet" for events from the
+  // lab tablet UI.
+  source: z.enum(["app", "tablet"]).optional().default("app"),
   metadata: z.record(z.string(), z.any()).optional().default({}),
   occurredAt: z.number().int().positive(),
 });
@@ -500,6 +504,7 @@ export function createLicensingRouter(): Router {
             hostId: matchedHost.id,
             userIdHash: e.userIdHash,
             eventType: e.eventType,
+            source: e.source,
             metadata: e.metadata,
             occurredAt: new Date(e.occurredAt),
           }));

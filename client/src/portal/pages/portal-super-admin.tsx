@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { usePortalAuth } from "../hooks/use-portal-auth";
+import { useToast } from "@/hooks/use-toast";
 import PortalHeader from "../components/portal-header";
 import { Redirect } from "wouter";
 import {
@@ -14,8 +15,10 @@ import {
   Clock,
   Trash2,
   BarChart3,
+  CalendarPlus,
+  Tablet,
 } from "lucide-react";
-import { LineChart, Line, BarChart, Bar, Cell, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
+import { LineChart, Line, BarChart, Bar, Cell, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 
 // --- Types ---
 
@@ -312,6 +315,8 @@ function SlotOptimizationCard() {
 // --- Office Detail Panel ---
 
 function OfficeDetailPanel({ officeId, onDelete }: { officeId: string; onDelete: (id: string, name: string) => void }) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
   const { data, isLoading } = useQuery<OfficeDetail>({
     queryKey: ["/portal/api/super-admin/offices", officeId],
     queryFn: async () => {
@@ -320,6 +325,38 @@ function OfficeDetailPanel({ officeId, onDelete }: { officeId: string; onDelete:
       return res.json();
     },
   });
+
+  const [extendOpen, setExtendOpen] = useState(false);
+  const [extendDays, setExtendDays] = useState(7);
+  const [extending, setExtending] = useState(false);
+
+  async function handleExtendTrial() {
+    if (!data) return;
+    const days = Math.max(1, Math.min(30, Math.floor(extendDays)));
+    setExtending(true);
+    try {
+      const res = await fetch(`/portal/api/super-admin/offices/${officeId}/extend-trial`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ days }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast({ title: "Failed to extend trial", description: body.error || "Unknown error", variant: "destructive" });
+        return;
+      }
+      toast({
+        title: "Trial extended",
+        description: `${body.officeName}: new trial end ${new Date(body.newTrialEndsAt).toLocaleDateString()}`,
+      });
+      setExtendOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ["/portal/api/super-admin/offices", officeId] });
+      await queryClient.invalidateQueries({ queryKey: ["/portal/api/super-admin/offices"] });
+    } finally {
+      setExtending(false);
+    }
+  }
 
   if (isLoading) return <div className="p-4 text-gray-400 text-sm">Loading...</div>;
   if (!data) return null;
@@ -388,8 +425,16 @@ function OfficeDetailPanel({ officeId, onDelete }: { officeId: string; onDelete:
         </div>
       )}
 
-      {/* Delete Office */}
-      <div className="pt-3 border-t border-gray-200">
+      {/* Admin actions */}
+      <div className="pt-3 border-t border-gray-200 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setExtendOpen((v) => !v)}
+          className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors"
+        >
+          <CalendarPlus className="h-3.5 w-3.5" />
+          Extend Trial
+        </button>
         <button
           type="button"
           onClick={() => onDelete(data.office.id, data.office.name)}
@@ -399,6 +444,39 @@ function OfficeDetailPanel({ officeId, onDelete }: { officeId: string; onDelete:
           Delete Office
         </button>
       </div>
+
+      {extendOpen && (
+        <div className="flex flex-wrap items-center gap-2 bg-indigo-50 border border-indigo-200 rounded-lg p-3">
+          <label className="text-xs text-indigo-900">Days to add:</label>
+          <input
+            type="number"
+            min={1}
+            max={30}
+            value={extendDays}
+            onChange={(e) => setExtendDays(Number(e.target.value) || 0)}
+            className="w-16 px-2 py-1 text-xs border border-indigo-300 rounded bg-white"
+          />
+          <span className="text-xs text-indigo-700">
+            Current end: {data.office.trialEndsAt ? new Date(data.office.trialEndsAt).toLocaleDateString() : "—"}
+          </span>
+          <button
+            type="button"
+            onClick={handleExtendTrial}
+            disabled={extending || extendDays < 1 || extendDays > 30}
+            className="ml-auto px-3 py-1 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded"
+          >
+            {extending ? "Extending..." : "Confirm"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setExtendOpen(false)}
+            disabled={extending}
+            className="px-3 py-1 text-xs font-medium text-indigo-700 border border-indigo-300 rounded"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -521,6 +599,8 @@ type JobVolumeData = {
   byOffice: Array<{ officeId: string; officeName: string; total: number }>;
 };
 
+type DateRange = ReturnType<typeof useDateRange>;
+
 function useDateRange(initial: number = 30) {
   const [preset, setPreset] = useState<string>(String(initial));
   const [startDate, setStartDate] = useState("");
@@ -583,9 +663,7 @@ function TimeRangeSelector({ preset, onPresetChange, startDate, endDate, onStart
   );
 }
 
-function JobVolumeSection({ offices }: { offices: OfficeRow[] }) {
-  const range = useDateRange(30);
-  const [officeId, setOfficeId] = useState("all");
+function JobVolumeSection({ range, officeId }: { range: DateRange; officeId: string }) {
   const officeParam = officeId !== "all" ? `&officeId=${officeId}` : "";
 
   const { data } = useQuery<JobVolumeData>({
@@ -605,32 +683,10 @@ function JobVolumeSection({ offices }: { offices: OfficeRow[] }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-          <TrendingUp className="h-5 w-5 text-emerald-500" />
-          Job Volume
-        </h2>
-        <div className="flex items-center gap-2">
-          <select
-            value={officeId}
-            onChange={(e) => setOfficeId(e.target.value)}
-            className="text-xs border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-600 max-w-[200px] truncate"
-          >
-            <option value="all">All Offices</option>
-            {offices.map((o) => (
-              <option key={o.id} value={o.id}>{o.name}</option>
-            ))}
-          </select>
-          <TimeRangeSelector
-            preset={range.preset}
-            onPresetChange={range.setPreset}
-            startDate={range.startDate}
-            endDate={range.endDate}
-            onStartDateChange={range.setStartDate}
-            onEndDateChange={range.setEndDate}
-          />
-        </div>
-      </div>
+      <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+        <TrendingUp className="h-5 w-5 text-emerald-500" />
+        Job Volume
+      </h2>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Total jobs metric */}
@@ -693,9 +749,7 @@ type FeatureEntry = { feature: string; count: number };
 
 type FeatureTrendData = { feature: string; daily: Array<{ date: string; count: number }>; totalCount: number; avgDaily: number };
 
-function UsageSection({ offices }: { offices: OfficeRow[] }) {
-  const range = useDateRange(30);
-  const [officeId, setOfficeId] = useState("all");
+function UsageSection({ range, officeId }: { range: DateRange; officeId: string }) {
   const [selectedFeature, setSelectedFeature] = useState<string | null>(null);
 
   const officeParam = officeId !== "all" ? `&officeId=${officeId}` : "";
@@ -753,32 +807,10 @@ function UsageSection({ offices }: { offices: OfficeRow[] }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-          <BarChart3 className="h-5 w-5 text-indigo-500" />
-          Usage Analytics
-        </h2>
-        <div className="flex items-center gap-2">
-          <select
-            value={officeId}
-            onChange={(e) => setOfficeId(e.target.value)}
-            className="text-xs border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-600 max-w-[200px] truncate"
-          >
-            <option value="all">All Offices</option>
-            {offices.map((o) => (
-              <option key={o.id} value={o.id}>{o.name}</option>
-            ))}
-          </select>
-          <TimeRangeSelector
-            preset={range.preset}
-            onPresetChange={range.setPreset}
-            startDate={range.startDate}
-            endDate={range.endDate}
-            onStartDateChange={range.setStartDate}
-            onEndDateChange={range.setEndDate}
-          />
-        </div>
-      </div>
+      <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+        <BarChart3 className="h-5 w-5 text-indigo-500" />
+        Usage Analytics
+      </h2>
 
       {!hasData ? (
         <div className="bg-white rounded-xl border border-gray-200 p-8 text-center text-gray-400 text-sm">
@@ -888,6 +920,90 @@ function UsageSection({ offices }: { offices: OfficeRow[] }) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+// --- Activity by source (tablet vs desktop) ---
+
+type ActivityBySourceData = {
+  daily: Array<{ date: string; app: number; tablet: number; total: number }>;
+  totals: { app: number; tablet: number; total: number };
+};
+
+function ActivityBySourceSection({ range, officeId }: { range: DateRange; officeId: string }) {
+  const officeParam = officeId !== "all" ? `&officeId=${officeId}` : "";
+  const enabled = !range.isCustom || (!!range.startDate && !!range.endDate);
+
+  const { data } = useQuery<ActivityBySourceData>({
+    queryKey: ["/portal/api/super-admin/usage/activity-by-source", range.queryParam, officeId],
+    queryFn: async () => {
+      const res = await fetch(`/portal/api/super-admin/usage/activity-by-source?${range.queryParam.slice(1)}${officeParam}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load");
+      return res.json();
+    },
+    refetchInterval: 60000,
+    enabled,
+  });
+
+  const daily = data?.daily ?? [];
+  const totals = data?.totals ?? { app: 0, tablet: 0, total: 0 };
+  const tabletPct = totals.total > 0 ? Math.round((totals.tablet / totals.total) * 100) : 0;
+
+  return (
+    <div className="space-y-4">
+      <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+        <Tablet className="h-5 w-5 text-violet-500" />
+        Tablet vs Desktop Activity
+      </h2>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Totals tile */}
+        <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm space-y-3">
+          <div>
+            <div className="text-3xl font-bold text-gray-900 tabular-nums">{tabletPct}%</div>
+            <div className="text-xs text-gray-500 mt-1">of activity from the lab tablet</div>
+          </div>
+          <div className="text-xs text-gray-500 space-y-1 pt-3 border-t border-gray-100">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-violet-500 inline-block" />
+                Tablet
+              </span>
+              <span className="tabular-nums text-gray-900 font-medium">{totals.tablet.toLocaleString()}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-indigo-500 inline-block" />
+                Desktop
+              </span>
+              <span className="tabular-nums text-gray-900 font-medium">{totals.app.toLocaleString()}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Stacked daily chart */}
+        <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm lg:col-span-2">
+          <h3 className="text-sm font-medium text-gray-500 mb-3">Daily events by source</h3>
+          {daily.length > 0 ? (
+            <ResponsiveContainer width="100%" height={200}>
+              <BarChart data={daily}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                <XAxis dataKey="date" tick={{ fontSize: 10 }} tickFormatter={(d) => d.slice(5)} />
+                <YAxis tick={{ fontSize: 10 }} width={35} allowDecimals={false} />
+                <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #e5e7eb" }} />
+                <Legend wrapperStyle={{ fontSize: 11 }} iconSize={10} />
+                <Bar dataKey="app" stackId="src" name="Desktop" fill="#6366f1" radius={[0, 0, 0, 0]} />
+                <Bar dataKey="tablet" stackId="src" name="Tablet" fill="#8b5cf6" radius={[3, 3, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-[200px] flex items-center justify-center text-sm text-gray-400">
+              No tablet or desktop activity in this range yet.
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -1058,6 +1174,10 @@ export default function PortalSuperAdmin() {
   const queryClient = useQueryClient();
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
+  // Page-level filters — drive every section on the Analytics tab so users
+  // pick a date range / office once instead of repeating themselves per chart.
+  const analyticsRange = useDateRange(30);
+  const [analyticsOfficeId, setAnalyticsOfficeId] = useState("all");
 
   const overviewQuery = useQuery<OverviewData>({
     queryKey: ["/portal/api/super-admin/overview"],
@@ -1161,8 +1281,44 @@ export default function PortalSuperAdmin() {
         {/* Analytics tab */}
         {activeTab === "analytics" && (
           <div className="space-y-8">
-            <JobVolumeSection offices={officesQuery.data?.offices ?? []} />
-            <UsageSection offices={officesQuery.data?.offices ?? []} />
+            {/* Single filter bar — applies to every section below. Lives at
+                the top of the tab (not the page) because Overview and Offices
+                tabs don't take date/office filters today. */}
+            <div className="bg-white rounded-xl border border-gray-200 px-4 py-3 shadow-sm flex items-center justify-between gap-4 flex-wrap">
+              <div className="text-xs text-gray-500">
+                Showing data for <span className="font-medium text-gray-700">{analyticsRange.rangeLabel}</span>
+                {" · "}
+                <span className="font-medium text-gray-700">
+                  {analyticsOfficeId === "all"
+                    ? "all offices"
+                    : (officesQuery.data?.offices ?? []).find((o) => o.id === analyticsOfficeId)?.name ?? "office"}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <select
+                  value={analyticsOfficeId}
+                  onChange={(e) => setAnalyticsOfficeId(e.target.value)}
+                  className="text-xs border border-gray-200 rounded-md px-2 py-1 bg-white text-gray-600 max-w-[220px] truncate"
+                >
+                  <option value="all">All Offices</option>
+                  {(officesQuery.data?.offices ?? []).map((o) => (
+                    <option key={o.id} value={o.id}>{o.name}</option>
+                  ))}
+                </select>
+                <TimeRangeSelector
+                  preset={analyticsRange.preset}
+                  onPresetChange={analyticsRange.setPreset}
+                  startDate={analyticsRange.startDate}
+                  endDate={analyticsRange.endDate}
+                  onStartDateChange={analyticsRange.setStartDate}
+                  onEndDateChange={analyticsRange.setEndDate}
+                />
+              </div>
+            </div>
+
+            <JobVolumeSection range={analyticsRange} officeId={analyticsOfficeId} />
+            <UsageSection range={analyticsRange} officeId={analyticsOfficeId} />
+            <ActivityBySourceSection range={analyticsRange} officeId={analyticsOfficeId} />
           </div>
         )}
 

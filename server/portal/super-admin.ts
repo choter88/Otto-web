@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { z } from "zod";
 import { db } from "../db";
 import {
   portalOffices,
@@ -380,6 +381,75 @@ export function createSuperAdminRouter(): Router {
     }
   });
 
+  // POST /portal/api/super-admin/offices/:officeId/extend-trial
+  // Grant N extra trial days to an office. Also works for expired trials
+  // (in which case the new trialEndsAt is computed from now, not the old expiry).
+  const extendTrialSchema = z.object({
+    days: z.number().int().min(1).max(30),
+  });
+
+  router.post("/offices/:officeId/extend-trial", async (req: any, res) => {
+    try {
+      const { officeId } = req.params;
+      const { days } = extendTrialSchema.parse(req.body);
+
+      const [office] = await db
+        .select({
+          id: portalOffices.id,
+          name: portalOffices.name,
+          trialEndsAt: portalOffices.trialEndsAt,
+          status: portalOffices.status,
+        })
+        .from(portalOffices)
+        .where(eq(portalOffices.id, officeId))
+        .limit(1);
+
+      if (!office) {
+        return res.status(404).json({ error: "Office not found" });
+      }
+
+      const now = new Date();
+      const prevTrialEndsAt = office.trialEndsAt;
+      const base = prevTrialEndsAt && prevTrialEndsAt.getTime() > now.getTime() ? prevTrialEndsAt : now;
+      const newTrialEndsAt = new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
+
+      await db
+        .update(portalOffices)
+        .set({
+          trialEndsAt: newTrialEndsAt,
+          // If the office was disabled due to trial expiry, re-enable it. Payment status
+          // will be re-evaluated on the next checkin via computePaymentStatus.
+          status: office.status === "DISABLED" ? "ACTIVE" : office.status,
+        })
+        .where(eq(portalOffices.id, officeId));
+
+      await db.insert(portalAuditEvents).values({
+        officeId,
+        eventType: "trial_extended",
+        actorUserId: req.session?.portalUserId ?? null,
+        metadata: {
+          days,
+          previousTrialEndsAt: prevTrialEndsAt ? prevTrialEndsAt.toISOString() : null,
+          newTrialEndsAt: newTrialEndsAt.toISOString(),
+        },
+      });
+
+      console.log(`[super-admin] Extended trial for "${office.name}" (${officeId}) by ${days} days → ${newTrialEndsAt.toISOString()}`);
+      res.json({
+        ok: true,
+        officeName: office.name,
+        previousTrialEndsAt: prevTrialEndsAt ? prevTrialEndsAt.toISOString() : null,
+        newTrialEndsAt: newTrialEndsAt.toISOString(),
+      });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message });
+      }
+      console.error("[super-admin] extend trial error:", error?.message);
+      res.status(500).json({ error: "Failed to extend trial" });
+    }
+  });
+
   // ── Usage Analytics Endpoints ─────────────────────────────────────────
 
   // GET /portal/api/super-admin/usage/trends?days=30&officeId=xxx
@@ -526,6 +596,75 @@ export function createSuperAdminRouter(): Router {
     } catch (error: any) {
       console.error("[super-admin] feature trend error:", error?.message);
       res.status(500).json({ error: "Failed to load feature trend" });
+    }
+  });
+
+  // GET /portal/api/super-admin/usage/activity-by-source?days=30&officeId=xxx
+  // Also supports: ?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD for custom ranges
+  // Returns per-day event counts split by source (app vs tablet) so the
+  // super-admin can answer "is anyone actually using the lab tablet?".
+  // Sourced from portal_office_raw_events because the daily-activity
+  // rollup doesn't carry source attribution.
+  router.get("/usage/activity-by-source", async (req, res) => {
+    try {
+      let since: Date;
+      let until: Date | undefined;
+      if (typeof req.query.startDate === "string" && typeof req.query.endDate === "string") {
+        // endDate is inclusive — extend to the next midnight so events on
+        // that calendar day are captured.
+        since = new Date(`${req.query.startDate}T00:00:00.000Z`);
+        until = new Date(new Date(`${req.query.endDate}T00:00:00.000Z`).getTime() + 24 * 60 * 60 * 1000);
+      } else {
+        const days = Math.min(Number(req.query.days) || 30, 365);
+        since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      }
+      const officeId = typeof req.query.officeId === "string" ? req.query.officeId : undefined;
+
+      const conditions = [gte(portalOfficeRawEvents.occurredAt, since)];
+      if (until) conditions.push(lte(portalOfficeRawEvents.occurredAt, until));
+      if (officeId) conditions.push(eq(portalOfficeRawEvents.officeId, officeId));
+
+      // Postgres date_trunc gets us a clean per-day bucket without pulling
+      // millions of rows back into Node just to group them.
+      const rows = await db
+        .select({
+          date: sql<string>`to_char(date_trunc('day', ${portalOfficeRawEvents.occurredAt}), 'YYYY-MM-DD')`,
+          source: portalOfficeRawEvents.source,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(portalOfficeRawEvents)
+        .where(and(...conditions))
+        .groupBy(
+          sql`date_trunc('day', ${portalOfficeRawEvents.occurredAt})`,
+          portalOfficeRawEvents.source,
+        )
+        .orderBy(sql`date_trunc('day', ${portalOfficeRawEvents.occurredAt})`);
+
+      // Pivot into one row per day with `app` and `tablet` columns so the
+      // chart on the client can render two stacked series with no extra work.
+      const dayMap = new Map<string, { date: string; app: number; tablet: number; total: number }>();
+      let totalApp = 0;
+      let totalTablet = 0;
+      for (const row of rows) {
+        const date = String(row.date);
+        const src = row.source === "tablet" ? "tablet" : "app";
+        const n = Number(row.count) || 0;
+        if (!dayMap.has(date)) dayMap.set(date, { date, app: 0, tablet: 0, total: 0 });
+        const entry = dayMap.get(date)!;
+        entry[src] += n;
+        entry.total += n;
+        if (src === "tablet") totalTablet += n;
+        else totalApp += n;
+      }
+
+      const daily = Array.from(dayMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+      res.json({
+        daily,
+        totals: { app: totalApp, tablet: totalTablet, total: totalApp + totalTablet },
+      });
+    } catch (error: any) {
+      console.error("[super-admin] activity-by-source error:", error?.message);
+      res.status(500).json({ error: "Failed to load activity by source" });
     }
   });
 

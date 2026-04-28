@@ -1,8 +1,21 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { CreditCard, ExternalLink, AlertTriangle, Clock, Minus, Plus, Monitor, Tablet, Shield, Info } from "lucide-react";
+import { CreditCard, ExternalLink, AlertTriangle, Clock, Minus, Plus, Monitor, Tablet, Shield, X } from "lucide-react";
+import { loadStripe, type Stripe } from "@stripe/stripe-js";
+import { EmbeddedCheckoutProvider, EmbeddedCheckout } from "@stripe/react-stripe-js";
 import PortalHeader from "../components/portal-header";
+
+// Cache the Stripe instance by publishable key so we only call loadStripe once per key.
+const stripePromiseCache = new Map<string, Promise<Stripe | null>>();
+function getStripePromise(publishableKey: string): Promise<Stripe | null> {
+  let p = stripePromiseCache.get(publishableKey);
+  if (!p) {
+    p = loadStripe(publishableKey);
+    stripePromiseCache.set(publishableKey, p);
+  }
+  return p;
+}
 
 type PortalOffice = {
   id: string;
@@ -185,10 +198,27 @@ function PlanConfigurator({
 export default function PortalBilling() {
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [checkoutOpened, setCheckoutOpened] = useState(false);
+  const [checkoutClientSecret, setCheckoutClientSecret] = useState<string | null>(null);
   const [selectedClients, setSelectedClients] = useState<number | null>(null);
   const [selectedTablets, setSelectedTablets] = useState<number | null>(null);
+  const autoCheckoutFiredRef = useRef(false);
   const queryClient = useQueryClient();
+
+  // Fetch the publishable key from the server once on mount.
+  const configQuery = useQuery<{ publishableKey: string }>({
+    queryKey: ["/portal/api/billing/config"],
+    queryFn: async () => {
+      const res = await portalFetch("/portal/api/billing/config");
+      if (!res.ok) throw new Error("Failed to load billing config");
+      return res.json();
+    },
+    staleTime: Infinity,
+  });
+
+  const stripePromise = useMemo(() => {
+    const key = configQuery.data?.publishableKey;
+    return key ? getStripePromise(key) : null;
+  }, [configQuery.data?.publishableKey]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -250,26 +280,56 @@ export default function PortalBilling() {
   const clientSlots = selectedClients ?? Math.max(connectedClients ?? office?.clientSlots ?? 1, 1);
   const tabletSlots = selectedTablets ?? (connectedTablets > 0 ? connectedTablets : office?.tabletSlots ?? 0);
 
+  // Auto-trigger checkout when deep-linked from the desktop app (?autocheckout=1).
+  // Fires once per page load, only if the office is trialing/expired without an active subscription.
+  useEffect(() => {
+    if (autoCheckoutFiredRef.current) return;
+    if (!office) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("autocheckout") !== "1") return;
+
+    const subStatus = office.subscriptionStatus;
+    const hasActiveSub = !!office.stripeSubscriptionId && (subStatus === "active" || subStatus === "past_due");
+    if (hasActiveSub) {
+      // User already has a live subscription — don't re-open checkout.
+      params.delete("autocheckout");
+      const qs = params.toString();
+      window.history.replaceState({}, "", window.location.pathname + (qs ? `?${qs}` : ""));
+      return;
+    }
+
+    autoCheckoutFiredRef.current = true;
+    params.delete("autocheckout");
+    const qs = params.toString();
+    window.history.replaceState({}, "", window.location.pathname + (qs ? `?${qs}` : ""));
+    startCheckout();
+  }, [office]);
+
   async function startCheckout() {
     if (!office) return;
     setLoading("checkout");
     setError(null);
-    setCheckoutOpened(false);
     try {
       const res = await portalFetch("/portal/api/billing/create-checkout-session", {
         method: "POST",
         body: JSON.stringify({ officeId: office.id, clientSlots, tabletSlots }),
       });
       const data = await res.json();
-      if (data.url) {
-        window.open(data.url, "_blank", "noopener");
-        setCheckoutOpened(true);
+      if (data.clientSecret) {
+        setCheckoutClientSecret(data.clientSecret);
       } else {
         setError(data.error || "Failed to start checkout");
       }
     } finally {
       setLoading(null);
     }
+  }
+
+  function cancelCheckout() {
+    // User clicked "Back" on the embedded checkout — dismiss the session.
+    // The Stripe session remains open server-side until it expires, which lets
+    // Stripe's after_expiration.recovery email catch abandoned carts.
+    setCheckoutClientSecret(null);
   }
 
   async function handleManageBilling() {
@@ -387,8 +447,8 @@ export default function PortalBilling() {
             </div>
           )}
 
-          {/* ── Plan configurator ─────────────────────────────── */}
-          {!isActive && !isPastDue && (
+          {/* ── Plan configurator (hidden during embedded checkout) ── */}
+          {!isActive && !isPastDue && !checkoutClientSecret && (
             <PlanConfigurator
               clientSlots={clientSlots}
               tabletSlots={tabletSlots}
@@ -396,6 +456,32 @@ export default function PortalBilling() {
               onTabletChange={setSelectedTablets}
               suggestedClients={connectedClients}
             />
+          )}
+
+          {/* ── Embedded Stripe Checkout ────────────────────────── */}
+          {checkoutClientSecret && stripePromise && (
+            <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+              <div className="flex items-center justify-between px-5 py-3 border-b border-gray-200 bg-gray-50">
+                <h2 className="text-sm font-semibold text-gray-900">Complete your subscription</h2>
+                <button
+                  type="button"
+                  onClick={cancelCheckout}
+                  className="inline-flex items-center gap-1 text-xs text-gray-600 hover:text-gray-900"
+                  data-testid="button-cancel-checkout"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Back
+                </button>
+              </div>
+              <div className="p-2">
+                <EmbeddedCheckoutProvider
+                  stripe={stripePromise}
+                  options={{ clientSecret: checkoutClientSecret }}
+                >
+                  <EmbeddedCheckout />
+                </EmbeddedCheckoutProvider>
+              </div>
+            </div>
           )}
 
           {/* ── Subscription info ─────────────────────────────── */}
@@ -441,16 +527,16 @@ export default function PortalBilling() {
 
           {/* ── Actions ───────────────────────────────────────── */}
           <div className="space-y-3">
-            {!isActive && !isPastDue && (
+            {!isActive && !isPastDue && !checkoutClientSecret && (
               <button
                 onClick={startCheckout}
-                disabled={loading === "checkout"}
+                disabled={loading === "checkout" || configQuery.isLoading}
                 data-testid="button-start-subscription"
                 className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-indigo-600 text-white text-sm font-medium rounded-xl hover:bg-indigo-700 disabled:opacity-50 shadow-sm transition-colors"
               >
                 <CreditCard className="w-4 h-4" />
                 {loading === "checkout"
-                  ? "Opening checkout..."
+                  ? "Loading checkout..."
                   : trialExpired ? "Subscribe Now" : isCanceledOrUnpaid ? "Reactivate Subscription" : "Add Payment Method"}
               </button>
             )}
@@ -468,16 +554,6 @@ export default function PortalBilling() {
               </button>
             )}
           </div>
-
-          {/* ── Popup blocker hint ────────────────────────────── */}
-          {checkoutOpened && (
-            <div className="flex items-start gap-2.5 rounded-lg bg-gray-100 px-4 py-3">
-              <Info className="w-4 h-4 text-gray-400 shrink-0 mt-0.5" />
-              <p className="text-xs text-gray-500">
-                Checkout opens in a new tab. If you don't see it, check your browser's popup blocker and allow popups from this site.
-              </p>
-            </div>
-          )}
 
           {error && (
             <div className="flex items-start gap-2.5 rounded-lg bg-red-50 border border-red-200 px-4 py-3">
@@ -509,7 +585,9 @@ export function BillingBanner({ offices }: { offices: Array<{ subscriptionStatus
   const isPastDue = office.subscriptionStatus === "past_due";
   const isTrialing = office.subscriptionStatus === "trialing" || office.subscriptionStatus === null;
   const daysLeft = trialDaysRemaining(office.trialEndsAt);
-  const trialEndingSoon = isTrialing && office.trialEndsAt && daysLeft <= 7;
+  // Banner shows only in the last 3 days of trial to avoid always-on blindness;
+  // past_due is always urgent and always shown.
+  const trialEndingSoon = isTrialing && office.trialEndsAt && daysLeft <= 3;
 
   if (!isPastDue && !trialEndingSoon) return null;
 

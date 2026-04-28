@@ -243,6 +243,48 @@ export async function sendPaymentReceiptEmail(
   }
 }
 
+/** Send proactive warning that the saved payment method is about to expire. */
+export async function sendPaymentMethodExpiringEmail(
+  to: string,
+  officeName: string,
+  cardBrand: string,
+  cardLast4: string,
+  expMonth: number,
+  expYear: number,
+  firstName?: string | null,
+) {
+  try {
+    const { client, from } = await getResendClient();
+    const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
+    const billingUrl = `${appOrigin()}/portal/billing`;
+    const expDisplay = `${String(expMonth).padStart(2, "0")}/${String(expYear).slice(-2)}`;
+    const brand = cardBrand.charAt(0).toUpperCase() + cardBrand.slice(1);
+
+    await client.emails.send({
+      from,
+      to,
+      subject: `Your Otto payment card expires soon`,
+      html: emailHtml(`
+        <p style="font-size:16px;line-height:1.5;color:#111827;margin:0 0 16px;">${greeting}</p>
+        <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 8px;">
+          The card on file for <strong>${officeName}</strong> (${brand} ending in ${cardLast4}) expires <strong>${expDisplay}</strong>.
+          Update it now to keep your subscription uninterrupted.
+        </p>
+        <div style="text-align:center;">
+          ${ctaButton(billingUrl, "Update Payment Method")}
+        </div>
+        <p style="font-size:13px;line-height:1.5;color:#6b7280;margin:24px 0 0;">
+          If you've already updated your card, you can safely ignore this email.
+        </p>
+      `),
+      text: `${greeting}\n\nThe card on file for ${officeName} (${brand} ending in ${cardLast4}) expires ${expDisplay}. Update it to avoid interruption:\n\n${billingUrl}`,
+    });
+    console.log(`[email] Sent expiring-card warning to ${to} (${brand} ****${cardLast4} ${expDisplay})`);
+  } catch (err) {
+    console.error("[email] sendPaymentMethodExpiringEmail failed:", err);
+  }
+}
+
 /** Send notification when a recurring payment fails */
 export async function sendPaymentFailedEmail(
   to: string,
@@ -286,12 +328,18 @@ export async function sendTrialEndingEmail(
   to: string,
   officeName: string,
   daysLeft: number,
+  trialEndsAt: Date,
   firstName?: string | null,
 ) {
   try {
     const { client, from } = await getResendClient();
     const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
     const billingUrl = `${appOrigin()}/portal/billing`;
+    const trialEndDate = trialEndsAt.toLocaleDateString("en-US", {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+    });
 
     await client.emails.send({
       from,
@@ -300,8 +348,9 @@ export async function sendTrialEndingEmail(
       html: emailHtml(`
         <p style="font-size:16px;line-height:1.5;color:#111827;margin:0 0 16px;">${greeting}</p>
         <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 8px;">
-          Your free trial for <strong>${officeName}</strong> ends in <strong>${daysLeft} day${daysLeft !== 1 ? "s" : ""}</strong>.
-          After your trial, your team will lose access to Otto until you subscribe.
+          Your free trial for <strong>${officeName}</strong> ends <strong>${trialEndDate}</strong>
+          (${daysLeft} day${daysLeft !== 1 ? "s" : ""} from now).
+          After that, your team will lose access to Otto until you subscribe.
         </p>
         <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 8px;">
           Add a payment method now to keep Otto running without any interruption:
@@ -313,11 +362,53 @@ export async function sendTrialEndingEmail(
           Your data is safe regardless — nothing is deleted when a trial ends. You can subscribe anytime to pick up right where you left off.
         </p>
       `),
-      text: `${greeting}\n\nYour free trial for ${officeName} ends in ${daysLeft} day${daysLeft !== 1 ? "s" : ""}. Add a payment method to keep using Otto:\n\n${billingUrl}\n\nYour data is safe — nothing is deleted when a trial ends.`,
+      text: `${greeting}\n\nYour free trial for ${officeName} ends ${trialEndDate} (${daysLeft} day${daysLeft !== 1 ? "s" : ""} from now). Add a payment method to keep using Otto:\n\n${billingUrl}\n\nYour data is safe — nothing is deleted when a trial ends.`,
     });
     console.log(`[email] Sent trial ending reminder to ${to} (${daysLeft}d left)`);
   } catch (err) {
     console.error("[email] sendTrialEndingEmail failed:", err);
+  }
+}
+
+/** Send reminder on the day the trial ends (T-0) */
+export async function sendTrialEndsTodayEmail(
+  to: string,
+  officeName: string,
+  trialEndsAt: Date,
+  firstName?: string | null,
+) {
+  try {
+    const { client, from } = await getResendClient();
+    const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
+    const billingUrl = `${appOrigin()}/portal/billing`;
+    const cutoffTime = trialEndsAt.toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short",
+    });
+
+    await client.emails.send({
+      from,
+      to,
+      subject: `Your Otto trial ends today`,
+      html: emailHtml(`
+        <p style="font-size:16px;line-height:1.5;color:#111827;margin:0 0 16px;">${greeting}</p>
+        <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 8px;">
+          Your free trial for <strong>${officeName}</strong> ends today at <strong>${cutoffTime}</strong>.
+          If Otto's been useful, add a payment method to keep it running:
+        </p>
+        <div style="text-align:center;">
+          ${ctaButton(billingUrl, "Add Payment Method")}
+        </div>
+        <p style="font-size:13px;line-height:1.5;color:#6b7280;margin:24px 0 0;">
+          Not ready? No problem \u2014 your data stays safe and you can subscribe anytime. Otto will stay fully functional for 3 more days before going read-only.
+        </p>
+      `),
+      text: `${greeting}\n\nYour free trial for ${officeName} ends today at ${cutoffTime}. Add a payment method to keep Otto running:\n\n${billingUrl}\n\nNot ready? Your data stays safe — Otto remains functional for 3 more days before going read-only.`,
+    });
+    console.log(`[email] Sent T-0 trial-ends-today reminder to ${to}`);
+  } catch (err) {
+    console.error("[email] sendTrialEndsTodayEmail failed:", err);
   }
 }
 
@@ -363,12 +454,18 @@ export async function sendTrialGracePeriodEmail(
   to: string,
   officeName: string,
   daysLeft: number,
+  graceEndsAt: Date,
   firstName?: string | null,
 ) {
   try {
     const { client, from } = await getResendClient();
     const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
     const billingUrl = `${appOrigin()}/portal/billing`;
+    const graceEndDate = graceEndsAt.toLocaleDateString("en-US", {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+    });
 
     await client.emails.send({
       from,
@@ -377,8 +474,9 @@ export async function sendTrialGracePeriodEmail(
       html: emailHtml(`
         <p style="font-size:16px;line-height:1.5;color:#111827;margin:0 0 16px;">${greeting}</p>
         <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 8px;">
-          Your free trial for <strong>${officeName}</strong> has expired. Your office is still functional, but you have
-          <strong>${daysLeft} day${daysLeft !== 1 ? "s" : ""}</strong> left before access is disabled.
+          Your free trial for <strong>${officeName}</strong> has expired. Your office is still fully functional until
+          <strong>${graceEndDate}</strong> (${daysLeft} day${daysLeft !== 1 ? "s" : ""} from now).
+          After that, Otto goes read-only until you subscribe.
         </p>
         <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 8px;">
           Subscribe now to keep your team using Otto without interruption:
@@ -390,7 +488,7 @@ export async function sendTrialGracePeriodEmail(
           Your data is safe regardless \u2014 nothing is deleted. You can subscribe anytime to restore full access.
         </p>
       `),
-      text: `${greeting}\n\nYour free trial for ${officeName} has expired. You have ${daysLeft} day${daysLeft !== 1 ? "s" : ""} left before access is disabled.\n\nSubscribe now: ${billingUrl}\n\nYour data is safe.`,
+      text: `${greeting}\n\nYour free trial for ${officeName} has expired. Your office stays functional until ${graceEndDate} (${daysLeft} day${daysLeft !== 1 ? "s" : ""} from now), then goes read-only.\n\nSubscribe now: ${billingUrl}\n\nYour data is safe.`,
     });
     console.log(`[email] Sent trial grace period warning to ${to} (${daysLeft}d left)`);
   } catch (err) {
@@ -419,24 +517,24 @@ export async function sendAccountDisabledEmail(
     await client.emails.send({
       from,
       to,
-      subject: "Your Otto office has been disabled",
+      subject: `Otto access paused for ${officeName}`,
       html: emailHtml(`
         <p style="font-size:16px;line-height:1.5;color:#111827;margin:0 0 16px;">${greeting}</p>
         <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 8px;">
-          Your Otto office <strong>${officeName}</strong> has been disabled because ${reasonText}.
-          Your team can no longer create or update jobs until this is resolved.
+          Heads up \u2014 we've paused access to <strong>${officeName}</strong> because ${reasonText}.
+          Your team can't create or update jobs until this is resolved, but everything else is waiting right where you left it.
         </p>
         <p style="font-size:15px;line-height:1.6;color:#374151;margin:0 0 8px;">
-          <strong>Your data is completely safe.</strong> Nothing has been deleted. Resolve this to restore full access immediately:
+          <strong>Your data is completely safe.</strong> Nothing has been deleted. One click to restore full access:
         </p>
         <div style="text-align:center;">
           ${ctaButton(billingUrl, ctaLabel)}
         </div>
         <p style="font-size:13px;line-height:1.5;color:#6b7280;margin:24px 0 0;">
-          If you have any questions, reply to this email \u2014 we're here to help.
+          Questions? Just reply to this email \u2014 we're here to help.
         </p>
       `),
-      text: `${greeting}\n\nYour Otto office ${officeName} has been disabled because ${reasonText}.\n\nYour data is safe. Restore access: ${billingUrl}`,
+      text: `${greeting}\n\nHeads up — we've paused access to ${officeName} because ${reasonText}. Your data is safe, nothing has been deleted.\n\nRestore access: ${billingUrl}`,
     });
     console.log(`[email] Sent account disabled email to ${to} (reason: ${reason})`);
   } catch (err) {

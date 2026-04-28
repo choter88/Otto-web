@@ -19,6 +19,7 @@ export const portalAuditEventTypeEnum = pgEnum("portal_audit_event_type", [
   "host_replaced_started",
   "host_replaced_completed",
   "host_activated",
+  "trial_extended",
 ]);
 
 // Users table
@@ -321,6 +322,12 @@ export const portalOffices = pgTable("portal_offices", {
   pricingTier: text("pricing_tier").default("core").notNull(),
   // @deprecated — replaced by tabletSlots > 0. Kept for backward compatibility.
   tabletAddonEnabled: boolean("tablet_addon_enabled").default(false).notNull(),
+  // Card-expiring notification dedup: timestamp of last expiring-card email sent.
+  // Cleared on successful payment (indicating card was updated).
+  cardExpiryNotifiedAt: timestamp("card_expiry_notified_at"),
+  // Dunning stage tracking: which past-due notification stages have fired ("day1", "day3", "day5").
+  // Cleared when subscription returns to active (pastDueAt cleared).
+  lastPastDueNotifiedStage: text("last_past_due_notified_stage"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -509,19 +516,23 @@ export const portalOfficeDailyActivity = pgTable("portal_office_daily_activity",
 
 export type PortalOfficeDailyActivity = typeof portalOfficeDailyActivity.$inferSelect;
 
-// Raw usage events from desktop apps (hashed userIds, 30-day retention)
+// Raw usage events from desktop apps (hashed userIds, 30-day retention).
+// `source` distinguishes the originating UI ("app" = desktop host/client,
+// "tablet" = lab tablet) so super-admin can split tablet activity out.
 export const portalOfficeRawEvents = pgTable("portal_office_raw_events", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
   officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: "cascade" }).notNull(),
   hostId: uuid("host_id").references(() => portalHosts.id, { onDelete: "set null" }),
   userIdHash: varchar("user_id_hash", { length: 64 }).notNull(),
   eventType: varchar("event_type", { length: 50 }).notNull(),
+  source: varchar("source", { length: 10 }).default("app").notNull(),
   metadata: jsonb("metadata").default({}).notNull(),
   occurredAt: timestamp("occurred_at").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => ({
   officeOccurredIdx: index("portal_office_raw_events_office_occurred_idx").on(table.officeId, table.occurredAt),
   officeEventTypeIdx: index("portal_office_raw_events_office_event_type_idx").on(table.officeId, table.eventType),
+  officeSourceOccurredIdx: index("portal_office_raw_events_office_source_occurred_idx").on(table.officeId, table.source, table.occurredAt),
 }));
 
 export type PortalOfficeRawEvent = typeof portalOfficeRawEvents.$inferSelect;

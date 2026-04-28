@@ -18,6 +18,10 @@ function stripeEnv() {
   const isLive = liveKey.startsWith("sk_live_") || liveKey.startsWith("rk_live_");
   const secretKey = isLive ? liveKey : (process.env.STRIPE_SECRET_KEY_TEST || "").trim();
 
+  const publishableKey = isLive
+    ? (process.env.STRIPE_PUBLISHABLE_KEY_LIVE || "").trim()
+    : (process.env.STRIPE_PUBLISHABLE_KEY_TEST || "").trim();
+
   const basePriceId = isLive
     ? (process.env.STRIPE_BASE_PRICE_ID_LIVE || "").trim()
     : (process.env.STRIPE_BASE_PRICE_ID_TEST || "").trim();
@@ -34,6 +38,7 @@ function stripeEnv() {
 
   return {
     secretKey: secretKey || undefined,
+    publishableKey: publishableKey || undefined,
     basePriceId: basePriceId || undefined,
     clientSeatPriceId: clientSeatPriceId || undefined,
     tabletSeatPriceId: tabletSeatPriceId || undefined,
@@ -41,7 +46,7 @@ function stripeEnv() {
   };
 }
 
-function getStripe(): Stripe {
+export function getStripe(): Stripe {
   const { secretKey } = stripeEnv();
   if (!secretKey) {
     const label = process.env.STRIPE_SECRET_KEY_LIVE ? "STRIPE_SECRET_KEY_LIVE" : "STRIPE_SECRET_KEY_TEST";
@@ -268,6 +273,17 @@ async function syncSlotsFromSubscription(officeId: string, subscription: Stripe.
 export function createBillingRouter(): Router {
   const router = Router();
 
+  // GET /portal/api/billing/config
+  // Returns the Stripe publishable key so the client can initialize Stripe.js
+  // for embedded checkout. Publishable keys are safe to expose in the browser.
+  router.get("/config", (_req, res) => {
+    const { publishableKey } = stripeEnv();
+    if (!publishableKey) {
+      return res.status(503).json({ error: "Billing is not configured" });
+    }
+    res.json({ publishableKey });
+  });
+
   // POST /portal/api/billing/create-checkout-session
   router.post("/create-checkout-session", portalAuthMiddleware, async (req: any, res) => {
     try {
@@ -369,19 +385,28 @@ export function createBillingRouter(): Router {
       const sessionParams: Stripe.Checkout.SessionCreateParams = {
         customer: customerId!,
         mode: "subscription",
+        ui_mode: "embedded",
         line_items: lineItems,
         subscription_data: subscriptionData,
         allow_promotion_codes: true,
-        success_url: `${origin}/portal/billing?session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${origin}/portal/billing`,
+        // Embedded mode uses return_url (full redirect after completion) in place of success_url/cancel_url.
+        return_url: `${origin}/portal/billing?session_id={CHECKOUT_SESSION_ID}`,
         client_reference_id: officeId,
+        // If the user abandons checkout, Stripe will email them a recovery link
+        // to a fresh hosted session (standard Stripe feature, no extra code).
+        after_expiration: {
+          recovery: {
+            enabled: true,
+            allow_promotion_codes: true,
+          },
+        },
       };
 
       const session = await retryStripeCall(() =>
         stripe.checkout.sessions.create(sessionParams),
       );
 
-      res.json({ url: session.url });
+      res.json({ clientSecret: session.client_secret });
     } catch (error: any) {
       stripeErrorResponse(res, error);
     }
@@ -513,6 +538,16 @@ export function createStripeWebhookRouter(): Router {
           break;
         }
 
+        case "checkout.session.expired": {
+          // User started checkout but didn't complete it. Stripe handles the recovery
+          // email automatically (we set after_expiration.recovery.enabled above) — just
+          // log for visibility. No DB update needed; no subscription was created.
+          const session = event.data.object as Stripe.Checkout.Session;
+          const officeId = session.client_reference_id;
+          console.log(`[billing] checkout.session.expired — session=${session.id} officeId=${officeId ?? "unknown"}; Stripe will send recovery email.`);
+          break;
+        }
+
         case "customer.subscription.updated": {
           const subscription = event.data.object as Stripe.Subscription;
           const [office] = await db
@@ -602,13 +637,21 @@ export function createStripeWebhookRouter(): Router {
                 subscriptionStatus: "active",
                 currentPeriodEnd: periodEnd,
                 pastDueAt: null, // Payment recovered — clear grace period
+                cardExpiryNotifiedAt: null, // Reset — a successful charge implies any expiry warning is resolved
+                lastPastDueNotifiedStage: null, // Reset dunning stage tracking
               })
               .where(eq(portalOffices.id, officeRow.id));
 
             await syncLicenseStatusFromSubscription(officeRow.id);
 
-            // Send receipt only for renewals (not the first payment which checkout.session.completed covers)
-            if (invoice.billing_reason === "subscription_cycle" && invoice.amount_paid > 0) {
+            // Send receipt for the first real charge (post-trial or immediate) and all renewals.
+            // checkout.session.completed only sends a subscription confirmation, not a payment receipt.
+            // The amount_paid > 0 guard skips $0 trial invoices.
+            if (
+              (invoice.billing_reason === "subscription_cycle" ||
+                invoice.billing_reason === "subscription_create") &&
+              invoice.amount_paid > 0
+            ) {
               const owner = await getOfficeOwner(officeRow.id);
               if (owner) {
                 sendPaymentReceiptEmail(
@@ -640,6 +683,7 @@ export function createStripeWebhookRouter(): Router {
             // Only set pastDueAt on first failure — preserve the original timestamp
             if (!office.pastDueAt) {
               updates.pastDueAt = new Date();
+              updates.lastPastDueNotifiedStage = "day1"; // Immediate email sent below
             }
             await db
               .update(portalOffices)
@@ -648,7 +692,7 @@ export function createStripeWebhookRouter(): Router {
 
             await syncLicenseStatusFromSubscription(office.id);
 
-            // Send payment failed email to office owner
+            // Send immediate payment-failed email to office owner
             try {
               const owner = await getOfficeOwner(office.id);
               if (owner?.email) {

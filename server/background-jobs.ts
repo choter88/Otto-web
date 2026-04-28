@@ -279,9 +279,9 @@ cron.schedule('30 0 * * *', async () => {
   }
 });
 
-// Trial ending email reminder — runs daily at 1 PM UTC (~8 AM ET / 5 AM PT)
+// Trial ending email reminder — runs daily at 3 PM UTC (~11 AM ET / 8 AM PT)
 // Sends a reminder email to office owners whose trial ends in 2 calendar days.
-cron.schedule('0 13 * * *', async () => {
+cron.schedule('0 15 * * *', async () => {
   console.log('Running trial ending email reminder job...');
   try {
     const { portalOffices, portalOfficeAdmins, portalUsers } = await import('@shared/schema');
@@ -318,7 +318,7 @@ cron.schedule('0 13 * * *', async () => {
 
       if (admin?.email) {
         const daysLeft = Math.ceil((office.trialEndsAt!.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-        await sendTrialEndingEmail(admin.email, office.name, daysLeft, admin.firstName);
+        await sendTrialEndingEmail(admin.email, office.name, daysLeft, office.trialEndsAt!, admin.firstName);
         sent++;
       }
     }
@@ -331,9 +331,58 @@ cron.schedule('0 13 * * *', async () => {
   }
 });
 
-// Grace period warning emails — runs daily at 1:30 PM UTC (just after trial ending reminder)
+// Trial-ends-today (T-0) email — runs daily at 3:15 PM UTC (between T-2 reminder and grace warning).
+// Sends a single reminder to offices whose trial ends within the next ~24 hours and who haven't subscribed.
+cron.schedule('15 15 * * *', async () => {
+  console.log('Running T-0 trial-ends-today reminder job...');
+  try {
+    const { portalOffices, portalOfficeAdmins, portalUsers } = await import('@shared/schema');
+    const { sendTrialEndsTodayEmail } = await import('./portal/email');
+
+    // Find offices whose trial ends within the next 24 hours (and hasn't already ended).
+    // Window is disjoint from the T-2 job (1.5-2.5 days) and from the grace-warning job (past expiry).
+    const now = new Date();
+    const windowEnd = new Date(now.getTime() + 1 * 24 * 60 * 60 * 1000);
+
+    const expiringToday = await db.select({
+      id: portalOffices.id,
+      name: portalOffices.name,
+      trialEndsAt: portalOffices.trialEndsAt,
+    })
+      .from(portalOffices)
+      .where(sql`${portalOffices.trialEndsAt} >= ${now} AND ${portalOffices.trialEndsAt} < ${windowEnd} AND ${portalOffices.stripeSubscriptionId} IS NULL AND (${portalOffices.subscriptionStatus} IS NULL OR ${portalOffices.subscriptionStatus} = 'trialing')`);
+
+    let sent = 0;
+    for (const office of expiringToday) {
+      const [admin] = await db.select({
+        email: portalUsers.email,
+        firstName: portalUsers.firstName,
+      })
+        .from(portalOfficeAdmins)
+        .innerJoin(portalUsers, eq(portalUsers.id, portalOfficeAdmins.userId))
+        .where(and(
+          eq(portalOfficeAdmins.officeId, office.id),
+          sql`${portalOfficeAdmins.role} = 'owner'`,
+        ))
+        .limit(1);
+
+      if (admin?.email) {
+        await sendTrialEndsTodayEmail(admin.email, office.name, office.trialEndsAt!, admin.firstName);
+        sent++;
+      }
+    }
+
+    if (sent > 0) {
+      console.log(`T-0 trial-ends-today reminder: sent ${sent} email(s).`);
+    }
+  } catch (error) {
+    console.error('T-0 trial-ends-today reminder job failed:', error);
+  }
+});
+
+// Grace period warning emails — runs daily at 3:30 PM UTC (just after trial ending reminder)
 // Sends warnings to offices in the grace period (trial expired but not yet disabled).
-cron.schedule('30 13 * * *', async () => {
+cron.schedule('30 15 * * *', async () => {
   console.log('Running grace period warning email job...');
   try {
     const { portalOffices, portalOfficeAdmins, portalUsers } = await import('@shared/schema');
@@ -360,6 +409,8 @@ cron.schedule('30 13 * * *', async () => {
     for (const office of trialGraceOffices) {
       const daysSinceExpiry = (now.getTime() - office.trialEndsAt!.getTime()) / (1000 * 60 * 60 * 24);
       const daysLeft = Math.max(1, Math.ceil(3 - daysSinceExpiry));
+      // Grace ends 3 days after trial end (matches SOFT_GRACE_MS in licensing.ts)
+      const graceEndsAt = new Date(office.trialEndsAt!.getTime() + 3 * 24 * 60 * 60 * 1000);
 
       const [admin] = await db.select({ email: portalUsers.email, firstName: portalUsers.firstName })
         .from(portalOfficeAdmins)
@@ -368,26 +419,42 @@ cron.schedule('30 13 * * *', async () => {
         .limit(1);
 
       if (admin?.email) {
-        await sendTrialGracePeriodEmail(admin.email, office.name, daysLeft, admin.firstName);
+        await sendTrialGracePeriodEmail(admin.email, office.name, daysLeft, graceEndsAt, admin.firstName);
         sent++;
       }
     }
 
-    // Payment grace warnings: past due for 5-6 days (1-2 days before 7-day grace expires)
+    // Payment grace warnings — two dunning stages during the 7-day past-due grace:
+    //   day3: past_due for 2-4 days, stage != 'day3' and stage != 'day5' (mid-grace reminder)
+    //   day5: past_due for 5-6 days, stage != 'day5' (final warning + SMS)
+    // The immediate day1 email was already sent from the invoice.payment_failed webhook.
     const paymentGraceOffices = await db.select({
       id: portalOffices.id,
       name: portalOffices.name,
+      phone: portalOffices.phone,
+      pastDueAt: portalOffices.pastDueAt,
+      lastPastDueNotifiedStage: portalOffices.lastPastDueNotifiedStage,
     })
       .from(portalOffices)
       .where(sql`
         ${portalOffices.subscriptionStatus} = 'past_due'
         AND ${portalOffices.pastDueAt} IS NOT NULL
-        AND ${portalOffices.pastDueAt} < ${new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000)}
-        AND ${portalOffices.pastDueAt} > ${new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000)}
+        AND ${portalOffices.pastDueAt} > ${new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)}
         AND ${portalOffices.status} != 'DISABLED'
       `);
 
     for (const office of paymentGraceOffices) {
+      const daysSincePastDue = (now.getTime() - office.pastDueAt!.getTime()) / (1000 * 60 * 60 * 24);
+      const stage = office.lastPastDueNotifiedStage;
+
+      let nextStage: 'day3' | 'day5' | null = null;
+      if (daysSincePastDue >= 5 && stage !== 'day5') {
+        nextStage = 'day5';
+      } else if (daysSincePastDue >= 2 && daysSincePastDue < 5 && stage !== 'day3' && stage !== 'day5') {
+        nextStage = 'day3';
+      }
+      if (!nextStage) continue;
+
       const [admin] = await db.select({ email: portalUsers.email, firstName: portalUsers.firstName })
         .from(portalOfficeAdmins)
         .innerJoin(portalUsers, eq(portalUsers.id, portalOfficeAdmins.userId))
@@ -398,6 +465,25 @@ cron.schedule('30 13 * * *', async () => {
         await sendPaymentFailedEmail(admin.email, office.name, admin.firstName);
         sent++;
       }
+
+      // Final warning also goes out as SMS to the office's business phone.
+      if (nextStage === 'day5' && office.phone) {
+        try {
+          const { sendSMS } = await import('./twilioClient');
+          const graceEndsAt = new Date(office.pastDueAt!.getTime() + 7 * 24 * 60 * 60 * 1000);
+          const dateStr = graceEndsAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+          await sendSMS(
+            office.phone,
+            `Otto: payment failed for ${office.name}. Update your card by ${dateStr} or access will pause. https://ottojobtracker.com/portal/billing`,
+          );
+        } catch (err: any) {
+          console.error(`[dunning] SMS failed for ${office.id}:`, err?.message);
+        }
+      }
+
+      await db.update(portalOffices)
+        .set({ lastPastDueNotifiedStage: nextStage })
+        .where(eq(portalOffices.id, office.id));
     }
 
     if (sent > 0) {
@@ -408,6 +494,100 @@ cron.schedule('30 13 * * *', async () => {
   }
 });
 
+// Payment-method-expiring warnings — runs daily at 3:45 PM UTC.
+// Emails offices whose default card expires in the next 30 days (and again at 7 days).
+// Dedup via portalOffices.cardExpiryNotifiedAt — cleared on invoice.payment_succeeded.
+cron.schedule('45 15 * * *', async () => {
+  console.log('Running payment-method-expiring warning job...');
+  try {
+    const { portalOffices, portalOfficeAdmins, portalUsers } = await import('@shared/schema');
+    const { sendPaymentMethodExpiringEmail } = await import('./portal/email');
+    const { getStripe } = await import('./portal/billing');
+
+    const now = new Date();
+    // Consider offices with an active or past_due subscription that have a Stripe customer.
+    const offices = await db.select({
+      id: portalOffices.id,
+      name: portalOffices.name,
+      stripeCustomerId: portalOffices.stripeCustomerId,
+      cardExpiryNotifiedAt: portalOffices.cardExpiryNotifiedAt,
+    })
+      .from(portalOffices)
+      .where(sql`${portalOffices.stripeCustomerId} IS NOT NULL
+        AND ${portalOffices.subscriptionStatus} IN ('active', 'past_due', 'trialing')`);
+
+    const stripe = getStripe();
+    let sent = 0;
+    for (const office of offices) {
+      try {
+        // Retrieve customer to find default payment method.
+        const customer = await stripe.customers.retrieve(office.stripeCustomerId!);
+        if (customer.deleted) continue;
+        const defaultPmId =
+          (customer as any).invoice_settings?.default_payment_method ||
+          (customer as any).default_source;
+        if (!defaultPmId || typeof defaultPmId !== 'string') continue;
+
+        const pm = await stripe.paymentMethods.retrieve(defaultPmId);
+        const card = pm.card;
+        if (!card || typeof card.exp_month !== 'number' || typeof card.exp_year !== 'number') continue;
+
+        // Compute card expiry date (end of exp_month).
+        const cardExpiry = new Date(card.exp_year, card.exp_month, 0, 23, 59, 59);
+        const daysUntilExpiry = (cardExpiry.getTime() - now.getTime()) / (1000 * 60 * 60 * 24);
+
+        // Notify at 30-day and 7-day marks. Skip if already notified within the last 21 days
+        // (prevents daily re-sends between the two notification points).
+        if (daysUntilExpiry > 30 || daysUntilExpiry < 0) continue;
+
+        const alreadyNotifiedRecently = office.cardExpiryNotifiedAt
+          && (now.getTime() - office.cardExpiryNotifiedAt.getTime()) < 21 * 24 * 60 * 60 * 1000;
+
+        // Always send at the 7-day mark even if we sent at 30-day (second warning is important).
+        const inSevenDayWindow = daysUntilExpiry <= 7;
+        const inThirtyDayWindow = daysUntilExpiry <= 30 && daysUntilExpiry > 7;
+        // For 30-day window: only send if not recently notified.
+        // For 7-day window: send if last notified > 3 days ago (so the 30-day email doesn't suppress it).
+        const shouldSendThirty = inThirtyDayWindow && !alreadyNotifiedRecently;
+        const shouldSendSeven = inSevenDayWindow && (
+          !office.cardExpiryNotifiedAt
+          || (now.getTime() - office.cardExpiryNotifiedAt.getTime()) > 3 * 24 * 60 * 60 * 1000
+        );
+        if (!shouldSendThirty && !shouldSendSeven) continue;
+
+        const [admin] = await db.select({ email: portalUsers.email, firstName: portalUsers.firstName })
+          .from(portalOfficeAdmins)
+          .innerJoin(portalUsers, eq(portalUsers.id, portalOfficeAdmins.userId))
+          .where(and(eq(portalOfficeAdmins.officeId, office.id), sql`${portalOfficeAdmins.role} = 'owner'`))
+          .limit(1);
+        if (!admin?.email) continue;
+
+        await sendPaymentMethodExpiringEmail(
+          admin.email,
+          office.name,
+          card.brand || 'card',
+          card.last4 || '????',
+          card.exp_month,
+          card.exp_year,
+          admin.firstName,
+        );
+        await db.update(portalOffices)
+          .set({ cardExpiryNotifiedAt: now })
+          .where(eq(portalOffices.id, office.id));
+        sent++;
+      } catch (err: any) {
+        console.error(`[card-expiring] office ${office.id}:`, err?.message);
+      }
+    }
+
+    if (sent > 0) {
+      console.log(`Card-expiring warning: sent ${sent} email(s).`);
+    }
+  } catch (error) {
+    console.error('Card-expiring warning job failed:', error);
+  }
+});
+
 export function startBackgroundJobs() {
-  console.log('Background jobs scheduled - Overdue detection at midnight, Analytics at 1 AM, Grace period enforcement at 00:30, Trial/grace reminders at 1 PM/1:30 PM UTC');
+  console.log('Background jobs scheduled - Overdue detection at midnight, Analytics at 1 AM, Grace period enforcement at 00:30, Trial reminders at 3 PM (T-2), 3:15 PM (T-0), 3:30 PM (grace), Card-expiring at 3:45 PM UTC');
 }
