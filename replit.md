@@ -26,7 +26,7 @@ Preferred communication style: Simple, everyday language.
 - **Core App Data Models**: `users`, `offices`, `jobs`, `archived_jobs`, `job_comments`, `comment_reads`, `job_status_history`, `notification_rules`, `notifications`, `admin_audit_logs`, `sms_opt_ins`, `sms_logs`, `job_flags`, `phi_access_logs`, `job_analytics`, `platform_analytics`, `invitations`, `join_requests`.
 - **Portal Data Models**:
   - `portal_users` — portal accounts; fields: `email`, `password_hash`, `first_name`, `last_name`, `email_verified_at`, `email_verification_token_hash/expires_at`, `password_reset_token_hash/expires_at`, `first_trial_at` (set once to prevent trial-reset exploit)
-  - `portal_offices` — licensed offices; billing fields: `subscription_status`, `trial_ends_at`, `stripe_customer_id`, `stripe_subscription_id`; seat fields: `client_slots` (default 1), `tablet_slots` (default 0), `tablet_addon_enabled`
+  - `portal_offices` — licensed offices; billing fields: `subscription_status`, `trial_ends_at`, `stripe_customer_id`, `stripe_subscription_id`, `card_expiry_notified_at`, `last_past_due_notified_stage` (dunning dedup); seat fields: `client_slots` (default 1), `tablet_slots` (default 0), `tablet_addon_enabled`
   - `portal_office_admins` — many-to-many join with `role` (owner/admin)
   - `portal_activation_codes` — desktop app activation tokens (hashed)
   - `portal_hosts` — registered desktop host machines; tracks `peak_client_count`, `peak_tablet_count` via `portal_office_daily_activity`
@@ -36,13 +36,13 @@ Preferred communication style: Simple, everyday language.
   - `portal_access_requests` — pre-launch waitlist/access requests
   - `portal_feedback` — in-app feedback submissions
   - `portal_office_daily_activity` — daily aggregated usage per office/host: `action_counts` (JSONB), `active_user_count`, `session_count`, `peak_client_count`, `peak_tablet_count`; unique index on (office_id, date)
-  - `portal_office_raw_events` — raw behavioral events from desktop clients; `user_id_hash` (SHA-256, not raw ID) for privacy; indexed on (office_id, occurred_at) and (office_id, event_type); 30-day retention intended
+  - `portal_office_raw_events` — raw behavioral events from desktop clients; `user_id_hash` (SHA-256, not raw ID) for privacy; `source` varchar(10) default `'app'` distinguishes desktop vs tablet activity; indexed on (office_id, occurred_at), (office_id, event_type), and (office_id, source, occurred_at); 30-day retention intended
   - `stripe_webhook_events` — idempotency log for Stripe webhook processing
   - `portal_idempotency_cache` — general-purpose idempotency cache for licensing endpoints
   - `rate_limit_log` — IP-based rate limiting records for portal API endpoints
 - **Schema Design Principles**: UUID primary keys, timestamps, JSONB for flexible data, foreign key relationships with CASCADE deletes, and varchar for extensible value sets.
 - **Status Workflow**: Jobs progress through defined states from `job_created` to `completed` or `cancelled`, with `Job Created` always first and `Completed` always last.
-- **Migration Files**: 18 migration SQL files in `/migrations/` (0002–0018); schema is the source of truth — use `npx drizzle-kit push --force` to sync. `drizzle-kit check` has known false-positive "Everything's fine" responses; always verify by checking DB directly after push.
+- **Migration Files**: 21 migration SQL files in `/migrations/` (0002–0021); schema is the source of truth — use `npx drizzle-kit push --force` to sync. `drizzle-kit check` has known false-positive "Everything's fine" responses; always verify by checking DB directly after push.
 
 ### Real-Time Features
 - **WebSocket Integration**: Express-integrated WebSocket server for real-time updates with session-based authentication.
@@ -93,7 +93,8 @@ Preferred communication style: Simple, everyday language.
 - **Auth**: Separate `portal_users` table; session-based with Passport; email verification flow with 24-hour tokens.
 - **Billing**: Stripe subscriptions; `portal_offices.subscription_status` tracks `trialing` / `active` / `past_due` / `canceled`; `first_trial_at` on `portal_users` prevents trial-reset exploit (set once, never overwritten).
 - **Seat-Based Pricing**: `client_slots` (workstations) and `tablet_slots` (tablet add-on) on `portal_offices`; usage tracked in `portal_office_daily_activity` with `peak_client_count` / `peak_tablet_count`.
-- **Usage Analytics**: `portal_office_raw_events` stores raw desktop behavioral events with privacy-hashed user IDs (SHA-256); intended 30-day retention. `portal_office_daily_activity` stores daily aggregated summaries per office/host.
+- **Usage Analytics**: `portal_office_raw_events` stores raw desktop behavioral events with privacy-hashed user IDs (SHA-256) and a `source` field (`'app'` or `'tablet'`) for breaking out device type; intended 30-day retention. `portal_office_daily_activity` stores daily aggregated summaries per office/host.
+- **Audit Event Types** (enum `portal_audit_event_type`): `claim_code_created`, `claim_code_verified`, `claim_code_validated`, `claim_code_consumed`, `claim_code_expired`, `host_replaced_started`, `host_replaced_completed`, `host_activated`, `trial_extended`.
 - **Security**: Host tokens are hashed with constant-time comparison, token rotation on each check-in, and rate limiting on all licensing endpoints (`rate_limit_log`).
 
 ## External Dependencies
