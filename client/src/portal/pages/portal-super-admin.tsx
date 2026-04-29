@@ -585,6 +585,11 @@ const FEATURE_LABELS: Record<string, string> = {
   notification_rule_created: "Rule Created",
   notification_rule_updated: "Rule Updated",
   notification_rule_deleted: "Rule Deleted",
+  // Tablet (lab board) — tagged via source="tablet" on raw events too,
+  // but they show up alongside desktop events in Feature Usage so we
+  // give them friendly labels here.
+  tablet_view_changed: "Tablet: View Changed",
+  tablet_status_changed: "Tablet: Status Changed",
 };
 
 function featureLabel(key: string): string {
