@@ -246,20 +246,20 @@ export default function PortalLanding() {
                 {
                   icon: Download,
                   step: "1",
-                  title: "Install on one computer.",
-                  desc: "That's your Host — the front-desk PC, the manager's machine, whatever stays on during business hours. Otto stores all your data locally on that machine.",
+                  title: "Install and setup.",
+                  desc: "Install on your main computer first. We call this your Host computer. The one that's always on during business hours. Otto stores all your data locally on the Host, so no PHI leaves your office.",
                 },
                 {
                   icon: Wifi,
                   step: "2",
-                  title: "Open Otto on your other computers and tablets.",
-                  desc: "Each device finds the Host on your office network automatically. No configuration, no IP addresses, no IT call.",
+                  title: "Connect your other computers to your Host.",
+                  desc: "Each device finds the Host on your network automatically. No need to get IT involved.",
                 },
                 {
                   icon: SlidersHorizontal,
                   step: "3",
-                  title: "Customize Otto to how your office runs.",
-                  desc: "A 5-minute wizard walks you through setting up your job types, statuses, columns, and overdue rules so Otto matches your existing workflow — not the other way around.",
+                  title: "Customize to fit your office.",
+                  desc: "A 5-minute setup wizard walks you through setting up your job types, what statuses to track, and rules that let Otto remind you when a job has been sitting at a step too long. You can track other information by adding custom columns, too.",
                 },
               ].map((s) => (
                 <div
