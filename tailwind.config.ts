@@ -54,9 +54,21 @@ export default {
           "4": "var(--chart-4)",
           "5": "var(--chart-5)",
         },
+        otto: {
+          indigo: "var(--otto-indigo)",
+          "indigo-strong": "var(--otto-indigo-strong)",
+          "indigo-soft": "var(--otto-indigo-soft)",
+          navy: "var(--otto-navy)",
+          emerald: "var(--otto-emerald)",
+          paper: "var(--otto-paper)",
+          hairline: "var(--otto-hairline)",
+          ink: "var(--otto-ink)",
+          "ink-muted": "var(--otto-ink-muted)",
+        },
       },
       fontFamily: {
         sans: ["var(--font-sans)"],
+        display: ["Fraunces", "Georgia", "serif"],
       },
       keyframes: {
         "accordion-down": {
@@ -94,6 +106,9 @@ export default {
         soft: "0 2px 8px rgba(0, 0, 0, 0.08)",
         medium: "0 4px 16px rgba(0, 0, 0, 0.12)",
         hard: "0 8px 24px rgba(0, 0, 0, 0.16)",
+        "otto-sm": "0 1px 2px rgba(28, 38, 60, 0.04)",
+        otto: "0 2px 6px rgba(28, 38, 60, 0.05)",
+        "otto-lg": "0 16px 40px -16px rgba(28, 38, 60, 0.18)",
       },
     },
   },

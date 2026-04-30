@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Fraunces:opsz,wght@9..144,400;500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -34,6 +34,17 @@
   --chart-5: hsl(340, 75%, 55%);
   --radius: 0.5rem;
   --font-sans: 'Inter', system-ui, sans-serif;
+
+  /* Otto brand tokens — match desktop app design language */
+  --otto-indigo: #5b6cff;
+  --otto-indigo-strong: #4655e6;
+  --otto-indigo-soft: #eef0ff;
+  --otto-navy: #1c3661;
+  --otto-emerald: #2f9e6e;
+  --otto-paper: #f6f7f9;
+  --otto-hairline: rgba(15, 23, 42, 0.08);
+  --otto-ink: #131a2b;
+  --otto-ink-muted: #7a8398;
 }
 
 .dark {
@@ -56,6 +67,15 @@
   --border: hsl(210, 5.2632%, 14.9020%);
   --input: hsl(207.6923, 27.6596%, 18.4314%);
   --ring: hsl(202.8169, 89.1213%, 53.1373%);
+
+  /* Otto brand tokens — dark variants */
+  --otto-indigo: #7080ff;
+  --otto-indigo-strong: #5b6cff;
+  --otto-indigo-soft: rgba(91, 108, 255, 0.12);
+  --otto-paper: #0d1220;
+  --otto-hairline: rgba(255, 255, 255, 0.08);
+  --otto-ink: #e6e9f0;
+  --otto-ink-muted: #8d96a8;
 }
 
 @layer base {
