@@ -68,7 +68,6 @@ export default function PortalLanding() {
   return (
     <div className="min-h-screen bg-white dark:bg-gray-950 text-otto-ink dark:text-gray-100">
       <PortalHeader />
-
       {/* Legacy web app users */}
       <div className="bg-gray-50 dark:bg-gray-900 border-b border-otto-hairline px-4 py-2 text-center">
         <a
@@ -79,7 +78,6 @@ export default function PortalLanding() {
           Legacy web app user? Click here to sign in
         </a>
       </div>
-
       <main>
         {/* ── Hero ────────────────────────────────────────────── */}
         <section
@@ -237,9 +235,7 @@ export default function PortalLanding() {
         <section className="py-20 bg-otto-paper dark:bg-gray-900/50 border-y border-otto-hairline" data-testid="section-how-it-works">
           <div className="max-w-5xl mx-auto px-6">
             <div className="text-center mb-12">
-              <h2 className="font-display text-3xl md:text-4xl font-semibold tracking-tight text-otto-ink dark:text-gray-100">
-                Set up your optical worklist in an afternoon
-              </h2>
+              <h2 className="font-display text-3xl md:text-4xl font-semibold tracking-tight text-otto-ink dark:text-gray-100">Takes 10 minutes to set up. Saves hours immediately.</h2>
               <p className="mt-3 text-otto-ink-muted dark:text-gray-400 max-w-2xl mx-auto">
                 No server. No IT department. No cloud setup. Three steps and you're running.
               </p>
