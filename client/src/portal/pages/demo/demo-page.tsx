@@ -12,10 +12,7 @@ import DemoNotificationRules from "./components/demo-notification-rules";
 import DemoSettingsViewer from "./components/demo-settings-viewer";
 import DemoTabletView from "./components/demo-tablet-view";
 import DemoJobDetailModal from "./components/demo-job-detail-modal";
-import {
-  DemoScenariosPanel,
-  DemoScenariosFloatingButton,
-} from "./components/demo-scenarios-panel";
+import { DemoScenariosFloatingButton } from "./components/demo-scenarios-panel";
 
 function DemoContent() {
   const { activeTab } = useDemoContext();
@@ -32,24 +29,21 @@ function DemoContent() {
     >
       <DemoBanner />
       <div className="flex flex-1 overflow-hidden">
-        <div className="flex flex-1 min-w-0 overflow-hidden">
-          <DemoSidebar />
-          <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-            <DemoTopbar />
-            <main className="flex-1 overflow-y-auto">
-              <div className="p-6">
-                {activeTab === "all" && <DemoWorklist />}
-                {activeTab === "important" && <DemoImportant />}
-                {activeTab === "past" && <DemoPastJobs />}
-                {activeTab === "overdue" && <DemoOverdue />}
-                {activeTab === "tablet" && <DemoTabletView />}
-                {activeTab === "notification-rules" && <DemoNotificationRules />}
-                {activeTab === "settings" && <DemoSettingsViewer />}
-              </div>
-            </main>
-          </div>
+        <DemoSidebar />
+        <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+          <DemoTopbar />
+          <main className="flex-1 overflow-y-auto">
+            <div className="p-6">
+              {activeTab === "all" && <DemoWorklist />}
+              {activeTab === "important" && <DemoImportant />}
+              {activeTab === "past" && <DemoPastJobs />}
+              {activeTab === "overdue" && <DemoOverdue />}
+              {activeTab === "tablet" && <DemoTabletView />}
+              {activeTab === "notification-rules" && <DemoNotificationRules />}
+              {activeTab === "settings" && <DemoSettingsViewer />}
+            </div>
+          </main>
         </div>
-        <DemoScenariosPanel />
       </div>
       <DemoJobDetailModal />
       <DemoScenariosFloatingButton />

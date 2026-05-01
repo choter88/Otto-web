@@ -63,25 +63,7 @@ export const DEMO_OFFICE_SETTINGS: DemoOfficeSettings = {
     hsl: c.hsl,
     order: c.order,
   })),
-  customColumns: [
-    {
-      id: "frame_description",
-      name: "Frame Description",
-      type: "text",
-      active: true,
-      editableInWorklist: true,
-      order: 1,
-    },
-    {
-      id: "supplier",
-      name: "Supplier",
-      type: "select",
-      active: true,
-      editableInWorklist: true,
-      options: ["Essilor", "Hoya", "Zeiss", "CooperVision", "Alcon"],
-      order: 2,
-    },
-  ],
+  customColumns: [],
 };
 
 // ── Active Jobs (18) ─────────────────────────────────────

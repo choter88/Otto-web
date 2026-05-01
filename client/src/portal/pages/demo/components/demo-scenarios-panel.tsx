@@ -143,16 +143,7 @@ function ScenariosList({ onActivate }: ScenariosListProps) {
   );
 }
 
-/** Desktop: side panel that mounts inside the demo layout. */
-export function DemoScenariosPanel() {
-  return (
-    <aside className="w-[380px] shrink-0 border-l border-otto-hairline bg-otto-paper dark:bg-gray-900/40 hidden lg:flex flex-col overflow-hidden">
-      <ScenariosList />
-    </aside>
-  );
-}
-
-/** Mobile: floating action button + bottom sheet. */
+/** Floating action button + popover tile (works at all breakpoints). */
 export function DemoScenariosFloatingButton() {
   const [open, setOpen] = useState(false);
 
@@ -160,23 +151,29 @@ export function DemoScenariosFloatingButton() {
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
-        className="lg:hidden fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-otto-indigo hover:bg-otto-indigo-strong text-white px-4 h-12 shadow-otto-lg transition-colors"
+        onClick={() => setOpen((o) => !o)}
+        className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-otto-indigo hover:bg-otto-indigo-strong text-white px-4 h-12 shadow-otto-lg transition-colors"
         aria-label="Open scenarios"
+        aria-expanded={open}
       >
         <Sparkles className="h-4 w-4" />
         <span className="text-sm font-semibold">Try a scenario</span>
       </button>
 
       {open && (
-        <div className="lg:hidden fixed inset-0 z-50 flex flex-col">
+        <div className="fixed inset-0 z-40 pointer-events-none">
+          {/* Click-outside dismisser. Subtle on desktop, slightly darker on
+              narrow screens where the tile fills more of the view. */}
           <button
             type="button"
-            className="absolute inset-0 bg-black/40"
+            className="absolute inset-0 pointer-events-auto bg-black/0 sm:bg-black/0"
             onClick={() => setOpen(false)}
             aria-label="Close scenarios"
           />
-          <div className="relative mt-auto bg-white dark:bg-gray-950 rounded-t-2xl border-t border-otto-hairline shadow-otto-lg max-h-[85vh] flex flex-col">
+          {/* Floating tile, anchored bottom-right, sized so it overlays
+              the worklist without covering it entirely. On narrow screens
+              it stretches to the full width minus padding. */}
+          <div className="pointer-events-auto absolute bottom-[76px] right-5 left-5 sm:left-auto sm:w-[400px] max-h-[calc(100vh-120px)] flex flex-col bg-white dark:bg-gray-950 rounded-xl border border-otto-hairline shadow-otto-lg overflow-hidden">
             <button
               type="button"
               onClick={() => setOpen(false)}
