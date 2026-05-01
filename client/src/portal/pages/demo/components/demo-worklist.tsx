@@ -1,17 +1,43 @@
 // Mirrors: otto-job-tracker/client/src/components/jobs-table.tsx
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/textarea";
-import { Search, Plus, ChevronUp, ChevronDown, Star, MessageSquare, X, Type, List, Link2 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuCheckboxItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Search,
+  Plus,
+  Upload,
+  ChevronUp,
+  ChevronDown,
+  Star,
+  Link2,
+  X,
+  Type,
+  Hash,
+  CalendarDays,
+  List,
+  AlertTriangle,
+  CheckSquare,
+  Columns3,
+} from "lucide-react";
 import DemoJobDialog from "./demo-job-dialog";
+import DemoLifecycleTrack from "./demo-lifecycle-track";
+import DemoPageHead, { SubAccent, SubDanger, SubDot } from "./demo-page-head";
 import { format } from "date-fns";
-import { getColorForBadge, getDefaultStatusColor, getDefaultJobTypeColor, getDefaultDestinationColor } from "@/lib/default-colors";
+import {
+  getColorForBadge,
+  getDefaultJobTypeColor,
+  getDefaultDestinationColor,
+} from "@/lib/default-colors";
 import { cn } from "@/lib/utils";
 import { useDemoContext } from "../demo-context";
 import type { DemoJob } from "../demo-types";
@@ -33,6 +59,20 @@ function getLabel(id: string, items: Array<{ id: string; label: string }>) {
   return items.find((i) => i.id === id)?.label || toTitleCase(id);
 }
 
+const COLUMN_TYPE_ICON = {
+  text: Type,
+  number: Hash,
+  date: CalendarDays,
+  select: List,
+} as const;
+
+const COLUMN_TYPE_PLACEHOLDER: Record<string, string> = {
+  text: "Add text...",
+  number: "0",
+  date: "Select date...",
+  select: "Select...",
+};
+
 interface EditableCellProps {
   value: any;
   columnType: string;
@@ -49,8 +89,8 @@ function EditableCell({ value, columnType, options, onSave }: EditableCellProps)
     ? (() => { try { return format(new Date(value), "MMM d, yyyy"); } catch { return String(value); } })()
     : hasValue ? String(value) : "";
 
-  const placeholder = columnType === "number" ? "0" : columnType === "date" ? "Select date..." : columnType === "select" ? "Select..." : "Add text...";
-  const Icon = columnType === "select" ? List : Type;
+  const placeholder = COLUMN_TYPE_PLACEHOLDER[columnType] || "Add text...";
+  const Icon = COLUMN_TYPE_ICON[columnType as keyof typeof COLUMN_TYPE_ICON] || Type;
 
   const save = () => {
     const trimmed = draft.trim();
@@ -66,7 +106,7 @@ function EditableCell({ value, columnType, options, onSave }: EditableCellProps)
           className="w-auto border-none p-0 h-auto min-h-0 focus:ring-0 focus:ring-offset-0 shadow-none"
           onClick={(e) => e.stopPropagation()}
         >
-          <span className={cn("text-sm truncate", hasValue ? "text-foreground" : "text-muted-foreground/60")}>
+          <span className={cn("text-sm truncate", hasValue ? "text-otto-ink dark:text-gray-200" : "text-otto-ink-muted/60")}>
             {display || placeholder}
           </span>
         </SelectTrigger>
@@ -85,12 +125,12 @@ function EditableCell({ value, columnType, options, onSave }: EditableCellProps)
           type="button"
           className={cn(
             "flex items-center gap-1.5 w-full rounded px-1.5 py-0.5 text-left text-sm transition-colors",
-            "border border-transparent hover:border-border hover:bg-muted/50",
-            hasValue ? "text-foreground" : "text-muted-foreground/60",
+            "border border-transparent hover:border-otto-hairline hover:bg-otto-hairline/30",
+            hasValue ? "text-otto-ink dark:text-gray-200" : "text-otto-ink-muted/60",
           )}
           onClick={(e) => e.stopPropagation()}
         >
-          <Icon className="h-3 w-3 shrink-0 text-muted-foreground/40" />
+          <Icon className="h-3 w-3 shrink-0 text-otto-ink-muted/40" />
           <span className="truncate">{display || placeholder}</span>
         </button>
       </PopoverTrigger>
@@ -110,7 +150,7 @@ function EditableCell({ value, columnType, options, onSave }: EditableCellProps)
 
 export default function DemoWorklist() {
   const {
-    jobs, officeSettings, flaggedJobIds, linkedGroups, commentCounts, isJobOverdue, dispatch,
+    jobs, officeSettings, flaggedJobIds, linkedGroups, isJobOverdue, dispatch,
   } = useDemoContext();
 
   const { customStatuses, customJobTypes, customOrderDestinations, customColumns } = officeSettings;
@@ -119,26 +159,36 @@ export default function DemoWorklist() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [destinationFilter, setDestinationFilter] = useState("all");
+  const [tabFilter, setTabFilter] = useState<"all" | "active" | "redos">("all");
   const [sortBy, setSortBy] = useState("createdAt");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
-  // Flag dialog
-  const [flagDialogJobId, setFlagDialogJobId] = useState<string | null>(null);
-  const [flagNote, setFlagNote] = useState("");
-  // New job dialog
   const [jobDialogOpen, setJobDialogOpen] = useState(false);
-  // Link mode
   const [linkMode, setLinkMode] = useState(false);
   const [selectedJobs, setSelectedJobs] = useState<string[]>([]);
+  const [columnVisibility, setColumnVisibility] = useState<Record<string, boolean>>({});
+
+  const isColumnVisible = useCallback((key: string) => columnVisibility[key] !== false, [columnVisibility]);
+  const toggleColumnVisibility = useCallback((key: string) => {
+    setColumnVisibility((prev) => ({ ...prev, [key]: prev[key] === false }));
+  }, []);
 
   const linkedJobIds = useMemo(() => {
     const set = new Set<string>();
     for (const group of linkedGroups) {
-      if (group.jobIds.length >= 2) {
-        for (const id of group.jobIds) set.add(id);
-      }
+      if (group.jobIds.length >= 2) for (const id of group.jobIds) set.add(id);
     }
     return set;
   }, [linkedGroups]);
+
+  // Patient -> count map for "+N" group hint in the patient cell.
+  const patientJobCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const j of jobs) {
+      const key = `${(j.patientFirstName || "").trim()} ${(j.patientLastName || "").trim()}`.toLowerCase();
+      m.set(key, (m.get(key) || 0) + 1);
+    }
+    return m;
+  }, [jobs]);
 
   const handleSort = useCallback((column: string) => {
     if (sortBy === column) {
@@ -152,6 +202,8 @@ export default function DemoWorklist() {
   const filteredJobs = useMemo(() => {
     return jobs
       .filter((job) => {
+        if (tabFilter === "active" && (job.status === "completed" || job.status === "cancelled")) return false;
+        if (tabFilter === "redos" && !job.isRedoJob) return false;
         if (searchQuery) {
           const q = searchQuery.toLowerCase();
           const match =
@@ -186,98 +238,167 @@ export default function DemoWorklist() {
         }
         return sortOrder === "asc" ? (aVal > bVal ? 1 : -1) : (aVal < bVal ? 1 : -1);
       });
-  }, [jobs, searchQuery, statusFilter, typeFilter, destinationFilter, sortBy, sortOrder]);
+  }, [jobs, searchQuery, statusFilter, typeFilter, destinationFilter, tabFilter, sortBy, sortOrder]);
+
+  const overdueCount = useMemo(() => jobs.filter((j) => isJobOverdue(j)).length, [jobs, isJobOverdue]);
+  const readyForPickupCount = useMemo(() => jobs.filter((j) => j.status === "ready_for_pickup").length, [jobs]);
 
   const hasFilters = statusFilter !== "all" || typeFilter !== "all" || destinationFilter !== "all";
 
   const SortIcon = ({ column }: { column: string }) => {
     if (sortBy !== column) return null;
-    return sortOrder === "asc" ? <ChevronUp className="h-3 w-3 ml-0.5" /> : <ChevronDown className="h-3 w-3 ml-0.5" />;
+    return sortOrder === "asc" ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />;
   };
 
-  const handleOpenJob = (job: DemoJob) => dispatch({ type: "SET_SELECTED_JOB", jobId: job.id });
+  const handleOpenJob = (job: DemoJob, detailTab?: string) =>
+    dispatch({ type: "SET_SELECTED_JOB", jobId: job.id, detailTab });
 
   return (
-    <div className="space-y-4">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-          <Input
-            placeholder="Search patients"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-8 h-8 w-56 text-sm"
-          />
-        </div>
-
-        <Button
-          size="sm"
-          className="h-8 text-xs"
-          onClick={() => setJobDialogOpen(true)}
-        >
-          <Plus className="mr-1.5 h-3.5 w-3.5" />
-          New Job
-        </Button>
-
-        {/* Link mode toggle */}
-        <Button
-          variant={linkMode ? "secondary" : "ghost"}
-          size="sm"
-          className="h-8 gap-1.5 text-xs"
-          onClick={() => { if (linkMode) { setLinkMode(false); setSelectedJobs([]); } else { setLinkMode(true); setSelectedJobs([]); } }}
-        >
-          <Link2 className="h-3.5 w-3.5" />
-          {linkMode ? "Cancel" : "Link Jobs"}
-          {linkMode && selectedJobs.length > 0 && (
-            <span className="ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary text-[10px] text-primary-foreground px-1">
-              {selectedJobs.length}
-            </span>
-          )}
-        </Button>
-        {linkMode && (
+    <div>
+      {/* Page head — sub-line counts + actions */}
+      <DemoPageHead
+        sub={
           <>
-            <div className="w-px h-4 bg-border" />
-            <span className="text-xs text-muted-foreground">Select 2+ to link</span>
+            <span>{filteredJobs.length} of {jobs.length} jobs</span>
+            {overdueCount > 0 && (
+              <>
+                <SubDot />
+                <button
+                  type="button"
+                  onClick={() => dispatch({ type: "SET_ACTIVE_TAB", tab: "overdue" })}
+                  className="hover:underline underline-offset-2"
+                >
+                  <SubDanger>{overdueCount} overdue</SubDanger>
+                </button>
+              </>
+            )}
+            {readyForPickupCount > 0 && (
+              <>
+                <SubDot />
+                <button
+                  type="button"
+                  onClick={() => setStatusFilter("ready_for_pickup")}
+                  className="hover:underline underline-offset-2"
+                >
+                  <SubAccent>{readyForPickupCount} ready for pickup</SubAccent>
+                </button>
+              </>
+            )}
+          </>
+        }
+        actions={
+          <>
+            <Button variant="outline" size="sm" className="h-8">
+              <Upload className="mr-1.5 h-3.5 w-3.5" />
+              Import
+            </Button>
             <Button
-              variant="outline"
               size="sm"
-              className="h-8 text-xs"
-              disabled={selectedJobs.length < 2}
-              onClick={() => { dispatch({ type: "LINK_JOBS", jobIds: selectedJobs }); setLinkMode(false); setSelectedJobs([]); }}
+              className="h-8 bg-otto-indigo hover:bg-otto-indigo-strong text-white"
+              onClick={() => setJobDialogOpen(true)}
             >
-              <Link2 className="mr-1.5 h-3.5 w-3.5" />
-              Link{selectedJobs.length > 0 ? ` (${selectedJobs.length})` : ""}
+              <Plus className="mr-1.5 h-3.5 w-3.5" />
+              New Job
             </Button>
           </>
-        )}
+        }
+      />
 
+      {/* Toolbar — single row */}
+      <div className="flex items-center gap-2 mb-3 flex-wrap">
+        <div className="relative flex-1 max-w-[320px] min-w-[180px]">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-[14px] w-[14px] text-otto-ink-muted pointer-events-none" />
+          <Input
+            placeholder="Search patients, phone…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-9 pr-8 h-9 bg-otto-paper border-0 rounded-lg text-[13px] focus-visible:bg-white"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded grid place-items-center text-otto-ink-muted hover:text-otto-ink hover:bg-otto-hairline"
+              aria-label="Clear search"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* All / Active / Redos toggle */}
+        <div className="inline-flex bg-otto-paper rounded-lg p-[3px] gap-px">
+          {([
+            { id: "all", label: "All" },
+            { id: "active", label: "Active" },
+            { id: "redos", label: "Redos" },
+          ] as const).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTabFilter(t.id)}
+              className={cn(
+                "h-7 w-[64px] rounded-md text-[12.5px] font-medium transition-colors",
+                tabFilter === t.id
+                  ? "bg-white dark:bg-gray-900 text-otto-ink dark:text-gray-100 shadow-otto-sm"
+                  : "text-otto-ink-muted hover:text-otto-ink",
+              )}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="w-px h-5 bg-otto-hairline" />
+
+        {/* Filter pills */}
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="h-8 w-auto min-w-[130px] text-xs">
-            <SelectValue placeholder="All Statuses" />
+          <SelectTrigger
+            className={cn(
+              "h-[30px] w-[140px] gap-1.5 px-3 border-0 rounded-lg text-[12.5px] font-medium shadow-none focus:ring-0",
+              statusFilter !== "all" ? "bg-[var(--otto-indigo-soft)] text-otto-indigo-strong" : "bg-transparent text-otto-ink hover:bg-otto-hairline/60",
+            )}
+          >
+            <span className="truncate">
+              {statusFilter === "all" ? "Status" : (customStatuses.find((s) => s.id === statusFilter)?.label || "Status")}
+            </span>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Statuses</SelectItem>
+            <SelectItem value="all">All statuses</SelectItem>
             {customStatuses.map((s) => <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>)}
           </SelectContent>
         </Select>
 
         <Select value={typeFilter} onValueChange={setTypeFilter}>
-          <SelectTrigger className="h-8 w-auto min-w-[130px] text-xs">
-            <SelectValue placeholder="All Types" />
+          <SelectTrigger
+            className={cn(
+              "h-[30px] w-[130px] gap-1.5 px-3 border-0 rounded-lg text-[12.5px] font-medium shadow-none focus:ring-0",
+              typeFilter !== "all" ? "bg-[var(--otto-indigo-soft)] text-otto-indigo-strong" : "bg-transparent text-otto-ink hover:bg-otto-hairline/60",
+            )}
+          >
+            <span className="truncate">
+              {typeFilter === "all" ? "Type" : (customJobTypes.find((t) => t.id === typeFilter)?.label || "Type")}
+            </span>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Types</SelectItem>
+            <SelectItem value="all">All types</SelectItem>
             {customJobTypes.map((t) => <SelectItem key={t.id} value={t.id}>{t.label}</SelectItem>)}
           </SelectContent>
         </Select>
 
         <Select value={destinationFilter} onValueChange={setDestinationFilter}>
-          <SelectTrigger className="h-8 w-auto min-w-[130px] text-xs">
-            <SelectValue placeholder="All Destinations" />
+          <SelectTrigger
+            className={cn(
+              "h-[30px] w-[140px] gap-1.5 px-3 border-0 rounded-lg text-[12.5px] font-medium shadow-none focus:ring-0",
+              destinationFilter !== "all" ? "bg-[var(--otto-indigo-soft)] text-otto-indigo-strong" : "bg-transparent text-otto-ink hover:bg-otto-hairline/60",
+            )}
+          >
+            <span className="truncate">
+              {destinationFilter === "all" ? "Lab" : (customOrderDestinations.find((d) => d.id === destinationFilter)?.label || "Lab")}
+            </span>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Destinations</SelectItem>
+            <SelectItem value="all">All labs</SelectItem>
             {customOrderDestinations.map((d) => <SelectItem key={d.id} value={d.id}>{d.label}</SelectItem>)}
           </SelectContent>
         </Select>
@@ -285,52 +406,137 @@ export default function DemoWorklist() {
         {hasFilters && (
           <button
             type="button"
-            className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1"
+            className="text-[12px] text-otto-ink-muted hover:text-otto-ink flex items-center gap-1"
             onClick={() => { setStatusFilter("all"); setTypeFilter("all"); setDestinationFilter("all"); }}
           >
             <X className="h-3 w-3" /> Clear
           </button>
         )}
 
-        <div className="ml-auto text-xs text-muted-foreground">
-          {filteredJobs.length} job{filteredJobs.length !== 1 ? "s" : ""}
-        </div>
+        <div className="flex-1" />
+
+        <Button
+          variant={linkMode ? "secondary" : "ghost"}
+          size="sm"
+          className="h-[30px] w-[100px] px-3 gap-1.5 text-[12.5px] justify-center"
+          onClick={() => { if (linkMode) { setLinkMode(false); setSelectedJobs([]); } else { setLinkMode(true); setSelectedJobs([]); } }}
+        >
+          <Link2 className="h-3.5 w-3.5" />
+          {linkMode ? "Cancel" : "Link"}
+          {linkMode && selectedJobs.length > 0 && (
+            <span className="ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-otto-indigo text-[10px] text-white px-1">
+              {selectedJobs.length}
+            </span>
+          )}
+        </Button>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="sm" className="h-[30px] w-[110px] px-3 gap-1.5 text-[12.5px] justify-center">
+              <Columns3 className="h-3.5 w-3.5" />
+              Columns
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuCheckboxItem checked={isColumnVisible('jobType')} onCheckedChange={() => toggleColumnVisibility('jobType')} onSelect={(e) => e.preventDefault()}>
+              Job Type
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem checked={isColumnVisible('status')} onCheckedChange={() => toggleColumnVisibility('status')} onSelect={(e) => e.preventDefault()}>
+              Status
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem checked={isColumnVisible('destination')} onCheckedChange={() => toggleColumnVisibility('destination')} onSelect={(e) => e.preventDefault()}>
+              Lab
+            </DropdownMenuCheckboxItem>
+            {customColumns.filter((c) => c.active).map((col) => (
+              <DropdownMenuCheckboxItem
+                key={col.id}
+                checked={isColumnVisible(col.id)}
+                onCheckedChange={() => toggleColumnVisibility(col.id)}
+                onSelect={(e) => e.preventDefault()}
+              >
+                {col.name}
+              </DropdownMenuCheckboxItem>
+            ))}
+            <DropdownMenuCheckboxItem checked={isColumnVisible('createdAt')} onCheckedChange={() => toggleColumnVisibility('createdAt')} onSelect={(e) => e.preventDefault()}>
+              Created
+            </DropdownMenuCheckboxItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
+      {/* Floating bulk-action bar */}
+      {linkMode && selectedJobs.length > 0 && (
+        <div className="fixed left-1/2 -translate-x-1/2 bottom-12 z-40 flex items-center gap-2 px-4 py-2.5 rounded-full bg-otto-ink text-white text-[12.5px] shadow-otto-lg">
+          <span className="whitespace-nowrap">
+            <strong className="font-semibold">{selectedJobs.length}</strong> selected
+          </span>
+          <span className="w-px h-5 bg-white/20 mx-1" />
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs bg-white/10 border-white/20 text-white hover:bg-white/20"
+            disabled={selectedJobs.length < 2}
+            onClick={() => { dispatch({ type: "LINK_JOBS", jobIds: selectedJobs }); setLinkMode(false); setSelectedJobs([]); }}
+          >
+            <Link2 className="mr-1.5 h-3.5 w-3.5" />
+            Link
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 text-xs text-white/70 hover:text-white hover:bg-white/10"
+            onClick={() => { setLinkMode(false); setSelectedJobs([]); }}
+          >
+            <X className="h-3.5 w-3.5" />
+            Clear
+          </Button>
+        </div>
+      )}
+
       {/* Table */}
-      <div className="rounded-lg border border-border overflow-hidden">
-        <Table className="text-[13px] [&_th]:h-9 [&_th]:px-3 [&_th]:text-[11px] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wider [&_th]:text-muted-foreground [&_td]:px-3 [&_td]:py-2.5">
-          <TableHeader className="[&_tr]:border-b [&_tr]:border-border/60 [&_th]:bg-primary/[0.06] dark:[&_th]:bg-primary/[0.10]">
+      <div className="bg-white dark:bg-gray-900 rounded-lg border border-otto-hairline overflow-hidden">
+        <Table className="text-[13px] [&_th]:h-[34px] [&_th]:px-[14px] [&_th]:text-[10.5px] [&_th]:font-medium [&_th]:uppercase [&_th]:tracking-[0.10em] [&_th]:text-otto-ink-muted [&_td]:px-[14px] [&_td]:py-2 [&_td]:h-[52px] [&_td]:max-h-[52px] [&_td]:align-middle [&_td]:overflow-hidden">
+          <TableHeader className="[&_tr]:border-b [&_tr]:border-otto-hairline [&_th]:bg-white dark:[&_th]:bg-gray-900">
             <TableRow>
-              <TableHead className="w-10 text-center" />
-              <TableHead className="min-w-[160px] cursor-pointer select-none" onClick={() => handleSort("patientLastName")}>
-                <span className="flex items-center">Patient <SortIcon column="patientLastName" /></span>
+              <TableHead className="cursor-pointer hover:text-otto-ink min-w-[180px]" onClick={() => handleSort("patientLastName")}>
+                <div className="flex items-center gap-1">Patient <SortIcon column="patientLastName" /></div>
               </TableHead>
-              <TableHead className="min-w-[120px] cursor-pointer select-none" onClick={() => handleSort("jobType")}>
-                <span className="flex items-center">Job Type <SortIcon column="jobType" /></span>
-              </TableHead>
-              <TableHead className="min-w-[120px] cursor-pointer select-none" onClick={() => handleSort("status")}>
-                <span className="flex items-center">Status <SortIcon column="status" /></span>
-              </TableHead>
-              <TableHead className="min-w-[120px] cursor-pointer select-none" onClick={() => handleSort("orderDestination")}>
-                <span className="flex items-center">Destination <SortIcon column="orderDestination" /></span>
-              </TableHead>
-              {customColumns.filter((c) => c.active).map((col) => (
-                <TableHead key={col.id} className="min-w-[96px] cursor-pointer select-none" onClick={() => handleSort(`custom-${col.id}`)}>
-                  <span className="flex items-center">{col.name} <SortIcon column={`custom-${col.id}`} /></span>
+              {isColumnVisible('jobType') && (
+                <TableHead className="cursor-pointer hover:text-otto-ink min-w-[120px]" onClick={() => handleSort("jobType")}>
+                  <div className="flex items-center gap-1">Job Type <SortIcon column="jobType" /></div>
+                </TableHead>
+              )}
+              {isColumnVisible('status') && (
+                <TableHead className="cursor-pointer hover:text-otto-ink min-w-[180px]" onClick={() => handleSort("status")}>
+                  <div className="flex items-center gap-1">Status <SortIcon column="status" /></div>
+                </TableHead>
+              )}
+              {isColumnVisible('destination') && (
+                <TableHead className="cursor-pointer hover:text-otto-ink min-w-[120px]" onClick={() => handleSort("orderDestination")}>
+                  <div className="flex items-center gap-1">Lab <SortIcon column="orderDestination" /></div>
+                </TableHead>
+              )}
+              {customColumns.filter((c) => c.active && isColumnVisible(c.id)).map((col) => (
+                <TableHead key={col.id} className="cursor-pointer hover:text-otto-ink min-w-[96px]" onClick={() => handleSort(`custom-${col.id}`)}>
+                  <span className="truncate block">{col.name}</span>
                 </TableHead>
               ))}
-              <TableHead className="min-w-[104px] cursor-pointer select-none" onClick={() => handleSort("createdAt")}>
-                <span className="flex items-center">Created <SortIcon column="createdAt" /></span>
-              </TableHead>
-              <TableHead className="w-12 text-center" />
+              {isColumnVisible('createdAt') && (
+                <TableHead className="cursor-pointer hover:text-otto-ink min-w-[104px]" onClick={() => handleSort("createdAt")}>
+                  <div className="flex items-center gap-1">Created <SortIcon column="createdAt" /></div>
+                </TableHead>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filteredJobs.map((job, index) => {
-              const isFlagged = flaggedJobIds.has(job.id);
+            {filteredJobs.map((job) => {
+              const key = `${(job.patientFirstName || "").trim()} ${(job.patientLastName || "").trim()}`.toLowerCase();
+              const groupCount = patientJobCounts.get(key) || 0;
+              const isStarred = flaggedJobIds.has(job.id);
+              const isLinked = linkedJobIds.has(job.id);
+              const hasGroup = !isLinked && groupCount > 1;
               const overdue = isJobOverdue(job);
-              const statusStyle = getBadgeStyle(job.status, customStatuses, getDefaultStatusColor);
+              const showStatusRow = overdue || isStarred || hasGroup;
               const typeStyle = getBadgeStyle(job.jobType, customJobTypes, getDefaultJobTypeColor);
               const destStyle = getBadgeStyle(job.orderDestination, customOrderDestinations, (id) => {
                 const label = customOrderDestinations.find((d) => d.id === id)?.label || toTitleCase(id);
@@ -341,12 +547,11 @@ export default function DemoWorklist() {
                 <TableRow
                   key={job.id}
                   className={cn(
-                    "cursor-pointer transition-colors border-b border-border/30",
+                    "cursor-pointer transition-colors border-b border-otto-hairline/60 last:border-b-0",
                     linkMode && selectedJobs.includes(job.id)
-                      ? "bg-primary/10 dark:bg-primary/15 border-l-[3px] border-l-primary"
-                      : index % 2 === 0
-                        ? "bg-card dark:bg-card hover:bg-primary/[0.03] dark:hover:bg-primary/[0.06]"
-                        : "bg-primary/[0.02] dark:bg-primary/[0.04] hover:bg-primary/[0.05] dark:hover:bg-primary/[0.08]",
+                      ? "bg-[var(--otto-indigo-soft)] hover:bg-[var(--otto-indigo-soft)]"
+                      : "bg-white dark:bg-gray-900 hover:bg-otto-paper",
+                    linkMode && "[&_td_*]:pointer-events-none [&_td_*]:select-none",
                   )}
                   onClick={() => {
                     if (linkMode) {
@@ -356,88 +561,83 @@ export default function DemoWorklist() {
                     }
                   }}
                 >
-                  {/* Star */}
-                  <TableCell onClick={(e) => e.stopPropagation()}>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 w-7 p-0"
-                      onClick={() => {
-                        if (isFlagged) {
-                          dispatch({ type: "TOGGLE_FLAG", jobId: job.id });
-                        } else {
-                          setFlagDialogJobId(job.id);
-                          setFlagNote("");
-                        }
-                      }}
-                    >
-                      <Star className={cn("h-4 w-4", isFlagged ? "fill-yellow-500 text-yellow-500" : "text-muted-foreground")} />
-                    </Button>
-                  </TableCell>
-
-                  {/* Patient */}
-                  <TableCell>
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="font-medium truncate">
-                        {job.patientFirstName} {job.patientLastName}
-                      </span>
-                      {linkedJobIds.has(job.id) && (
-                        <span
-                          className="inline-flex items-center gap-0.5 text-[10px] cursor-pointer"
-                          style={{ color: "hsl(var(--primary))" }}
-                          title="Linked to other jobs"
-                          onClick={(e) => { e.stopPropagation(); handleOpenJob(job); }}
-                        >
-                          <Link2 className="h-3 w-3" />
+                  {/* Patient — two-row treatment */}
+                  <TableCell className="text-left">
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-medium text-otto-ink dark:text-gray-100 truncate min-w-0" title={`${job.patientFirstName} ${job.patientLastName}`}>
+                          {job.patientFirstName} {job.patientLastName}
                         </span>
-                      )}
-                      {job.isRedoJob && (
-                        <Badge className="text-[11px] px-1.5 py-0 h-5 border-0 bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
-                          REDO
-                        </Badge>
-                      )}
-                      {overdue && (
-                        <Badge className="text-[11px] px-1.5 py-0 h-5 border-0 bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400">
-                          OVERDUE
-                        </Badge>
+                        {isLinked && (
+                          <button
+                            type="button"
+                            className="shrink-0 inline-flex items-center text-otto-indigo-strong hover:text-otto-indigo"
+                            title="Manually linked to other jobs"
+                            onClick={(e) => { e.stopPropagation(); handleOpenJob(job, "related"); }}
+                            aria-label="Linked"
+                          >
+                            <Link2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {job.isRedoJob && (
+                          <span className="shrink-0 text-[11px] text-otto-ink-muted italic" title="Redo of an earlier job">
+                            Redo
+                          </span>
+                        )}
+                      </div>
+                      {showStatusRow && (
+                        <div className="flex items-center gap-2 text-[10.5px] leading-none">
+                          {overdue && (
+                            <AlertTriangle className="shrink-0 h-3.5 w-3.5 text-red-500" aria-label="Overdue" />
+                          )}
+                          {isStarred && (
+                            <Star className="shrink-0 h-3.5 w-3.5 text-amber-500 fill-amber-500" aria-label="Starred" />
+                          )}
+                          {hasGroup && (
+                            <button
+                              type="button"
+                              className="shrink-0 inline-flex items-center gap-0.5 text-otto-ink-muted hover:text-otto-indigo-strong"
+                              title={`${groupCount - 1} other job${groupCount > 2 ? "s" : ""} for this patient`}
+                              onClick={(e) => { e.stopPropagation(); handleOpenJob(job, "related"); }}
+                            >
+                              <Link2 className="h-3 w-3" />
+                              +{groupCount - 1}
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   </TableCell>
 
-                  {/* Job Type */}
-                  <TableCell>
-                    <Badge className="status-badge border-0 max-w-[130px] truncate" style={{ backgroundColor: typeStyle.background, color: typeStyle.text }}>
-                      {getLabel(job.jobType, customJobTypes)}
-                    </Badge>
-                  </TableCell>
+                  {isColumnVisible('jobType') && (
+                    <TableCell>
+                      <Badge className="status-badge border-0 max-w-[130px] truncate" style={{ backgroundColor: typeStyle.background, color: typeStyle.text }}>
+                        {getLabel(job.jobType, customJobTypes)}
+                      </Badge>
+                    </TableCell>
+                  )}
 
-                  {/* Status (inline editable) */}
-                  <TableCell onClick={(e) => e.stopPropagation()}>
-                    <Select
-                      value={job.status}
-                      onValueChange={(newStatus) => dispatch({ type: "UPDATE_JOB_STATUS", jobId: job.id, newStatus })}
-                    >
-                      <SelectTrigger className="w-auto border-none p-0 h-auto min-h-0 focus:ring-0 focus:ring-offset-0 shadow-none">
-                        <Badge className="status-badge border-0 max-w-[136px] truncate" style={{ backgroundColor: statusStyle.background, color: statusStyle.text }}>
-                          {getLabel(job.status, customStatuses)}
-                        </Badge>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {customStatuses.map((s) => <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </TableCell>
+                  {isColumnVisible('status') && (
+                    <TableCell onClick={(e) => e.stopPropagation()} className="min-w-[180px] max-w-[260px]">
+                      <DemoLifecycleTrack
+                        statuses={customStatuses}
+                        currentStatusId={job.status}
+                        onStatusChange={(newStatus) => dispatch({ type: "UPDATE_JOB_STATUS", jobId: job.id, newStatus })}
+                        size="compact"
+                      />
+                    </TableCell>
+                  )}
 
-                  {/* Destination */}
-                  <TableCell>
-                    <Badge className="status-badge border-0 max-w-[140px] truncate" style={{ backgroundColor: destStyle.background, color: destStyle.text }}>
-                      {getLabel(job.orderDestination, customOrderDestinations)}
-                    </Badge>
-                  </TableCell>
+                  {isColumnVisible('destination') && (
+                    <TableCell>
+                      <Badge className="status-badge border-0 max-w-[140px] truncate" style={{ backgroundColor: destStyle.background, color: destStyle.text }}>
+                        {getLabel(job.orderDestination, customOrderDestinations)}
+                      </Badge>
+                    </TableCell>
+                  )}
 
-                  {/* Custom columns */}
-                  {customColumns.filter((c) => c.active).map((col) => (
-                    <TableCell key={col.id} onClick={(e) => e.stopPropagation()}>
+                  {customColumns.filter((c) => c.active && isColumnVisible(c.id)).map((col) => (
+                    <TableCell key={col.id} onClick={(e) => e.stopPropagation()} className="max-w-[140px]">
                       {col.editableInWorklist ? (
                         <EditableCell
                           value={job.customColumnValues?.[col.id]}
@@ -446,41 +646,25 @@ export default function DemoWorklist() {
                           onSave={(v) => dispatch({ type: "UPDATE_CUSTOM_COLUMN", jobId: job.id, columnId: col.id, value: v })}
                         />
                       ) : (
-                        <span className="text-sm text-muted-foreground truncate">
+                        <span className="text-sm text-otto-ink-muted truncate">
                           {job.customColumnValues?.[col.id] ?? "—"}
                         </span>
                       )}
                     </TableCell>
                   ))}
 
-                  {/* Created */}
-                  <TableCell className="text-muted-foreground leading-tight">
-                    <div>{format(new Date(job.createdAt), "MMM d, yyyy")}</div>
-                    <div className="text-xs">{format(new Date(job.createdAt), "h:mm a")}</div>
-                  </TableCell>
-
-                  {/* Comments */}
-                  <TableCell onClick={(e) => e.stopPropagation()}>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 relative"
-                      onClick={() => handleOpenJob(job)}
-                    >
-                      <MessageSquare className="h-3.5 w-3.5" />
-                      {(commentCounts[job.id] || 0) > 0 && (
-                        <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] flex items-center justify-center rounded-full text-[10px] font-semibold px-1 bg-gray-400 dark:bg-gray-600 text-white">
-                          {commentCounts[job.id]}
-                        </span>
-                      )}
-                    </Button>
-                  </TableCell>
+                  {isColumnVisible('createdAt') && (
+                    <TableCell className="text-otto-ink-muted leading-tight">
+                      <div>{format(new Date(job.createdAt), "MMM d, yyyy")}</div>
+                      <div className="text-xs">{format(new Date(job.createdAt), "h:mm a")}</div>
+                    </TableCell>
+                  )}
                 </TableRow>
               );
             })}
             {filteredJobs.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7 + customColumns.filter((c) => c.active).length} className="text-center py-12 text-muted-foreground">
+                <TableCell colSpan={99} className="text-center py-12 text-otto-ink-muted">
                   {searchQuery || hasFilters ? "No jobs match your filters." : "No active jobs."}
                 </TableCell>
               </TableRow>
@@ -489,44 +673,6 @@ export default function DemoWorklist() {
         </Table>
       </div>
 
-      {/* Flag dialog — requires a note */}
-      <Dialog open={!!flagDialogJobId} onOpenChange={(open) => { if (!open) setFlagDialogJobId(null); }}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Flag as Important</DialogTitle>
-          </DialogHeader>
-          <div className="py-2">
-            <p className="text-sm text-muted-foreground mb-2">
-              Add a note explaining why this job is important.
-            </p>
-            <Textarea
-              value={flagNote}
-              onChange={(e) => setFlagNote(e.target.value)}
-              placeholder="e.g. Patient traveling next week — needs rush"
-              rows={3}
-              autoFocus
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setFlagDialogJobId(null)}>Cancel</Button>
-            <Button
-              disabled={!flagNote.trim()}
-              onClick={() => {
-                if (flagDialogJobId && flagNote.trim()) {
-                  dispatch({ type: "TOGGLE_FLAG", jobId: flagDialogJobId, note: flagNote.trim() });
-                  setFlagDialogJobId(null);
-                  setFlagNote("");
-                }
-              }}
-            >
-              <Star className="h-4 w-4 mr-1.5" />
-              Flag as Important
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* New Job dialog */}
       <DemoJobDialog open={jobDialogOpen} onOpenChange={setJobDialogOpen} />
     </div>
   );

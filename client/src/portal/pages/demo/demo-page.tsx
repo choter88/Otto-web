@@ -11,7 +11,7 @@ import DemoOverdue from "./components/demo-overdue";
 import DemoNotificationRules from "./components/demo-notification-rules";
 import DemoSettingsViewer from "./components/demo-settings-viewer";
 import DemoTabletView from "./components/demo-tablet-view";
-import DemoJobDetailSheet from "./components/demo-job-detail-sheet";
+import DemoJobDetailModal from "./components/demo-job-detail-modal";
 import {
   DemoScenariosPanel,
   DemoScenariosFloatingButton,
@@ -51,7 +51,7 @@ function DemoContent() {
         </div>
         <DemoScenariosPanel />
       </div>
-      <DemoJobDetailSheet />
+      <DemoJobDetailModal />
       <DemoScenariosFloatingButton />
     </div>
   );
