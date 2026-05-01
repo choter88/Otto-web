@@ -10,6 +10,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuCheckboxItem,
+  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -28,6 +29,8 @@ import {
   AlertTriangle,
   CheckSquare,
   Columns3,
+  MessageSquare,
+  EllipsisVertical,
 } from "lucide-react";
 import DemoJobDialog from "./demo-job-dialog";
 import DemoLifecycleTrack from "./demo-lifecycle-track";
@@ -150,7 +153,7 @@ function EditableCell({ value, columnType, options, onSave }: EditableCellProps)
 
 export default function DemoWorklist() {
   const {
-    jobs, officeSettings, flaggedJobIds, linkedGroups, isJobOverdue, dispatch,
+    jobs, officeSettings, flaggedJobIds, linkedGroups, commentCounts, isJobOverdue, dispatch,
   } = useDemoContext();
 
   const { customStatuses, customJobTypes, customOrderDestinations, customColumns } = officeSettings;
@@ -460,6 +463,9 @@ export default function DemoWorklist() {
             <DropdownMenuCheckboxItem checked={isColumnVisible('createdAt')} onCheckedChange={() => toggleColumnVisibility('createdAt')} onSelect={(e) => e.preventDefault()}>
               Created
             </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem checked={isColumnVisible('statusChangedAt')} onCheckedChange={() => toggleColumnVisibility('statusChangedAt')} onSelect={(e) => e.preventDefault()}>
+              Last Updated
+            </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -526,6 +532,12 @@ export default function DemoWorklist() {
                   <div className="flex items-center gap-1">Created <SortIcon column="createdAt" /></div>
                 </TableHead>
               )}
+              {isColumnVisible('statusChangedAt') && (
+                <TableHead className="cursor-pointer hover:text-otto-ink min-w-[116px]" onClick={() => handleSort("statusChangedAt")}>
+                  <div className="flex items-center gap-1">Last Updated <SortIcon column="statusChangedAt" /></div>
+                </TableHead>
+              )}
+              <TableHead className="w-[88px] text-center">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -655,10 +667,60 @@ export default function DemoWorklist() {
 
                   {isColumnVisible('createdAt') && (
                     <TableCell className="text-otto-ink-muted leading-tight">
-                      <div>{format(new Date(job.createdAt), "MMM d, yyyy")}</div>
-                      <div className="text-xs">{format(new Date(job.createdAt), "h:mm a")}</div>
+                      <div className="whitespace-nowrap">{format(new Date(job.createdAt), "MMM d, yyyy")}</div>
+                      <div className="text-xs whitespace-nowrap">{format(new Date(job.createdAt), "h:mm a")}</div>
                     </TableCell>
                   )}
+                  {isColumnVisible('statusChangedAt') && (
+                    <TableCell className="text-otto-ink-muted leading-tight">
+                      <div className="whitespace-nowrap">{format(new Date(job.statusChangedAt || job.createdAt), "MMM d, yyyy")}</div>
+                      <div className="text-xs whitespace-nowrap">{format(new Date(job.statusChangedAt || job.createdAt), "h:mm a")}</div>
+                    </TableCell>
+                  )}
+                  <TableCell onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center justify-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 relative"
+                        onClick={() => handleOpenJob(job, "comments")}
+                        aria-label="View comments"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" />
+                        {(commentCounts[job.id] || 0) > 0 && (
+                          <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] flex items-center justify-center rounded-full text-[10px] font-semibold px-1 bg-gray-400 dark:bg-gray-600 text-white">
+                            {commentCounts[job.id]}
+                          </span>
+                        )}
+                      </Button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="More actions">
+                            <EllipsisVertical className="h-3.5 w-3.5" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onSelect={() => handleOpenJob(job, "overview")}>
+                            View details
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => handleOpenJob(job, "comments")}>
+                            Comments
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              if (flaggedJobIds.has(job.id)) {
+                                dispatch({ type: "TOGGLE_FLAG", jobId: job.id });
+                              } else {
+                                handleOpenJob(job, "overview");
+                              }
+                            }}
+                          >
+                            {flaggedJobIds.has(job.id) ? "Remove star" : "Star"}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  </TableCell>
                 </TableRow>
               );
             })}
