@@ -5,7 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Search, CheckCircle, XCircle, Archive } from "lucide-react";
-import { format } from "date-fns";
+import { format, startOfMonth, startOfQuarter, startOfYear, subMonths } from "date-fns";
 import { getColorForBadge, getDefaultJobTypeColor, getDefaultDestinationColor } from "@/lib/default-colors";
 import { cn } from "@/lib/utils";
 import { useDemoContext } from "../demo-context";
@@ -14,15 +14,38 @@ function toTitleCase(value: string) {
   return value.replace(/_/g, " ").split(" ").map((w) => w ? w.charAt(0).toUpperCase() + w.slice(1) : "").join(" ");
 }
 
+const DATE_PRESETS = [
+  { id: "month", label: "This Month" },
+  { id: "quarter", label: "This Quarter" },
+  { id: "trailing12", label: "Trailing 12 Months" },
+  { id: "ytd", label: "Year to Date" },
+  { id: "all", label: "All Time" },
+] as const;
+
+function presetCutoff(id: string): number {
+  const now = new Date();
+  switch (id) {
+    case "month": return startOfMonth(now).getTime();
+    case "quarter": return startOfQuarter(now).getTime();
+    case "trailing12": return subMonths(now, 12).getTime();
+    case "ytd": return startOfYear(now).getTime();
+    case "all":
+    default: return 0;
+  }
+}
+
 export default function DemoPastJobs() {
   const { archivedJobs, officeSettings } = useDemoContext();
   const { customJobTypes, customOrderDestinations } = officeSettings;
 
   const [nameSearch, setNameSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [datePreset, setDatePreset] = useState<string>("all");
 
   const filtered = useMemo(() => {
+    const cutoff = presetCutoff(datePreset);
     return archivedJobs.filter((job) => {
+      if (cutoff > 0 && job.archivedAt < cutoff) return false;
       if (nameSearch) {
         const q = nameSearch.toLowerCase();
         if (!job.patientFirstName.toLowerCase().includes(q) && !job.patientLastName.toLowerCase().includes(q)) return false;
@@ -30,25 +53,22 @@ export default function DemoPastJobs() {
       if (statusFilter !== "all" && job.finalStatus !== statusFilter) return false;
       return true;
     }).sort((a, b) => b.archivedAt - a.archivedAt);
-  }, [archivedJobs, nameSearch, statusFilter]);
+  }, [archivedJobs, nameSearch, statusFilter, datePreset]);
 
   const completedCount = archivedJobs.filter((j) => j.finalStatus === "completed").length;
 
   return (
     <div className="space-y-4">
-      {/* Header */}
+      {/* Subtitle + count */}
       <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">Past Jobs</h2>
-          <p className="text-sm text-muted-foreground">Completed and cancelled jobs</p>
-        </div>
+        <p className="text-sm text-otto-ink-muted">Completed and cancelled jobs</p>
         <Badge variant="secondary" className="text-sm">
           {completedCount} Completed
         </Badge>
       </div>
 
       {/* Filters */}
-      <div className="flex gap-3">
+      <div className="flex gap-3 flex-wrap">
         <div className="relative">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <Input
@@ -58,6 +78,16 @@ export default function DemoPastJobs() {
             className="pl-8 h-8 w-56 text-sm"
           />
         </div>
+        <Select value={datePreset} onValueChange={setDatePreset}>
+          <SelectTrigger className="h-8 w-auto min-w-[160px] text-xs">
+            <SelectValue placeholder="Date Range" />
+          </SelectTrigger>
+          <SelectContent>
+            {DATE_PRESETS.map((p) => (
+              <SelectItem key={p.id} value={p.id}>{p.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
           <SelectTrigger className="h-8 w-auto min-w-[140px] text-xs">
             <SelectValue placeholder="All Statuses" />

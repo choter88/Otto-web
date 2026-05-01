@@ -26,7 +26,7 @@ export default function DemoImportant() {
     return (
       <div className="flex flex-col items-center justify-center py-20 text-center">
         <Star className="h-10 w-10 text-muted-foreground mb-3" />
-        <h3 className="text-lg font-semibold mb-1">No jobs flagged as important</h3>
+        <h3 className="text-lg font-semibold mb-1">No starred jobs</h3>
         <p className="text-sm text-muted-foreground max-w-sm">
           Star jobs from the Worklist to track them here.
         </p>

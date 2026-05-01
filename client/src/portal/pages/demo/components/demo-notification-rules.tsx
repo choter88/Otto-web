@@ -27,12 +27,9 @@ export default function DemoNotificationRules() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-lg font-semibold mb-2">Overdue Rules</h3>
-          <p className="text-sm text-muted-foreground">
-            Set how long a job can stay in a status before it's considered overdue
-          </p>
-        </div>
+        <p className="text-sm text-otto-ink-muted">
+          Set how long a job can stay in a status before it's considered overdue.
+        </p>
         <Button onClick={handleDemoAction}>
           <Plus className="mr-2 h-4 w-4" />
           Add Rule

@@ -2,6 +2,7 @@
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DemoProvider, useDemoContext } from "./demo-context";
 import DemoBanner from "./components/demo-banner";
+import DemoTopbar from "./components/demo-topbar";
 import DemoSidebar from "./components/demo-sidebar";
 import DemoWorklist from "./components/demo-worklist";
 import DemoImportant from "./components/demo-important";
@@ -19,16 +20,6 @@ import {
 function DemoContent() {
   const { activeTab } = useDemoContext();
 
-  const titles: Record<string, string> = {
-    all: "Worklist",
-    important: "Important",
-    past: "Past Jobs",
-    overdue: "Overdue",
-    tablet: "Tablet View",
-    "notification-rules": "Overdue Rules",
-    settings: "Settings",
-  };
-
   // Scope --primary to Otto indigo so all desktop-mirrored components
   // (badges, accents, focus rings) match the desktop app's brand color
   // without affecting the rest of the portal.
@@ -41,24 +32,22 @@ function DemoContent() {
     >
       <DemoBanner />
       <div className="flex flex-1 overflow-hidden">
-        <div className="flex-1 flex min-w-0 overflow-hidden">
+        <div className="flex flex-1 min-w-0 overflow-hidden">
           <DemoSidebar />
-          <main className="flex-1 overflow-y-auto">
-            <div className="p-6">
-              {activeTab !== "notification-rules" && activeTab !== "settings" && activeTab !== "tablet" && (
-                <h1 className="font-display text-2xl font-semibold tracking-tight mb-4 text-otto-ink dark:text-gray-100">
-                  {titles[activeTab] || "Worklist"}
-                </h1>
-              )}
-              {activeTab === "all" && <DemoWorklist />}
-              {activeTab === "important" && <DemoImportant />}
-              {activeTab === "past" && <DemoPastJobs />}
-              {activeTab === "overdue" && <DemoOverdue />}
-              {activeTab === "tablet" && <DemoTabletView />}
-              {activeTab === "notification-rules" && <DemoNotificationRules />}
-              {activeTab === "settings" && <DemoSettingsViewer />}
-            </div>
-          </main>
+          <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+            <DemoTopbar />
+            <main className="flex-1 overflow-y-auto">
+              <div className="p-6">
+                {activeTab === "all" && <DemoWorklist />}
+                {activeTab === "important" && <DemoImportant />}
+                {activeTab === "past" && <DemoPastJobs />}
+                {activeTab === "overdue" && <DemoOverdue />}
+                {activeTab === "tablet" && <DemoTabletView />}
+                {activeTab === "notification-rules" && <DemoNotificationRules />}
+                {activeTab === "settings" && <DemoSettingsViewer />}
+              </div>
+            </main>
+          </div>
         </div>
         <DemoScenariosPanel />
       </div>

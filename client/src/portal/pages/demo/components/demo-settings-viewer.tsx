@@ -220,12 +220,9 @@ export default function DemoSettingsViewer() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold">Office Settings</h2>
-        <p className="text-sm text-muted-foreground">
-          Customize statuses, job types, destinations, and columns to match your workflow
-        </p>
-      </div>
+      <p className="text-sm text-otto-ink-muted">
+        Customize statuses, job types, destinations, and columns to match your workflow.
+      </p>
 
       <Tabs defaultValue="statuses" className="w-full">
         <TabsList className="grid w-full grid-cols-4 h-10">

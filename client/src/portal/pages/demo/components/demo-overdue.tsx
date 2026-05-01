@@ -17,16 +17,16 @@ function toTitleCase(value: string) {
 type Severity = "critical" | "high" | "medium" | "low";
 
 const SEVERITY_CONFIG: Record<Severity, { label: string; range: string; dot: string; text: string; bg: string; border: string }> = {
-  critical: { label: "Critical", range: "7+ days", dot: "bg-red-500", text: "text-red-600 dark:text-red-400", bg: "bg-red-50 dark:bg-red-950/30", border: "border-l-red-500" },
-  high:     { label: "High",     range: "4–6 days", dot: "bg-orange-500", text: "text-orange-600 dark:text-orange-400", bg: "bg-orange-50 dark:bg-orange-950/30", border: "border-l-orange-500" },
-  medium:   { label: "Medium",   range: "2–3 days", dot: "bg-yellow-500", text: "text-yellow-600 dark:text-yellow-400", bg: "bg-yellow-50 dark:bg-yellow-950/30", border: "border-l-yellow-500" },
-  low:      { label: "Low",      range: "1 day",    dot: "bg-blue-500", text: "text-blue-600 dark:text-blue-400", bg: "bg-blue-50 dark:bg-blue-950/30", border: "border-l-blue-500" },
+  critical: { label: "Critical", range: "7+ days over", dot: "bg-red-500", text: "text-red-600 dark:text-red-400", bg: "bg-red-50 dark:bg-red-950/30", border: "border-l-red-500" },
+  high:     { label: "High",     range: "3–7 days over", dot: "bg-orange-500", text: "text-orange-600 dark:text-orange-400", bg: "bg-orange-50 dark:bg-orange-950/30", border: "border-l-orange-500" },
+  medium:   { label: "Medium",   range: "1–3 days over", dot: "bg-yellow-500", text: "text-yellow-600 dark:text-yellow-400", bg: "bg-yellow-50 dark:bg-yellow-950/30", border: "border-l-yellow-500" },
+  low:      { label: "Low",      range: "< 1 day over",  dot: "bg-blue-500", text: "text-blue-600 dark:text-blue-400", bg: "bg-blue-50 dark:bg-blue-950/30", border: "border-l-blue-500" },
 };
 
 function computeSeverity(daysOverdue: number): Severity {
   if (daysOverdue >= 7) return "critical";
-  if (daysOverdue >= 4) return "high";
-  if (daysOverdue >= 2) return "medium";
+  if (daysOverdue >= 3) return "high";
+  if (daysOverdue >= 1) return "medium";
   return "low";
 }
 
