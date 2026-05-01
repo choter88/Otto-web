@@ -41,6 +41,9 @@ interface DemoState {
   currentUser: DemoUser;
   activeTab: string;
   selectedJobId: string | null;
+  selectedJobDetailTab: string;
+  activeScenarioId: string | null;
+  highlightedJobIds: string[];
 }
 
 const initialState: DemoState = {
@@ -56,13 +59,17 @@ const initialState: DemoState = {
   currentUser: DEMO_USERS[0], // Sarah Mitchell (Owner)
   activeTab: "all",
   selectedJobId: null,
+  selectedJobDetailTab: "overview",
+  activeScenarioId: null,
+  highlightedJobIds: [],
 };
 
 // ── Actions ──────────────────────────────────────────────
 
 type DemoAction =
   | { type: "SET_ACTIVE_TAB"; tab: string }
-  | { type: "SET_SELECTED_JOB"; jobId: string | null }
+  | { type: "SET_SELECTED_JOB"; jobId: string | null; detailTab?: string }
+  | { type: "SET_SELECTED_JOB_DETAIL_TAB"; tab: string }
   | { type: "UPDATE_JOB_STATUS"; jobId: string; newStatus: string }
   | { type: "UPDATE_CUSTOM_COLUMN"; jobId: string; columnId: string; value: any }
   | { type: "ADD_COMMENT"; jobId: string; content: string }
@@ -73,7 +80,16 @@ type DemoAction =
   | { type: "ADD_CUSTOM_DESTINATION"; item: { id: string; label: string; color: string; hsl: string; order: number } }
   | { type: "ADD_CUSTOM_COLUMN"; column: { id: string; name: string; type: "text" | "select" | "number" | "date"; options?: string[] } }
   | { type: "LINK_JOBS"; jobIds: string[] }
-  | { type: "CREATE_JOB"; job: import("./demo-types").DemoJob };
+  | { type: "CREATE_JOB"; job: import("./demo-types").DemoJob }
+  | {
+      type: "ACTIVATE_SCENARIO";
+      scenarioId: string;
+      activeTab: string;
+      jobId: string;
+      detailTab: string;
+      highlightedJobIds: string[];
+    }
+  | { type: "CLEAR_SCENARIO" };
 
 function demoReducer(state: DemoState, action: DemoAction): DemoState {
   switch (action.type) {
@@ -81,7 +97,27 @@ function demoReducer(state: DemoState, action: DemoAction): DemoState {
       return { ...state, activeTab: action.tab };
 
     case "SET_SELECTED_JOB":
-      return { ...state, selectedJobId: action.jobId };
+      return {
+        ...state,
+        selectedJobId: action.jobId,
+        selectedJobDetailTab: action.detailTab ?? "overview",
+      };
+
+    case "SET_SELECTED_JOB_DETAIL_TAB":
+      return { ...state, selectedJobDetailTab: action.tab };
+
+    case "ACTIVATE_SCENARIO":
+      return {
+        ...state,
+        activeScenarioId: action.scenarioId,
+        activeTab: action.activeTab,
+        selectedJobId: action.jobId,
+        selectedJobDetailTab: action.detailTab,
+        highlightedJobIds: action.highlightedJobIds,
+      };
+
+    case "CLEAR_SCENARIO":
+      return { ...state, activeScenarioId: null, highlightedJobIds: [] };
 
     case "UPDATE_JOB_STATUS": {
       const job = state.jobs.find((j) => j.id === action.jobId);

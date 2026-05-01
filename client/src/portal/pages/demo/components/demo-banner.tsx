@@ -11,16 +11,16 @@ export default function DemoBanner() {
   if (dismissed) return null;
 
   return (
-    <div className="bg-indigo-50 dark:bg-indigo-950 border-b border-indigo-200 dark:border-indigo-800 px-4 py-2.5 shrink-0">
+    <div className="bg-[var(--otto-indigo-soft)] dark:bg-indigo-950/40 border-b border-otto-hairline px-4 py-2.5 shrink-0">
       <div className="flex items-center justify-between gap-4">
-        <p className="text-sm text-indigo-800 dark:text-indigo-200">
+        <p className="text-sm text-otto-ink dark:text-indigo-100">
           <span className="font-semibold">Interactive Demo</span>
-          <span className="hidden sm:inline"> — explore Otto with sample data. Changes stay in your browser.</span>
+          <span className="hidden sm:inline text-otto-ink-muted dark:text-indigo-200"> — explore Otto with sample data. Changes stay in your browser.</span>
         </p>
         <div className="flex items-center gap-2 shrink-0">
           <Button
             size="sm"
-            className="bg-indigo-600 hover:bg-indigo-700 text-white h-7 text-xs px-3"
+            className="bg-otto-indigo hover:bg-otto-indigo-strong text-white h-7 text-xs px-3"
             onClick={() => setLocation("/signup")}
           >
             Start Free Trial
@@ -28,7 +28,7 @@ export default function DemoBanner() {
           </Button>
           <button
             onClick={() => setDismissed(true)}
-            className="text-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-200 p-1"
+            className="text-otto-ink-muted hover:text-otto-ink dark:hover:text-indigo-200 p-1"
             aria-label="Dismiss"
           >
             <X className="h-3.5 w-3.5" />

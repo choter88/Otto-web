@@ -32,14 +32,13 @@ function getLabel(id: string, items: Array<{ id: string; label: string }>) {
 
 export default function DemoJobDetailSheet() {
   const {
-    jobs, selectedJobId, officeSettings, flaggedJobIds, flags,
+    jobs, selectedJobId, selectedJobDetailTab, officeSettings, flaggedJobIds, flags,
     getJobComments, getJobHistory, getJobLinkedGroup, getUserById,
     isJobOverdue, dispatch,
   } = useDemoContext();
 
   const { customStatuses, customJobTypes, customOrderDestinations, customColumns } = officeSettings;
 
-  const [activeTab, setActiveTab] = useState<string>("overview");
   const [newComment, setNewComment] = useState("");
   const [flagDialogOpen, setFlagDialogOpen] = useState(false);
   const [flagNote, setFlagNote] = useState("");
@@ -49,9 +48,10 @@ export default function DemoJobDetailSheet() {
 
   const handleClose = () => {
     dispatch({ type: "SET_SELECTED_JOB", jobId: null });
-    setActiveTab("overview");
     setNewComment("");
   };
+
+  const setActiveTab = (tab: string) => dispatch({ type: "SET_SELECTED_JOB_DETAIL_TAB", tab });
 
   if (!job) return null;
 
@@ -61,6 +61,9 @@ export default function DemoJobDetailSheet() {
   const linkedJobs = linkedGroup
     ? jobs.filter((j) => linkedGroup.jobIds.includes(j.id) && j.id !== job.id)
     : [];
+  const activeTab = selectedJobDetailTab === "related" && linkedJobs.length === 0
+    ? "overview"
+    : selectedJobDetailTab;
   const isFlagged = flaggedJobIds.has(job.id);
   const flag = flags.find((f) => f.jobId === job.id);
   const overdue = isJobOverdue(job);

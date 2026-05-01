@@ -408,8 +408,15 @@ export const DEMO_ARCHIVED_JOBS: DemoArchivedJob[] = [
 export const DEMO_COMMENTS: DemoComment[] = [
   // job-03 (Rachel Thompson — overdue ordered)
   { id: "c-01", jobId: "job-03", authorId: "user-2", content: "Called Vision Lab for ETA — they said 2 more business days.", isOverdueComment: false, createdAt: daysAgo(7) },
-  { id: "c-02", jobId: "job-03", authorId: "user-1", content: "Patient phoned asking about status. Told her Thursday at the latest.", isOverdueComment: false, createdAt: daysAgo(5) },
-  { id: "c-03", jobId: "job-03", authorId: "user-3", content: "Still no update from Vision Lab. Following up again tomorrow.", isOverdueComment: false, createdAt: daysAgo(2) },
+  { id: "c-02", jobId: "job-03", authorId: "user-1", content: "Mom phoned asking about all three Thompson orders. Told her Rachel's glasses Thursday, David's contacts already arrived, Kevin's sunglasses ready for pickup.", isOverdueComment: false, createdAt: daysAgo(5) },
+  { id: "c-03", jobId: "job-03", authorId: "user-3", content: "Still no update from Vision Lab on Rachel's frames. Following up again tomorrow.", isOverdueComment: false, createdAt: daysAgo(2) },
+
+  // job-04 (David Thompson — ordered, linked)
+  { id: "c-thompson-david-1", jobId: "job-04", authorId: "user-3", content: "First contact lens trial for David — small order, single box. EyeTech says 3 business days.", isOverdueComment: false, createdAt: daysAgo(5) },
+  { id: "c-thompson-david-2", jobId: "job-04", authorId: "user-1", content: "Mom asked about timing — confirmed she can pick up everything together with Kevin's sunglasses.", isOverdueComment: false, createdAt: daysAgo(3) },
+
+  // job-05 (Kevin Thompson — ordered, linked)
+  { id: "c-thompson-kevin-1", jobId: "job-05", authorId: "user-3", content: "Kevin's polarized Maui Jims received from Premium Optics. Frames look great. Holding for family pickup per mom's request.", isOverdueComment: false, createdAt: daysAgo(2) },
 
   // job-06 (Linda Garcia — overdue in_progress)
   { id: "c-04", jobId: "job-06", authorId: "user-2", content: "Progressive lenses taking longer than usual. Lab says complex Rx.", isOverdueComment: false, createdAt: daysAgo(14) },
