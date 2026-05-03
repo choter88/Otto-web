@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Bell, CheckCheck, MessageCircle, AlertTriangle, TrendingUp, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -9,31 +9,53 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { formatDistanceToNow } from "date-fns";
 import { useLocation } from "wouter";
+import { apiRequest } from "@/lib/queryClient";
+import { useAuth } from "@/hooks/use-auth";
 import type { Notification } from "@shared/schema";
+
+const UNREAD_COUNT_KEY = ["/api/notifications/unread-count"];
+const NOTIFICATIONS_KEY = ["/api/notifications"];
 
 export default function NotificationBell() {
   const [, setLocation] = useLocation();
   const [isOpen, setIsOpen] = useState(false);
-  // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
-  // WebSocket connections and real-time notifications are turned off
-  // To re-enable, uncomment the code below and in server/index.ts
-  
-  const notifications: Notification[] = [];
-  const notificationsLoading = false;
-  const unreadCount = 0;
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+
+  const { data: unreadData } = useQuery<{ count: number }>({
+    queryKey: UNREAD_COUNT_KEY,
+    enabled: !!user,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    staleTime: 15_000,
+  });
+  const unreadCount = unreadData?.count ?? 0;
+
+  const { data: notifications = [], isLoading: notificationsLoading } = useQuery<Notification[]>({
+    queryKey: NOTIFICATIONS_KEY,
+    enabled: !!user && isOpen,
+    refetchOnWindowFocus: false,
+    staleTime: 15_000,
+  });
 
   const markAsReadMutation = useMutation({
-    mutationFn: async (_notificationId: string) => {
-      // Disabled
+    mutationFn: async (notificationId: string) => {
+      await apiRequest("PATCH", `/api/notifications/${notificationId}/read`);
     },
-    onSuccess: () => {},
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: UNREAD_COUNT_KEY });
+      queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_KEY });
+    },
   });
 
   const markAllAsReadMutation = useMutation({
     mutationFn: async () => {
-      // Disabled
+      await apiRequest("PATCH", `/api/notifications/read-all`);
     },
-    onSuccess: () => {},
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: UNREAD_COUNT_KEY });
+      queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_KEY });
+    },
   });
 
   const getNotificationIcon = (type: string) => {
@@ -52,15 +74,12 @@ export default function NotificationBell() {
   };
 
   const handleNotificationClick = async (notification: Notification) => {
-    // Mark as read if not already read
     if (!notification.readAt) {
       await markAsReadMutation.mutateAsync(notification.id);
     }
 
-    // Close popover
     setIsOpen(false);
 
-    // Navigate to the link if provided
     if (notification.linkTo) {
       setLocation(notification.linkTo);
     }

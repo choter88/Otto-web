@@ -5,7 +5,7 @@ import { storage } from "./storage";
 import { insertJobSchema, insertJobCommentSchema, insertNotificationRuleSchema, insertInvitationSchema, insertSmsOptInSchema, insertAdminAuditLogSchema } from "@shared/schema";
 import { sendSMS } from "./twilioClient";
 import { requireAdmin } from "./middleware";
-import { notifyJobStatusChange, notifyNewComment, notifyOverdueJob } from "./notification-service";
+import { notifyJobStatusChange, notifyNewComment, notifyOverdueJob, notifyJobStarred } from "./notification-service";
 import { generateJobSummary, checkAndRegenerateSummary } from "./ai-summary-service";
 import { getRecentErrors, getErrorStats, clearErrors } from "./error-logger";
 import { createExportSnapshotRouter } from "./migration/export-snapshot";
@@ -442,7 +442,10 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
 
       // Create flag immediately without waiting for summary
       const flag = await storage.flagJob(req.user.id, req.params.jobId);
-      
+
+      // Notify everyone else in the office that this job was starred
+      await notifyJobStarred(job, req.user, storage);
+
       // Generate AI summary asynchronously in the background
       (async () => {
         try {
