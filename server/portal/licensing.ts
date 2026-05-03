@@ -11,6 +11,16 @@ const CHECKIN_INTERVAL_DAYS = 7;
 const TRIAL_DAYS = 7;
 const SOFT_GRACE_MS = 3 * 24 * 60 * 60 * 1000; // 3 days after trial expiry
 
+// Daily activity buckets are keyed by Pacific Time so the analytics dashboard
+// shows "today" relative to the operator's wall clock instead of UTC.
+const ANALYTICS_TZ = "America/Los_Angeles";
+const pacificDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: ANALYTICS_TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 const activateSchema = z.object({
   activationCode: z.string().min(1),
   installationId: z.string().min(1),
@@ -470,7 +480,7 @@ export function createLicensingRouter(): Router {
       const currentTabletCount = data.metrics?.tabletCount ?? 0;
       if (currentClientCount > 0 || currentTabletCount > 0) {
         try {
-          const todayStr = now.toISOString().split("T")[0];
+          const todayStr = pacificDateFormatter.format(now);
           await db
             .insert(portalOfficeDailyActivity)
             .values({

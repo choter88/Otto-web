@@ -14,6 +14,75 @@ import {
 import { and, count, desc, asc, eq, gte, lte, like, isNull, isNotNull, sql } from "drizzle-orm";
 import { requireSuperAdmin } from "./auth";
 
+// Analytics dashboard is keyed off Pacific Time so that "today" in the UI
+// matches the operator's wall clock (Otto HQ + most customers are PST/PDT)
+// rather than UTC, which is otherwise 7–8 hours ahead.
+const ANALYTICS_TZ = "America/Los_Angeles";
+
+const pacificDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: ANALYTICS_TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function pacificDateString(date: Date): string {
+  // en-CA gives YYYY-MM-DD which matches the format stored in
+  // portal_office_daily_activity.date.
+  return pacificDateFormatter.format(date);
+}
+
+function pacificDaysAgoString(days: number): string {
+  return pacificDateString(new Date(Date.now() - days * 24 * 60 * 60 * 1000));
+}
+
+// Every Pacific calendar day from `since` to `until` inclusive (both
+// formatted as YYYY-MM-DD). Used to back-fill missing days in time-series
+// charts so the axis always extends to "today PT" — without this, a chart
+// looks "stuck on yesterday" until a host phones home for the new day.
+function iteratePacificDates(since: string, until: string): string[] {
+  if (since > until) return [];
+  const out: string[] = [];
+  let cursor = since;
+  while (cursor <= until) {
+    out.push(cursor);
+    const next = new Date(`${cursor}T00:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    cursor = next.toISOString().slice(0, 10);
+  }
+  return out;
+}
+
+function todayPacificString(): string {
+  return pacificDateString(new Date());
+}
+
+// Convert a YYYY-MM-DD calendar day in Pacific Time into the matching UTC
+// instant for that day's start. Used when the chart asks for raw events
+// inside a calendar window the operator selected in PT.
+function pacificDayStartUtc(yyyyMmDd: string): Date {
+  // Build a fake UTC date for the same calendar day, then offset by the
+  // Pacific UTC offset for that date (handles DST automatically via Intl).
+  const utcMidnight = new Date(`${yyyyMmDd}T00:00:00.000Z`);
+  const offsetMinutes = pacificOffsetMinutes(utcMidnight);
+  return new Date(utcMidnight.getTime() - offsetMinutes * 60 * 1000);
+}
+
+function pacificOffsetMinutes(at: Date): number {
+  // Returns the signed offset (e.g. -480 for PST, -420 for PDT) that
+  // converts a wall-clock Pacific time into UTC.
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: ANALYTICS_TZ,
+    timeZoneName: "shortOffset",
+  }).formatToParts(at);
+  const tzPart = parts.find((p) => p.type === "timeZoneName")?.value || "GMT-8";
+  const match = tzPart.match(/GMT([+-]\d+)(?::(\d+))?/);
+  if (!match) return -480;
+  const hours = Number(match[1]);
+  const minutes = match[2] ? Number(match[2]) : 0;
+  return hours * 60 + Math.sign(hours) * minutes;
+}
+
 export function createSuperAdminRouter(): Router {
   const router = Router();
   router.use(requireSuperAdmin);
@@ -191,7 +260,7 @@ export function createSuperAdminRouter(): Router {
       const adminCountMap = new Map(adminCounts.map((a) => [a.officeId, a.adminCount]));
 
       // Get 60-day peak connection data to flag over-provisioned offices
-      const sixtyDaysAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+      const sixtyDaysAgo = pacificDaysAgoString(60);
       const peakData = await db
         .select({
           officeId: portalOfficeDailyActivity.officeId,
@@ -463,7 +532,7 @@ export function createSuperAdminRouter(): Router {
         until = req.query.endDate;
       } else {
         const days = Math.min(Number(req.query.days) || 30, 365);
-        since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+        since = pacificDaysAgoString(days);
       }
       const officeId = typeof req.query.officeId === "string" ? req.query.officeId : undefined;
 
@@ -494,6 +563,13 @@ export function createSuperAdminRouter(): Router {
         entry.sessions += row.sessionCount;
       }
 
+      // Back-fill missing days with zeros so the chart axis extends
+      // through "today PT" even when no host has checked in yet today.
+      const effectiveUntil = until || todayPacificString();
+      for (const d of iteratePacificDates(since, effectiveUntil)) {
+        if (!dayMap.has(d)) dayMap.set(d, { totalActions: 0, activeUsers: 0, sessions: 0 });
+      }
+
       const trends = Array.from(dayMap.entries())
         .map(([date, data]) => ({ date, ...data }))
         .sort((a, b) => a.date.localeCompare(b.date));
@@ -516,7 +592,7 @@ export function createSuperAdminRouter(): Router {
         until = req.query.endDate;
       } else {
         const days = Math.min(Number(req.query.days) || 30, 365);
-        since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+        since = pacificDaysAgoString(days);
       }
       const officeId = typeof req.query.officeId === "string" ? req.query.officeId : undefined;
 
@@ -562,7 +638,7 @@ export function createSuperAdminRouter(): Router {
         until = req.query.endDate;
       } else {
         const days = Math.min(Number(req.query.days) || 30, 365);
-        since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+        since = pacificDaysAgoString(days);
       }
       const officeId = typeof req.query.officeId === "string" ? req.query.officeId : undefined;
 
@@ -588,6 +664,12 @@ export function createSuperAdminRouter(): Router {
         totalCount += val;
       }
 
+      // Back-fill missing days through today PT so the chart axis is continuous.
+      const effectiveUntilFt = until || todayPacificString();
+      for (const d of iteratePacificDates(since, effectiveUntilFt)) {
+        if (!dayMap.has(d)) dayMap.set(d, 0);
+      }
+
       const daily = Array.from(dayMap.entries())
         .map(([date, count]) => ({ date, count }))
         .sort((a, b) => a.date.localeCompare(b.date));
@@ -610,13 +692,14 @@ export function createSuperAdminRouter(): Router {
       let since: Date;
       let until: Date | undefined;
       if (typeof req.query.startDate === "string" && typeof req.query.endDate === "string") {
-        // endDate is inclusive — extend to the next midnight so events on
-        // that calendar day are captured.
-        since = new Date(`${req.query.startDate}T00:00:00.000Z`);
-        until = new Date(new Date(`${req.query.endDate}T00:00:00.000Z`).getTime() + 24 * 60 * 60 * 1000);
+        // Boundaries are calendar days in Pacific Time so the chart matches
+        // the operator's wall clock. endDate is inclusive — extend by one
+        // PT day so events on that calendar day are captured.
+        since = pacificDayStartUtc(req.query.startDate);
+        until = new Date(pacificDayStartUtc(req.query.endDate).getTime() + 24 * 60 * 60 * 1000);
       } else {
         const days = Math.min(Number(req.query.days) || 30, 365);
-        since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+        since = pacificDayStartUtc(pacificDaysAgoString(days));
       }
       const officeId = typeof req.query.officeId === "string" ? req.query.officeId : undefined;
 
@@ -625,20 +708,21 @@ export function createSuperAdminRouter(): Router {
       if (officeId) conditions.push(eq(portalOfficeRawEvents.officeId, officeId));
 
       // Postgres date_trunc gets us a clean per-day bucket without pulling
-      // millions of rows back into Node just to group them.
+      // millions of rows back into Node just to group them. Bucket by
+      // Pacific calendar day so a 9pm PT event on May 1 lands in May 1.
       const rows = await db
         .select({
-          date: sql<string>`to_char(date_trunc('day', ${portalOfficeRawEvents.occurredAt}), 'YYYY-MM-DD')`,
+          date: sql<string>`to_char(date_trunc('day', ${portalOfficeRawEvents.occurredAt} AT TIME ZONE ${ANALYTICS_TZ}), 'YYYY-MM-DD')`,
           source: portalOfficeRawEvents.source,
           count: sql<number>`count(*)::int`,
         })
         .from(portalOfficeRawEvents)
         .where(and(...conditions))
         .groupBy(
-          sql`date_trunc('day', ${portalOfficeRawEvents.occurredAt})`,
+          sql`date_trunc('day', ${portalOfficeRawEvents.occurredAt} AT TIME ZONE ${ANALYTICS_TZ})`,
           portalOfficeRawEvents.source,
         )
-        .orderBy(sql`date_trunc('day', ${portalOfficeRawEvents.occurredAt})`);
+        .orderBy(sql`date_trunc('day', ${portalOfficeRawEvents.occurredAt} AT TIME ZONE ${ANALYTICS_TZ})`);
 
       // Pivot into one row per day with `app` and `tablet` columns so the
       // chart on the client can render two stacked series with no extra work.
@@ -655,6 +739,18 @@ export function createSuperAdminRouter(): Router {
         entry.total += n;
         if (src === "tablet") totalTablet += n;
         else totalApp += n;
+      }
+
+      // Back-fill missing days so the axis covers the requested range fully,
+      // including "today PT" when running off the rolling-N-days default.
+      const sinceStr = typeof req.query.startDate === "string"
+        ? req.query.startDate
+        : pacificDaysAgoString(Math.min(Number(req.query.days) || 30, 365));
+      const untilStr = typeof req.query.endDate === "string"
+        ? req.query.endDate
+        : todayPacificString();
+      for (const d of iteratePacificDates(sinceStr, untilStr)) {
+        if (!dayMap.has(d)) dayMap.set(d, { date: d, app: 0, tablet: 0, total: 0 });
       }
 
       const daily = Array.from(dayMap.values()).sort((a, b) => a.date.localeCompare(b.date));
@@ -674,7 +770,7 @@ export function createSuperAdminRouter(): Router {
     try {
       const { officeId } = req.params;
       const days = Math.min(Number(req.query.days) || 30, 90);
-      const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+      const since = pacificDaysAgoString(days);
 
       const rows = await db
         .select({
@@ -692,17 +788,31 @@ export function createSuperAdminRouter(): Router {
         )
         .orderBy(portalOfficeDailyActivity.date);
 
-      const activity = rows.map((row) => {
+      const activityMap = new Map<string, {
+        date: string;
+        totalActions: number;
+        activeUsers: number;
+        sessions: number;
+        actions: Record<string, number>;
+      }>();
+      for (const row of rows) {
         const counts = (row.actionCounts && typeof row.actionCounts === "object") ? row.actionCounts as Record<string, number> : {};
         const totalActions = Object.values(counts).reduce((sum, v) => sum + (Number(v) || 0), 0);
-        return {
+        activityMap.set(row.date, {
           date: row.date,
           totalActions,
           activeUsers: row.activeUserCount,
           sessions: row.sessionCount,
           actions: counts,
-        };
-      });
+        });
+      }
+      // Back-fill missing days through today PT so the chart is continuous.
+      for (const d of iteratePacificDates(since, todayPacificString())) {
+        if (!activityMap.has(d)) {
+          activityMap.set(d, { date: d, totalActions: 0, activeUsers: 0, sessions: 0, actions: {} });
+        }
+      }
+      const activity = Array.from(activityMap.values()).sort((a, b) => a.date.localeCompare(b.date));
 
       res.json({ activity });
     } catch (error: any) {
@@ -717,7 +827,7 @@ export function createSuperAdminRouter(): Router {
   // Identifies offices paying for more client/tablet slots than they use (60-day lookback)
   router.get("/slot-optimization", async (req, res) => {
     try {
-      const sixtyDaysAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+      const sixtyDaysAgo = pacificDaysAgoString(60);
 
       // Get peak connection data per office over last 60 days
       const peakRows = await db
@@ -870,7 +980,7 @@ export function createSuperAdminRouter(): Router {
         until = req.query.endDate;
       } else {
         const days = Math.min(Number(req.query.days) || 30, 365);
-        since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+        since = pacificDaysAgoString(days);
       }
       const officeId = typeof req.query.officeId === "string" ? req.query.officeId : undefined;
 
@@ -913,6 +1023,12 @@ export function createSuperAdminRouter(): Router {
           .select({ id: portalOffices.id, name: portalOffices.name })
           .from(portalOffices);
         for (const o of offices) officeNames.set(o.id, o.name);
+      }
+
+      // Back-fill missing days through today PT so the axis is continuous.
+      const effectiveUntilJv = until || todayPacificString();
+      for (const d of iteratePacificDates(since, effectiveUntilJv)) {
+        if (!dayMap.has(d)) dayMap.set(d, 0);
       }
 
       const daily = Array.from(dayMap.entries())
