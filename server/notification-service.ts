@@ -113,51 +113,6 @@ export async function notifyNewComment(
   }
 }
 
-export async function notifyJobStarred(
-  job: Job,
-  starredBy: User,
-  storage: IStorage,
-): Promise<void> {
-  try {
-    // Notify every other user in the office. Starring a job is a "this
-    // matters, please pay attention" signal — the team-wide notification
-    // is the whole point of the feature.
-    const officeUsers = await storage.getUsersInOffice(job.officeId);
-    const recipients = officeUsers.filter(user => user.id !== starredBy.id);
-    if (recipients.length === 0) return;
-
-    const notifications = await Promise.all(
-      recipients.map(user =>
-        storage.createNotification({
-          userId: user.id,
-          type: "team_update",
-          title: `Job ${job.orderId} starred`,
-          message: `${starredBy.firstName} starred this job`,
-          jobId: job.id,
-          linkTo: `/jobs/${job.id}`,
-          actorId: starredBy.id,
-          metadata: {
-            orderId: job.orderId,
-          },
-        })
-      )
-    );
-
-    notifications.forEach(notification => {
-      try {
-        broadcastToUser(notification.userId, {
-          type: 'notification',
-          data: notification
-        });
-      } catch (error) {
-        console.error(`Failed to broadcast notification to user ${notification.userId}:`, error);
-      }
-    });
-  } catch (error) {
-    console.error("Error sending star-job notifications:", error);
-  }
-}
-
 export async function notifyOverdueJob(
   job: Job,
   rule: NotificationRule,
