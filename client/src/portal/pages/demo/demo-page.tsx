@@ -12,7 +12,7 @@ import DemoNotificationRules from "./components/demo-notification-rules";
 import DemoSettingsViewer from "./components/demo-settings-viewer";
 import DemoTabletView from "./components/demo-tablet-view";
 import DemoJobDetailModal from "./components/demo-job-detail-modal";
-import { DemoScenariosFloatingButton } from "./components/demo-scenarios-panel";
+import { DemoScenariosTopBar } from "./components/demo-scenarios-panel";
 
 function DemoContent() {
   const { activeTab } = useDemoContext();
@@ -28,6 +28,7 @@ function DemoContent() {
       style={ottoScope}
     >
       <DemoBanner />
+      <DemoScenariosTopBar />
       <div className="flex flex-1 overflow-hidden">
         <DemoSidebar />
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
@@ -46,7 +47,6 @@ function DemoContent() {
         </div>
       </div>
       <DemoJobDetailModal />
-      <DemoScenariosFloatingButton />
     </div>
   );
 }

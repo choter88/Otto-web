@@ -2,6 +2,10 @@
  * Demo scenarios — narrative pairs (without Otto / with Otto) tied to specific
  * jobs in the demo seed data. Activating a scenario drives the demo state to
  * show the relevant patient, tab, and detail-sheet view.
+ *
+ * Copy is grounded in real customer feedback: the moments that actually
+ * came up when paying users were asked "what would you lose if Otto went
+ * away tomorrow." Order is by customer-stated impact, highest first.
  */
 
 export interface DemoScenario {
@@ -23,33 +27,33 @@ export interface DemoScenario {
 
 export const DEMO_SCENARIOS: DemoScenario[] = [
   {
-    id: "scenario-family",
+    id: "scenario-on-hold",
     number: "01",
-    title: "The family that came in together",
-    blurb: "Mom calls asking about her three kids' orders.",
-    feature: "Linked orders",
+    title: "\"Where's my order?\" — answered in seconds",
+    blurb: "The phone call you used to dread.",
+    feature: "Instant lookup",
     withoutOtto:
-      "The Thompson family came in together for exams last week. Today, Rachel Thompson's mom calls asking about her daughter's glasses. The optician puts her on hold, runs to the lab to check the tray, comes back. Then mom asks about her son David's contacts — back on hold, back to the lab. Then her other son Kevin's sunglasses — on hold one more time. Three holds, three trips, one frustrated patient.",
+      "Patient on hold while you walk to the lab, dig through trays, then call the supplier to ask. Repeat for every status call. Staff crowd the lab looking for the same notes.",
     withOtto:
-      "Optician opens Otto and searches for Thompson. All three linked orders show up in one view: Rachel's glasses (still at Vision Lab), David's contacts (arrived, comments confirm), Kevin's sunglasses (ready for pickup, already pulled aside). Maria left a comment on David's order yesterday confirming mom wants the full family pickup together. The optician answers all three questions in one call — without putting mom on hold once.",
+      "Anyone in the office types the patient's name and sees status, last update, and every comment — without leaving their chair. Answer the patient before they finish their question.",
     cta: {
       label: "Show me in the demo",
       activeTab: "all",
-      jobId: "job-03",
-      detailTab: "related",
-      highlightedJobIds: ["job-03", "job-04", "job-05"],
+      jobId: "job-08",
+      detailTab: "overview",
+      highlightedJobIds: ["job-08"],
     },
   },
   {
     id: "scenario-backorder",
     number: "02",
-    title: "The backorder that didn't slip",
-    blurb: "Lab delays don't surprise anyone — staff or patients.",
+    title: "The order that didn't slip through the cracks",
+    blurb: "A backorder catches itself — before the patient calls.",
     feature: "Overdue alerts + shared notes",
     withoutOtto:
-      "Linda Garcia's progressive lenses are running long at Vision Lab. No one notices until day 18 when Linda calls asking why she hasn't heard back. The front desk has no idea, runs to ask the manager, who has to go check with the lab. Meanwhile Linda is on hold for ten minutes, hearing nothing but apologies. By the time anyone can answer her, she's already considering switching practices.",
+      "An order sits at the lab too long. Nobody notices until the patient calls — frustrated, considering switching practices. No record of follow-up, no notes from prior calls.",
     withOtto:
-      "Otto's overdue rule fires automatically when the order sits in 'In Progress' too long. James calls Vision Lab the same day, gets the real story (complex Rx, extended grind), adds a comment so the whole team can see. He proactively calls Linda — 'we caught a delay, here's what's happening, we'll let you know the moment it ships.' Linda is impressed, not frustrated. When the lab ships three weeks later, the comment thread is already there: every step documented, no surprises.",
+      "Otto flags it automatically the day it goes overdue. You call the lab same-day, log the real ETA in comments, and reach out to the patient before they reach you. Every step stays in one thread.",
     cta: {
       label: "Show me in the demo",
       activeTab: "overdue",
@@ -59,15 +63,51 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     },
   },
   {
-    id: "scenario-vip",
+    id: "scenario-direct-ship",
     number: "03",
-    title: "VIP patient, no surprises",
-    blurb: "The doctor's friend never gets a generic update.",
-    feature: "Important flags + notes",
+    title: "Direct-to-patient orders, off the spreadsheet",
+    blurb: "Retire the shared Excel — and let a remote manager actually help.",
+    feature: "Shared visibility + remote workflow",
     withoutOtto:
-      "Helen Wright is a longtime patient and a personal friend of the doctor — but the new staff member who picks up her call doesn't know that. She gives Helen a perfunctory 'they're ready, come pick them up whenever' and hangs up. Helen mentions it to the doctor next week. The doctor is unhappy. The new staffer feels terrible. Nobody had told her.",
+      "Direct-ship orders live on an Excel sheet that only some staff can edit. Errors happen, status drifts, the work-from-home manager has to call in to know what's been ordered.",
     withOtto:
-      "Helen's order is starred, with a note from James: 'VIP patient — doctor requested personal call when ready.' Even the brand-new staffer sees the star and the note immediately when she opens Helen's job. She personally calls Helen, mentions the doctor wanted to make sure things were perfect, and confirms a Saturday morning pickup. Comments thread shows the voicemail attempt and Helen's confirmation — a complete record any colleague can pick up cold.",
+      "Front-desk creates the order in Otto the moment they sell it. The remote manager sees it, places it with the supplier, and updates status — no phone call needed. Anyone in the office can answer \"is this in yet?\" in seconds.",
+    cta: {
+      label: "Show me in the demo",
+      activeTab: "all",
+      jobId: "job-02",
+      detailTab: "overview",
+      highlightedJobIds: ["job-02"],
+    },
+  },
+  {
+    id: "scenario-family",
+    number: "04",
+    title: "Three orders, one family, one phone call",
+    blurb: "Mom calls about her three kids. No transfer dance.",
+    feature: "Linked orders",
+    withoutOtto:
+      "Each kid's order is a separate hold and a trip to the lab. By the third hold, mom is annoyed.",
+    withOtto:
+      "Otto links the family's orders. One search shows all three with current status and pickup readiness. One call, three answers, zero holds.",
+    cta: {
+      label: "Show me in the demo",
+      activeTab: "all",
+      jobId: "job-03",
+      detailTab: "related",
+      highlightedJobIds: ["job-03", "job-04", "job-05"],
+    },
+  },
+  {
+    id: "scenario-vip",
+    number: "05",
+    title: "VIP patient, no surprises",
+    blurb: "Even the new staffer knows the doctor's friend gets a personal call.",
+    feature: "Starring + shared notes",
+    withoutOtto:
+      "New staffer doesn't know Helen is the doctor's longtime friend. Helen gets a generic \"come pick them up.\" Doctor finds out next week. Awkward.",
+    withOtto:
+      "Helen's order is starred with a note: \"VIP — doctor wants personal call.\" Anyone opening her job sees it instantly, calls warmly, and logs the conversation for next time.",
     cta: {
       label: "Show me in the demo",
       activeTab: "important",

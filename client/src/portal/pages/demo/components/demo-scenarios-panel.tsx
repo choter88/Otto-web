@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ChevronDown, Sparkles, ArrowRight, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -55,9 +55,9 @@ function ScenarioCard({
       </button>
 
       {expanded && (
-        <div className="px-4 pb-4 pt-1 space-y-4 border-t border-otto-hairline mt-1">
+        <div className="px-4 pb-4 pt-1 space-y-3 border-t border-otto-hairline mt-1">
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-red-600 dark:text-red-400 mb-1.5">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-red-600 dark:text-red-400 mb-1">
               Without Otto
             </p>
             <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed">
@@ -65,7 +65,7 @@ function ScenarioCard({
             </p>
           </div>
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-otto-emerald mb-1.5">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-otto-emerald mb-1">
               With Otto
             </p>
             <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed">
@@ -143,37 +143,69 @@ function ScenariosList({ onActivate }: ScenariosListProps) {
   );
 }
 
-/** Floating action button + popover tile (works at all breakpoints). */
-export function DemoScenariosFloatingButton() {
+/**
+ * Top-mounted scenario CTA. Renders a prominent banner directly under the
+ * demo banner with a "Browse scenarios" button that opens a centered
+ * modal listing all scenarios. Replaces the previous floating bottom-right
+ * pill, which buried the highest-leverage interaction in the demo.
+ */
+export function DemoScenariosTopBar() {
   const [open, setOpen] = useState(false);
+
+  // Close on Escape — modal-standard behavior.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-otto-indigo hover:bg-otto-indigo-strong text-white px-4 h-12 shadow-otto-lg transition-colors"
-        aria-label="Open scenarios"
-        aria-expanded={open}
-      >
-        <Sparkles className="h-4 w-4" />
-        <span className="text-sm font-semibold">Try a scenario</span>
-      </button>
+      <div className="bg-gradient-to-r from-[var(--otto-indigo-soft)] via-white to-[var(--otto-emerald-soft,theme(colors.emerald.50))] dark:from-indigo-950/40 dark:via-gray-950 dark:to-emerald-950/30 border-b border-otto-hairline px-4 sm:px-6 py-3 sm:py-4 shrink-0">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="hidden sm:flex h-10 w-10 rounded-full bg-otto-indigo/15 items-center justify-center shrink-0">
+              <Sparkles className="h-5 w-5 text-otto-indigo" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-display text-sm sm:text-base font-semibold text-otto-ink dark:text-gray-100 leading-tight">
+                Try a scenario
+              </h2>
+              <p className="hidden sm:block text-xs sm:text-sm text-otto-ink-muted leading-tight mt-0.5">
+                See how Otto handles the moments paying customers said they couldn't live without.
+              </p>
+            </div>
+          </div>
+          <Button
+            onClick={() => setOpen(true)}
+            className="bg-otto-indigo hover:bg-otto-indigo-strong text-white h-10 sm:h-11 px-4 sm:px-6 text-sm font-semibold shadow-otto shrink-0"
+            data-testid="button-open-scenarios"
+          >
+            <Sparkles className="h-4 w-4 mr-2 sm:hidden" />
+            <span className="hidden sm:inline">Browse scenarios</span>
+            <span className="sm:hidden">Browse</span>
+            <ArrowRight className="h-4 w-4 ml-2" />
+          </Button>
+        </div>
+      </div>
 
       {open && (
-        <div className="fixed inset-0 z-40 pointer-events-none">
-          {/* Click-outside dismisser. Subtle on desktop, slightly darker on
-              narrow screens where the tile fills more of the view. */}
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Demo scenarios"
+        >
           <button
             type="button"
-            className="absolute inset-0 pointer-events-auto bg-black/0 sm:bg-black/0"
+            className="absolute inset-0 bg-black/40 backdrop-blur-[2px]"
             onClick={() => setOpen(false)}
             aria-label="Close scenarios"
           />
-          {/* Floating tile, anchored bottom-right, sized so it overlays
-              the worklist without covering it entirely. On narrow screens
-              it stretches to the full width minus padding. */}
-          <div className="pointer-events-auto absolute bottom-[76px] right-5 left-5 sm:left-auto sm:w-[400px] max-h-[calc(100vh-120px)] flex flex-col bg-white dark:bg-gray-950 rounded-xl border border-otto-hairline shadow-otto-lg overflow-hidden">
+          <div className="relative w-full max-w-2xl max-h-[calc(100vh-4rem)] flex flex-col bg-white dark:bg-gray-950 rounded-xl border border-otto-hairline shadow-otto-lg overflow-hidden">
             <button
               type="button"
               onClick={() => setOpen(false)}
