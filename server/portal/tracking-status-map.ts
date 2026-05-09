@@ -34,8 +34,38 @@ export const DEFAULT_VISIBLE_STATUSES: string[] = [
 // delayed status as the "where are we" anchor.
 export const SIDE_STATE_STATUSES: ReadonlySet<string> = new Set(["delayed"]);
 
-export function patientLabelFor(statusId: string): string {
-  return PATIENT_FACING_STATUS_LABELS[statusId] ?? toTitleCase(statusId);
+export interface StatusCatalogEntry {
+  id: string;
+  label: string;
+}
+
+/**
+ * Resolve a status ID to a patient-facing label.
+ *
+ * Priority:
+ *   1. Static `PATIENT_FACING_STATUS_LABELS` — wins for every standard
+ *      status ID. Static-first guarantees patients always see Otto's
+ *      consistent vocabulary for the standard workflow stages,
+ *      regardless of how an office labelled them internally.
+ *   2. Office's status catalog — only consulted for IDs not in the
+ *      static map (i.e. office-custom statuses). The catalog ships
+ *      from the desktop with each tracking-link create / sync-job
+ *      call, so it stays in step with what the office sees.
+ *   3. Title-case fallback for unknown IDs.
+ */
+export function patientLabelFor(
+  statusId: string,
+  catalog?: StatusCatalogEntry[] | null,
+): string {
+  const builtin = PATIENT_FACING_STATUS_LABELS[statusId];
+  if (builtin) return builtin;
+  if (Array.isArray(catalog)) {
+    const hit = catalog.find((c) => c && c.id === statusId);
+    if (hit && typeof hit.label === "string" && hit.label.trim().length > 0) {
+      return hit.label.trim();
+    }
+  }
+  return toTitleCase(statusId);
 }
 
 function toTitleCase(value: string): string {

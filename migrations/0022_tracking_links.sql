@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS "tracking_links" (
   "office_id" uuid NOT NULL REFERENCES "portal_offices"("id") ON DELETE CASCADE,
   "visible_statuses" jsonb DEFAULT '[]' NOT NULL,
   "jobs_snapshot" jsonb DEFAULT '[]' NOT NULL,
+  "status_catalog" jsonb DEFAULT '[]' NOT NULL,
   "eta" timestamp,
   "custom_notes" text,
   "expires_at" timestamp,

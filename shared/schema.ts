@@ -449,6 +449,12 @@ export const trackingLinks = pgTable("tracking_links", {
   visibleStatuses: jsonb("visible_statuses").default([]).notNull(),
   // Per-job snapshot pushed by the desktop. See header comment for shape.
   jobsSnapshot: jsonb("jobs_snapshot").default([]).notNull(),
+  // Office's status configuration (id + label only) so the patient page
+  // can render office-custom status IDs that aren't in our static map.
+  // Refreshed on every status sync. NEVER contains patient identifiers —
+  // status labels only. Length-capped on write.
+  // Shape: [{ id: string, label: string }]
+  statusCatalog: jsonb("status_catalog").default([]).notNull(),
   // Optional ETA the office wants to surface to the patient.
   eta: timestamp("eta"),
   // Optional custom notes shown to the patient (PHI-screened on desktop).

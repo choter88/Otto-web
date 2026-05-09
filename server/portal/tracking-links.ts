@@ -10,12 +10,21 @@ import {
   portalHosts,
   portalOffices,
 } from "@shared/schema";
-import { DEFAULT_VISIBLE_STATUSES, SIDE_STATE_STATUSES, patientLabelFor } from "./tracking-status-map";
+import { DEFAULT_VISIBLE_STATUSES, SIDE_STATE_STATUSES, patientLabelFor, type StatusCatalogEntry } from "./tracking-status-map";
 
 // Snapshot model: otto-web does NOT join to the legacy `jobs` table. The
 // desktop is the source of truth for job state and pushes snapshots /
 // updates to us. PHI scanning happens on the desktop (it has the patient
 // data); the `customNotes` field arriving here is already-vetted text.
+//
+// PHI guarantee — what this endpoint accepts (and rejects):
+//   ACCEPTED:  hostToken, jobs[{id,jobType,currentStatus,statusChangedAt,
+//              history[]}], visibleStatuses[], statusCatalog[{id,label}],
+//              eta, customNotes (PHI-scanned upstream), expiresAt.
+//   REJECTED:  Any other field is ignored by zod's strict parse — there
+//              is no `req.body` passthrough. The only free-text field
+//              is `customNotes`, which the desktop scans before sending.
+//   STORED:    Identical to accepted. No PHI is persisted.
 
 const TOKEN_BYTES = 32; // 256-bit
 const DEFAULT_EXPIRY_DAYS = 30;
@@ -74,32 +83,44 @@ const jobSnapshotSchema = z.object({
     status: z.string().min(1).max(50),
     at: z.string().datetime(),
   })).max(50).optional(),
-});
+}).strict();
+
+// Catalog labels are length-capped so an office can't smuggle long free-
+// text (or PHI by accident) into a status name. Standard IDs are always
+// rendered with our static map regardless of catalog content.
+const statusCatalogSchema = z.array(
+  z.object({
+    id: z.string().min(1).max(50),
+    label: z.string().min(1).max(60),
+  }).strict(),
+).max(30);
 
 const createSchema = z.object({
   hostToken: z.string().min(1),
   jobs: z.array(jobSnapshotSchema).min(1).max(10),
   visibleStatuses: visibleStatusesSchema.optional(),
+  statusCatalog: statusCatalogSchema.optional(),
   eta: z.string().datetime().optional().nullable(),
   customNotes: z.string().max(500).optional().nullable(),
   expiresAt: z.string().datetime().optional().nullable(),
-});
+}).strict();
 
 const updateSchema = z.object({
   hostToken: z.string().min(1),
   visibleStatuses: visibleStatusesSchema.optional(),
+  statusCatalog: statusCatalogSchema.optional(),
   eta: z.string().datetime().optional().nullable(),
   customNotes: z.string().max(500).optional().nullable(),
   expiresAt: z.string().datetime().optional().nullable(),
   jobs: z.array(jobSnapshotSchema).min(1).max(10).optional(),
-});
+}).strict();
 
-const revokeSchema = z.object({ hostToken: z.string().min(1) });
+const revokeSchema = z.object({ hostToken: z.string().min(1) }).strict();
 
 const listSchema = z.object({
   hostToken: z.string().min(1),
   jobIds: z.array(z.string().min(1).max(64)).min(1).max(20),
-});
+}).strict();
 
 const syncJobSchema = z.object({
   hostToken: z.string().min(1),
@@ -110,8 +131,11 @@ const syncJobSchema = z.object({
   appendHistory: z.object({
     status: z.string().min(1).max(50),
     at: z.string().datetime(),
-  }).optional(),
-});
+  }).strict().optional(),
+  // Latest office status catalog. Optional — when present, replaces the
+  // link's stored catalog so label changes propagate as jobs progress.
+  statusCatalog: statusCatalogSchema.optional(),
+}).strict();
 
 function buildPublicUrl(req: any, token: string): string {
   const proto = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0]?.trim()
@@ -127,6 +151,12 @@ function snapshotsFromLink(link: typeof trackingLinks.$inferSelect): TrackingJob
   return raw as TrackingJobSnapshot[];
 }
 
+function catalogFromLink(link: typeof trackingLinks.$inferSelect): StatusCatalogEntry[] {
+  const raw = link.statusCatalog;
+  if (!Array.isArray(raw)) return [];
+  return raw as StatusCatalogEntry[];
+}
+
 function serializeLink(link: typeof trackingLinks.$inferSelect, req: any) {
   const snapshots = snapshotsFromLink(link);
   return {
@@ -136,6 +166,7 @@ function serializeLink(link: typeof trackingLinks.$inferSelect, req: any) {
     jobIds: snapshots.map((s) => s.id),
     jobs: snapshots,
     visibleStatuses: link.visibleStatuses,
+    statusCatalog: link.statusCatalog,
     eta: link.eta ? link.eta.toISOString() : null,
     customNotes: link.customNotes,
     expiresAt: link.expiresAt ? link.expiresAt.toISOString() : null,
@@ -189,6 +220,7 @@ export function createTrackingLinksRouter(): Router {
         officeId: verified.office.id,
         visibleStatuses: visible,
         jobsSnapshot: data.jobs,
+        statusCatalog: data.statusCatalog ?? [],
         eta: data.eta ? new Date(data.eta) : null,
         customNotes: data.customNotes ?? null,
         expiresAt,
@@ -271,6 +303,7 @@ export function createTrackingLinksRouter(): Router {
         updatedAt: new Date(),
       };
       if (typeof data.visibleStatuses !== "undefined") updateValues.visibleStatuses = data.visibleStatuses;
+      if (typeof data.statusCatalog !== "undefined") updateValues.statusCatalog = data.statusCatalog;
       if (typeof data.eta !== "undefined") updateValues.eta = data.eta ? new Date(data.eta) : null;
       if (typeof data.customNotes !== "undefined") updateValues.customNotes = data.customNotes;
       if (typeof data.expiresAt !== "undefined") updateValues.expiresAt = data.expiresAt ? new Date(data.expiresAt) : null;
@@ -327,6 +360,44 @@ export function createTrackingLinksRouter(): Router {
     }
   });
 
+  // POST /license/v1/tracking-links/refresh-catalog — bulk catalog update.
+  // Called by the desktop when office.settings.customStatuses changes so
+  // existing links pick up label edits immediately. Single-query update
+  // to every active link in this office.
+  router.post("/refresh-catalog", async (req, res) => {
+    try {
+      const data = z.object({
+        hostToken: z.string().min(1),
+        statusCatalog: statusCatalogSchema,
+      }).strict().parse(req.body);
+
+      const rateLimitKey = `tracking-catalog:${data.hostToken.slice(0, 8)}:${req.ip}`;
+      if (await checkRateLimit(rateLimitKey, "tracking-catalog", 30, 60)) {
+        return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
+      }
+
+      const verified = await verifyHostToken(data.hostToken);
+      if (!verified) {
+        return res.status(401).json({ error: "Invalid or deactivated host token", code: "INVALID_HOST_TOKEN" });
+      }
+
+      const result = await db.update(trackingLinks)
+        .set({ statusCatalog: data.statusCatalog, updatedAt: new Date() })
+        .where(and(
+          eq(trackingLinks.officeId, verified.office.id),
+          isNull(trackingLinks.revokedAt),
+        ));
+
+      res.json({ ok: true });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
+      }
+      console.error("[tracking-links] refresh-catalog failed:", error);
+      res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
+    }
+  });
+
   // POST /license/v1/tracking-links/sync-job — desktop pushes a status change
   // for a single job. We update every active tracking link in this office
   // whose snapshot includes that jobId. Idempotent: passing the same status
@@ -374,8 +445,15 @@ export function createTrackingLinksRouter(): Router {
           history,
         };
 
+        const linkUpdate: Partial<typeof trackingLinks.$inferInsert> = {
+          jobsSnapshot: next,
+          updatedAt: new Date(),
+        };
+        if (typeof data.statusCatalog !== "undefined") {
+          linkUpdate.statusCatalog = data.statusCatalog;
+        }
         await db.update(trackingLinks)
-          .set({ jobsSnapshot: next, updatedAt: new Date() })
+          .set(linkUpdate)
           .where(eq(trackingLinks.id, link.id));
         updatedCount++;
       }
@@ -431,6 +509,7 @@ export function createPublicTrackRouter(): Router {
       const snapshots = snapshotsFromLink(link);
       if (snapshots.length === 0) return res.status(404).json({ error: "Link not found" });
 
+      const catalog = catalogFromLink(link);
       const rawVisible = Array.isArray(link.visibleStatuses) && link.visibleStatuses.length > 0
         ? (link.visibleStatuses as string[])
         : DEFAULT_VISIBLE_STATUSES;
@@ -450,12 +529,12 @@ export function createPublicTrackRouter(): Router {
 
         const history = (j.history ?? [])
           .filter((h) => timelineStatuses.includes(h.status))
-          .map((h) => ({ status: h.status, label: patientLabelFor(h.status), at: h.at }));
+          .map((h) => ({ status: h.status, label: patientLabelFor(h.status, catalog), at: h.at }));
 
         return {
           jobType: j.jobType,
           effectiveStatus,
-          effectiveLabel: patientLabelFor(effectiveStatus),
+          effectiveLabel: patientLabelFor(effectiveStatus, catalog),
           isVisibleStatus,
           isDelayed,
           delayedSince: isDelayed ? j.statusChangedAt : null,
@@ -509,7 +588,7 @@ export function createPublicTrackRouter(): Router {
         sharedStatus,
         anyDelayed,
         delayedSince: earliestDelayedSince,
-        visibleStatuses: timelineStatuses.map((id) => ({ id, label: patientLabelFor(id) })),
+        visibleStatuses: timelineStatuses.map((id) => ({ id, label: patientLabelFor(id, catalog) })),
         eta: link.eta ? link.eta.toISOString() : null,
         notes: link.customNotes ?? null,
         jobs: trackedJobs,
