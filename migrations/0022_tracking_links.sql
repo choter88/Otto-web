@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS "tracking_links" (
   "token" varchar(64) NOT NULL UNIQUE,
   "office_id" uuid NOT NULL REFERENCES "portal_offices"("id") ON DELETE CASCADE,
   "visible_statuses" jsonb DEFAULT '[]' NOT NULL,
+  "jobs_snapshot" jsonb DEFAULT '[]' NOT NULL,
   "eta" timestamp,
   "custom_notes" text,
   "expires_at" timestamp,
@@ -15,15 +16,6 @@ CREATE TABLE IF NOT EXISTS "tracking_links" (
 );
 
 CREATE INDEX IF NOT EXISTS "tracking_links_office_idx" ON "tracking_links" ("office_id");
-
-CREATE TABLE IF NOT EXISTS "tracking_link_jobs" (
-  "tracking_link_id" uuid NOT NULL REFERENCES "tracking_links"("id") ON DELETE CASCADE,
-  "job_id" uuid NOT NULL REFERENCES "jobs"("id") ON DELETE CASCADE,
-  "created_at" timestamp DEFAULT now() NOT NULL
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS "tracking_link_jobs_pk" ON "tracking_link_jobs" ("tracking_link_id", "job_id");
-CREATE INDEX IF NOT EXISTS "tracking_link_jobs_job_idx" ON "tracking_link_jobs" ("job_id");
 
 CREATE TABLE IF NOT EXISTS "tracking_link_views" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,

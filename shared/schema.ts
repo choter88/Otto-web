@@ -422,10 +422,23 @@ export const rateLimitLog = pgTable("rate_limit_log", {
 // =============================================
 //
 // A tracking link gives a patient a public URL to check the status of their
-// order(s) without exposing PHI or office identity. The link contains an
-// opaque 256-bit random token, references one or more synced jobs, and stores
-// per-link config (visible statuses, ETA, custom notes) chosen by the office.
-// Public lookup returns ONLY non-PHI fields (status, ETA, notes, jobType).
+// order(s) without exposing PHI or office identity.
+//
+// The desktop is the source of truth for job data. otto-web stores a
+// snapshot per link in `jobs_snapshot` (JSONB) — the desktop sends the
+// current state at create time and pushes updates whenever a tracked
+// job's status changes. otto-web never joins to the legacy `jobs` table
+// for tracking-link logic, so the feature works for offices whose jobs
+// only live in the local desktop SQLite.
+//
+// Per-job snapshot shape:
+//   {
+//     id: string,              // desktop job UUID (no FK)
+//     jobType: string,         // e.g. "glasses"
+//     currentStatus: string,   // e.g. "in_progress"
+//     statusChangedAt: ISO8601,
+//     history: [{ status, at }]
+//   }
 
 export const trackingLinks = pgTable("tracking_links", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -434,9 +447,11 @@ export const trackingLinks = pgTable("tracking_links", {
   officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: "cascade" }).notNull(),
   // Whitelist of internal status IDs that should appear on the public page.
   visibleStatuses: jsonb("visible_statuses").default([]).notNull(),
+  // Per-job snapshot pushed by the desktop. See header comment for shape.
+  jobsSnapshot: jsonb("jobs_snapshot").default([]).notNull(),
   // Optional ETA the office wants to surface to the patient.
   eta: timestamp("eta"),
-  // Optional custom notes shown to the patient (sanitized + PHI-screened).
+  // Optional custom notes shown to the patient (PHI-screened on desktop).
   customNotes: text("custom_notes"),
   // Soft-delete + lifecycle.
   expiresAt: timestamp("expires_at"),
@@ -450,17 +465,6 @@ export const trackingLinks = pgTable("tracking_links", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => ({
   officeIdx: index("tracking_links_office_idx").on(table.officeId),
-}));
-
-// Many-to-many between a tracking link and the synced jobs it covers.
-// One link can reference 1+ jobs (single or linked-group).
-export const trackingLinkJobs = pgTable("tracking_link_jobs", {
-  trackingLinkId: uuid("tracking_link_id").references(() => trackingLinks.id, { onDelete: "cascade" }).notNull(),
-  jobId: uuid("job_id").references(() => jobs.id, { onDelete: "cascade" }).notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-}, (table) => ({
-  pk: uniqueIndex("tracking_link_jobs_pk").on(table.trackingLinkId, table.jobId),
-  jobIdx: index("tracking_link_jobs_job_idx").on(table.jobId),
 }));
 
 // Audit trail of public lookups — IP is hashed before storage so we keep the
@@ -477,20 +481,22 @@ export const trackingLinkViews = pgTable("tracking_link_views", {
 }));
 
 export const trackingLinksRelations = relations(trackingLinks, ({ many, one }) => ({
-  jobs: many(trackingLinkJobs),
   views: many(trackingLinkViews),
   office: one(portalOffices, { fields: [trackingLinks.officeId], references: [portalOffices.id] }),
 }));
 
-export const trackingLinkJobsRelations = relations(trackingLinkJobs, ({ one }) => ({
-  trackingLink: one(trackingLinks, { fields: [trackingLinkJobs.trackingLinkId], references: [trackingLinks.id] }),
-  job: one(jobs, { fields: [trackingLinkJobs.jobId], references: [jobs.id] }),
-}));
-
 export type TrackingLink = typeof trackingLinks.$inferSelect;
 export type InsertTrackingLink = typeof trackingLinks.$inferInsert;
-export type TrackingLinkJob = typeof trackingLinkJobs.$inferSelect;
 export type TrackingLinkView = typeof trackingLinkViews.$inferSelect;
+
+// Per-job snapshot stored in tracking_links.jobs_snapshot.
+export interface TrackingJobSnapshot {
+  id: string;
+  jobType: string;
+  currentStatus: string;
+  statusChangedAt: string;
+  history?: Array<{ status: string; at: string }>;
+}
 
 // Portal relations
 export const portalUserRelations = relations(portalUsers, ({ many }) => ({

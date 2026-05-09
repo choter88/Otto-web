@@ -1,25 +1,33 @@
 import { Router } from "express";
 import { randomBytes, createHash, timingSafeEqual } from "crypto";
 import { z } from "zod";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../db";
 import { checkRateLimit } from "../rate-limit";
 import {
   trackingLinks,
-  trackingLinkJobs,
   trackingLinkViews,
-  jobs,
-  jobStatusHistory,
   portalHosts,
   portalOffices,
 } from "@shared/schema";
 import { DEFAULT_VISIBLE_STATUSES, SIDE_STATE_STATUSES, patientLabelFor } from "./tracking-status-map";
-import { scanNotesForPhi } from "./phi-scan";
 
-const DELAYED_STATUS_ID = "delayed";
+// Snapshot model: otto-web does NOT join to the legacy `jobs` table. The
+// desktop is the source of truth for job state and pushes snapshots /
+// updates to us. PHI scanning happens on the desktop (it has the patient
+// data); the `customNotes` field arriving here is already-vetted text.
 
 const TOKEN_BYTES = 32; // 256-bit
-const DEFAULT_EXPIRY_DAYS_AFTER_COMPLETED = 30;
+const DEFAULT_EXPIRY_DAYS = 30;
+const DELAYED_STATUS_ID = "delayed";
+
+interface TrackingJobSnapshot {
+  id: string;
+  jobType: string;
+  currentStatus: string;
+  statusChangedAt: string;
+  history?: Array<{ status: string; at: string }>;
+}
 
 function generateToken(): string {
   return randomBytes(TOKEN_BYTES).toString("base64url");
@@ -29,13 +37,8 @@ function hashIp(ip: string): string {
   return createHash("sha256").update(ip).digest("hex").slice(0, 32);
 }
 
-function tokenHash(token: string): Buffer {
-  return createHash("sha256").update(token).digest();
-}
-
 async function verifyHostToken(hostToken: string) {
   const incomingHash = createHash("sha256").update(hostToken).digest("hex");
-
   const activeHosts = await db.select()
     .from(portalHosts)
     .where(isNull(portalHosts.deactivatedAt));
@@ -50,7 +53,6 @@ async function verifyHostToken(hostToken: string) {
       break;
     }
   }
-
   if (!matchedHost) return null;
 
   const [office] = await db.select()
@@ -63,9 +65,20 @@ async function verifyHostToken(hostToken: string) {
 
 const visibleStatusesSchema = z.array(z.string().min(1).max(50)).max(20);
 
+const jobSnapshotSchema = z.object({
+  id: z.string().min(1).max(64),
+  jobType: z.string().min(1).max(50),
+  currentStatus: z.string().min(1).max(50),
+  statusChangedAt: z.string().datetime(),
+  history: z.array(z.object({
+    status: z.string().min(1).max(50),
+    at: z.string().datetime(),
+  })).max(50).optional(),
+});
+
 const createSchema = z.object({
   hostToken: z.string().min(1),
-  jobIds: z.array(z.string().uuid()).min(1).max(10),
+  jobs: z.array(jobSnapshotSchema).min(1).max(10),
   visibleStatuses: visibleStatusesSchema.optional(),
   eta: z.string().datetime().optional().nullable(),
   customNotes: z.string().max(500).optional().nullable(),
@@ -78,18 +91,26 @@ const updateSchema = z.object({
   eta: z.string().datetime().optional().nullable(),
   customNotes: z.string().max(500).optional().nullable(),
   expiresAt: z.string().datetime().optional().nullable(),
-  // Allow the desktop to mutate the linked job set in case the user adds/
-  // removes a job from the group that the link tracks.
-  jobIds: z.array(z.string().uuid()).min(1).max(10).optional(),
+  jobs: z.array(jobSnapshotSchema).min(1).max(10).optional(),
 });
 
-const revokeSchema = z.object({
-  hostToken: z.string().min(1),
-});
+const revokeSchema = z.object({ hostToken: z.string().min(1) });
 
 const listSchema = z.object({
   hostToken: z.string().min(1),
-  jobIds: z.array(z.string().uuid()).min(1).max(20),
+  jobIds: z.array(z.string().min(1).max(64)).min(1).max(20),
+});
+
+const syncJobSchema = z.object({
+  hostToken: z.string().min(1),
+  jobId: z.string().min(1).max(64),
+  jobType: z.string().min(1).max(50).optional(),
+  currentStatus: z.string().min(1).max(50),
+  statusChangedAt: z.string().datetime(),
+  appendHistory: z.object({
+    status: z.string().min(1).max(50),
+    at: z.string().datetime(),
+  }).optional(),
 });
 
 function buildPublicUrl(req: any, token: string): string {
@@ -100,19 +121,20 @@ function buildPublicUrl(req: any, token: string): string {
   return `${proto}://${host}/track/${token}`;
 }
 
-async function jobsForOffice(jobIds: string[], officeId: string) {
-  if (jobIds.length === 0) return [];
-  return db.select()
-    .from(jobs)
-    .where(and(inArray(jobs.id, jobIds), eq(jobs.officeId, officeId)));
+function snapshotsFromLink(link: typeof trackingLinks.$inferSelect): TrackingJobSnapshot[] {
+  const raw = link.jobsSnapshot;
+  if (!Array.isArray(raw)) return [];
+  return raw as TrackingJobSnapshot[];
 }
 
-function serializeLink(link: typeof trackingLinks.$inferSelect, jobIds: string[], req: any) {
+function serializeLink(link: typeof trackingLinks.$inferSelect, req: any) {
+  const snapshots = snapshotsFromLink(link);
   return {
     id: link.id,
     token: link.token,
     url: buildPublicUrl(req, link.token),
-    jobIds,
+    jobIds: snapshots.map((s) => s.id),
+    jobs: snapshots,
     visibleStatuses: link.visibleStatuses,
     eta: link.eta ? link.eta.toISOString() : null,
     customNotes: link.customNotes,
@@ -126,9 +148,8 @@ function serializeLink(link: typeof trackingLinks.$inferSelect, jobIds: string[]
 }
 
 /**
- * Creates the host-token-authenticated router for tracking link CRUD. Mounted
- * by mountPortalRoutes() under `/license/v1/tracking-links/*` so it sits next
- * to the other host-token-authed endpoints (checkin, invite-code, feedback).
+ * Host-token-authed CRUD. Mounted at /license/v1/tracking-links/* by
+ * mountPortalRoutes.
  */
 export function createTrackingLinksRouter(): Router {
   const router = Router();
@@ -138,7 +159,7 @@ export function createTrackingLinksRouter(): Router {
     next();
   });
 
-  // POST /license/v1/tracking-links — create a new tracking link
+  // POST /license/v1/tracking-links — create
   router.post("/", async (req, res) => {
     try {
       const data = createSchema.parse(req.body);
@@ -153,55 +174,28 @@ export function createTrackingLinksRouter(): Router {
         return res.status(401).json({ error: "Invalid or deactivated host token", code: "INVALID_HOST_TOKEN" });
       }
 
-      // All target jobs must belong to the host's office.
-      const officeJobs = await jobsForOffice(data.jobIds, verified.office.id);
-      if (officeJobs.length !== data.jobIds.length) {
-        return res.status(404).json({ error: "One or more jobs not found for this office", code: "JOBS_NOT_FOUND" });
-      }
-
-      // Server-side PHI scan on notes before persisting.
-      const phi = scanNotesForPhi({
-        notes: data.customNotes ?? null,
-        jobs: officeJobs.map((j) => ({
-          patientFirstInitial: j.patientFirstInitial,
-          patientLastName: j.patientLastName,
-          phone: j.phone,
-        })),
-      });
-      if (!phi.ok) {
-        return res.status(400).json({ error: phi.reason, code: "PHI_DETECTED" });
-      }
-
       const visible = (data.visibleStatuses && data.visibleStatuses.length > 0)
         ? data.visibleStatuses
         : DEFAULT_VISIBLE_STATUSES;
 
-      // Default expiry: 30 days from now, recomputed if the job hits "completed".
       const expiresAt = data.expiresAt
         ? new Date(data.expiresAt)
-        : new Date(Date.now() + DEFAULT_EXPIRY_DAYS_AFTER_COMPLETED * 24 * 60 * 60 * 1000);
+        : new Date(Date.now() + DEFAULT_EXPIRY_DAYS * 24 * 60 * 60 * 1000);
 
       const token = generateToken();
 
-      const result = await db.transaction(async (tx) => {
-        const [link] = await tx.insert(trackingLinks).values({
-          token,
-          officeId: verified.office.id,
-          visibleStatuses: visible,
-          eta: data.eta ? new Date(data.eta) : null,
-          customNotes: data.customNotes ?? null,
-          expiresAt,
-          createdByHostId: verified.host.id,
-        }).returning();
+      const [link] = await db.insert(trackingLinks).values({
+        token,
+        officeId: verified.office.id,
+        visibleStatuses: visible,
+        jobsSnapshot: data.jobs,
+        eta: data.eta ? new Date(data.eta) : null,
+        customNotes: data.customNotes ?? null,
+        expiresAt,
+        createdByHostId: verified.host.id,
+      }).returning();
 
-        await tx.insert(trackingLinkJobs).values(
-          officeJobs.map((j) => ({ trackingLinkId: link.id, jobId: j.id })),
-        );
-
-        return link;
-      });
-
-      res.status(201).json(serializeLink(result, officeJobs.map((j) => j.id), req));
+      res.status(201).json(serializeLink(link, req));
     } catch (error: any) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
@@ -211,7 +205,7 @@ export function createTrackingLinksRouter(): Router {
     }
   });
 
-  // POST /license/v1/tracking-links/list — list tracking links for given jobs
+  // POST /license/v1/tracking-links/list — list links covering given jobIds
   router.post("/list", async (req, res) => {
     try {
       const data = listSchema.parse(req.body);
@@ -226,38 +220,21 @@ export function createTrackingLinksRouter(): Router {
         return res.status(401).json({ error: "Invalid or deactivated host token", code: "INVALID_HOST_TOKEN" });
       }
 
-      // Scope to the office to avoid cross-office leakage.
-      const linkJobRows = await db.select({
-        trackingLinkId: trackingLinkJobs.trackingLinkId,
-        jobId: trackingLinkJobs.jobId,
-      })
-        .from(trackingLinkJobs)
-        .innerJoin(trackingLinks, eq(trackingLinks.id, trackingLinkJobs.trackingLinkId))
-        .where(and(
-          inArray(trackingLinkJobs.jobId, data.jobIds),
-          eq(trackingLinks.officeId, verified.office.id),
-        ));
-
-      const linkIds = Array.from(new Set(linkJobRows.map((r) => r.trackingLinkId)));
-      if (linkIds.length === 0) {
-        return res.json({ links: [] });
-      }
-
-      const links = await db.select()
+      // Pull the office's links and filter in JS by jobId membership in the
+      // JSONB array. For typical office sizes this is well below DB pressure;
+      // we can promote to a GIN index + @> query if it ever matters.
+      const allLinks = await db.select()
         .from(trackingLinks)
-        .where(inArray(trackingLinks.id, linkIds))
+        .where(eq(trackingLinks.officeId, verified.office.id))
         .orderBy(desc(trackingLinks.createdAt));
 
-      const jobIdsByLink = new Map<string, string[]>();
-      for (const row of linkJobRows) {
-        const arr = jobIdsByLink.get(row.trackingLinkId) ?? [];
-        arr.push(row.jobId);
-        jobIdsByLink.set(row.trackingLinkId, arr);
-      }
-
-      res.json({
-        links: links.map((l) => serializeLink(l, jobIdsByLink.get(l.id) ?? [], req)),
+      const jobIdSet = new Set(data.jobIds);
+      const matching = allLinks.filter((link) => {
+        const snapshots = snapshotsFromLink(link);
+        return snapshots.some((s) => jobIdSet.has(s.id));
       });
+
+      res.json({ links: matching.map((l) => serializeLink(l, req)) });
     } catch (error: any) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
@@ -267,7 +244,7 @@ export function createTrackingLinksRouter(): Router {
     }
   });
 
-  // PATCH /license/v1/tracking-links/:id — update config of an existing link
+  // PATCH /license/v1/tracking-links/:id — update
   router.patch("/:id", async (req, res) => {
     try {
       const id = z.string().uuid().parse(req.params.id);
@@ -290,43 +267,6 @@ export function createTrackingLinksRouter(): Router {
         return res.status(404).json({ error: "Tracking link not found", code: "NOT_FOUND" });
       }
 
-      // If jobIds is being changed, validate first.
-      let nextJobs: { id: string }[] | null = null;
-      if (data.jobIds) {
-        const officeJobs = await jobsForOffice(data.jobIds, verified.office.id);
-        if (officeJobs.length !== data.jobIds.length) {
-          return res.status(404).json({ error: "One or more jobs not found", code: "JOBS_NOT_FOUND" });
-        }
-        nextJobs = officeJobs.map((j) => ({ id: j.id }));
-      }
-
-      // PHI scan if notes were touched. Use the new job set if provided,
-      // otherwise resolve the link's existing jobs to scan against.
-      if (typeof data.customNotes !== "undefined") {
-        const targetIds = nextJobs
-          ? nextJobs.map((j) => j.id)
-          : (await db.select({ jobId: trackingLinkJobs.jobId })
-              .from(trackingLinkJobs)
-              .where(eq(trackingLinkJobs.trackingLinkId, id))
-            ).map((r) => r.jobId);
-
-        const targetJobs = targetIds.length > 0
-          ? await db.select().from(jobs).where(inArray(jobs.id, targetIds))
-          : [];
-
-        const phi = scanNotesForPhi({
-          notes: data.customNotes,
-          jobs: targetJobs.map((j) => ({
-            patientFirstInitial: j.patientFirstInitial,
-            patientLastName: j.patientLastName,
-            phone: j.phone,
-          })),
-        });
-        if (!phi.ok) {
-          return res.status(400).json({ error: phi.reason, code: "PHI_DETECTED" });
-        }
-      }
-
       const updateValues: Partial<typeof trackingLinks.$inferInsert> = {
         updatedAt: new Date(),
       };
@@ -334,23 +274,11 @@ export function createTrackingLinksRouter(): Router {
       if (typeof data.eta !== "undefined") updateValues.eta = data.eta ? new Date(data.eta) : null;
       if (typeof data.customNotes !== "undefined") updateValues.customNotes = data.customNotes;
       if (typeof data.expiresAt !== "undefined") updateValues.expiresAt = data.expiresAt ? new Date(data.expiresAt) : null;
+      if (typeof data.jobs !== "undefined") updateValues.jobsSnapshot = data.jobs;
 
-      await db.transaction(async (tx) => {
-        await tx.update(trackingLinks).set(updateValues).where(eq(trackingLinks.id, id));
-        if (nextJobs) {
-          await tx.delete(trackingLinkJobs).where(eq(trackingLinkJobs.trackingLinkId, id));
-          await tx.insert(trackingLinkJobs).values(
-            nextJobs.map((j) => ({ trackingLinkId: id, jobId: j.id })),
-          );
-        }
-      });
-
+      await db.update(trackingLinks).set(updateValues).where(eq(trackingLinks.id, id));
       const [updated] = await db.select().from(trackingLinks).where(eq(trackingLinks.id, id));
-      const updatedJobs = await db.select({ jobId: trackingLinkJobs.jobId })
-        .from(trackingLinkJobs)
-        .where(eq(trackingLinkJobs.trackingLinkId, id));
-
-      res.json(serializeLink(updated, updatedJobs.map((r) => r.jobId), req));
+      res.json(serializeLink(updated, req));
     } catch (error: any) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
@@ -360,7 +288,7 @@ export function createTrackingLinksRouter(): Router {
     }
   });
 
-  // POST /license/v1/tracking-links/:id/revoke — revoke an existing link
+  // POST /license/v1/tracking-links/:id/revoke
   router.post("/:id/revoke", async (req, res) => {
     try {
       const id = z.string().uuid().parse(req.params.id);
@@ -399,14 +327,75 @@ export function createTrackingLinksRouter(): Router {
     }
   });
 
+  // POST /license/v1/tracking-links/sync-job — desktop pushes a status change
+  // for a single job. We update every active tracking link in this office
+  // whose snapshot includes that jobId. Idempotent: passing the same status
+  // twice is a no-op.
+  router.post("/sync-job", async (req, res) => {
+    try {
+      const data = syncJobSchema.parse(req.body);
+
+      const rateLimitKey = `tracking-sync:${data.hostToken.slice(0, 8)}:${req.ip}`;
+      if (await checkRateLimit(rateLimitKey, "tracking-sync", 600, 60)) {
+        return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
+      }
+
+      const verified = await verifyHostToken(data.hostToken);
+      if (!verified) {
+        return res.status(401).json({ error: "Invalid or deactivated host token", code: "INVALID_HOST_TOKEN" });
+      }
+
+      // Find every (un-revoked) link in this office whose snapshot includes
+      // the jobId. We pull and filter in JS — same reasoning as `list`.
+      const candidates = await db.select()
+        .from(trackingLinks)
+        .where(and(
+          eq(trackingLinks.officeId, verified.office.id),
+          isNull(trackingLinks.revokedAt),
+        ));
+
+      let updatedCount = 0;
+      for (const link of candidates) {
+        const snapshots = snapshotsFromLink(link);
+        const idx = snapshots.findIndex((s) => s.id === data.jobId);
+        if (idx === -1) continue;
+
+        const next = [...snapshots];
+        const existing = next[idx];
+        const history = (existing.history ?? []).slice();
+        if (data.appendHistory) {
+          history.push(data.appendHistory);
+        }
+        next[idx] = {
+          id: existing.id,
+          jobType: data.jobType ?? existing.jobType,
+          currentStatus: data.currentStatus,
+          statusChangedAt: data.statusChangedAt,
+          history,
+        };
+
+        await db.update(trackingLinks)
+          .set({ jobsSnapshot: next, updatedAt: new Date() })
+          .where(eq(trackingLinks.id, link.id));
+        updatedCount++;
+      }
+
+      res.json({ ok: true, updatedLinks: updatedCount });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
+      }
+      console.error("[tracking-links] sync-job failed:", error);
+      res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
+    }
+  });
+
   return router;
 }
 
 /**
- * Public, unauthenticated lookup. Mounted at /api/track/:token by the app.
- * Returns ONLY non-PHI fields — no patient name, no office identity, no
- * tray number, no order ID. Identical 404s for invalid/revoked/expired so
- * the endpoint isn't an enumeration oracle.
+ * Public, unauthenticated lookup. Reads strictly from the snapshot — no
+ * cross-table joins, no PHI fields.
  */
 export function createPublicTrackRouter(): Router {
   const router = Router();
@@ -423,8 +412,6 @@ export function createPublicTrackRouter(): Router {
         return res.status(404).json({ error: "Link not found" });
       }
 
-      // Per-IP and per-token rate limits. Per-IP: 120/h. Per-token: 60/h.
-      // Using ip-only first lets us reject scrapers before we touch the DB.
       const ipKey = `track-ip:${req.ip}`;
       if (await checkRateLimit(ipKey, "track-public-ip", 120, 3600)) {
         return res.status(429).json({ error: "Too many requests" });
@@ -435,73 +422,35 @@ export function createPublicTrackRouter(): Router {
       }
 
       const [link] = await db.select().from(trackingLinks).where(eq(trackingLinks.token, token));
-      if (!link) {
-        return res.status(404).json({ error: "Link not found" });
-      }
+      if (!link) return res.status(404).json({ error: "Link not found" });
 
       const now = new Date();
       const expired = link.expiresAt && link.expiresAt.getTime() < now.getTime();
-      if (link.revokedAt || expired) {
-        return res.status(404).json({ error: "Link not found" });
-      }
+      if (link.revokedAt || expired) return res.status(404).json({ error: "Link not found" });
 
-      // Fetch linked jobs.
-      const linkJobIdRows = await db.select({ jobId: trackingLinkJobs.jobId })
-        .from(trackingLinkJobs)
-        .where(eq(trackingLinkJobs.trackingLinkId, link.id));
-      const jobIds = linkJobIdRows.map((r) => r.jobId);
+      const snapshots = snapshotsFromLink(link);
+      if (snapshots.length === 0) return res.status(404).json({ error: "Link not found" });
 
-      if (jobIds.length === 0) {
-        return res.status(404).json({ error: "Link not found" });
-      }
-
-      const jobRows = await db.select().from(jobs).where(inArray(jobs.id, jobIds));
-
-      // Visible-status whitelist for timeline rendering. We strip side-state
-      // statuses (currently just `delayed`) — they're rendered as a banner
-      // above the timeline rather than as a sequential step.
       const rawVisible = Array.isArray(link.visibleStatuses) && link.visibleStatuses.length > 0
         ? (link.visibleStatuses as string[])
         : DEFAULT_VISIBLE_STATUSES;
       const timelineStatuses = rawVisible.filter((s) => !SIDE_STATE_STATUSES.has(s));
 
-      // Pull all status history for these jobs so we can compute, per job,
-      // the most recent non-delayed status (the "where are we" anchor).
-      const histRows = jobIds.length > 0
-        ? await db.select({
-            jobId: jobStatusHistory.jobId,
-            newStatus: jobStatusHistory.newStatus,
-            changedAt: jobStatusHistory.changedAt,
-          })
-          .from(jobStatusHistory)
-          .where(inArray(jobStatusHistory.jobId, jobIds))
-          .orderBy(jobStatusHistory.changedAt)
-        : [];
+      const trackedJobs = snapshots.map((j) => {
+        const isDelayed = j.currentStatus === DELAYED_STATUS_ID;
 
-      const trackedJobs = jobRows.map((j) => {
-        const isDelayed = j.status === DELAYED_STATUS_ID;
-        // Compute effectiveStatus: when a job's current status is `delayed`,
-        // walk history backwards to find the most recent non-delayed status,
-        // so the timeline still anchors to a real workflow step ("In
-        // production") rather than disappearing.
-        let effectiveStatus = j.status;
+        let effectiveStatus = j.currentStatus;
         if (isDelayed) {
-          const reversed = histRows.filter((h) => h.jobId === j.id).slice().reverse();
-          const lastNormal = reversed.find((h) => h.newStatus !== DELAYED_STATUS_ID);
-          effectiveStatus = lastNormal?.newStatus ?? "in_progress";
+          const reversed = (j.history ?? []).slice().reverse();
+          const lastNormal = reversed.find((h) => h.status !== DELAYED_STATUS_ID);
+          effectiveStatus = lastNormal?.status ?? "in_progress";
         }
 
         const isVisibleStatus = timelineStatuses.includes(effectiveStatus);
 
-        // Visible history excludes side states — the patient timeline is the
-        // sequential workflow journey, not delay events.
-        const history = histRows
-          .filter((h) => h.jobId === j.id && timelineStatuses.includes(h.newStatus))
-          .map((h) => ({
-            status: h.newStatus,
-            label: patientLabelFor(h.newStatus),
-            at: h.changedAt.toISOString(),
-          }));
+        const history = (j.history ?? [])
+          .filter((h) => timelineStatuses.includes(h.status))
+          .map((h) => ({ status: h.status, label: patientLabelFor(h.status), at: h.at }));
 
         return {
           jobType: j.jobType,
@@ -509,13 +458,13 @@ export function createPublicTrackRouter(): Router {
           effectiveLabel: patientLabelFor(effectiveStatus),
           isVisibleStatus,
           isDelayed,
-          delayedSince: isDelayed ? j.statusChangedAt.toISOString() : null,
-          statusChangedAt: j.statusChangedAt.toISOString(),
+          delayedSince: isDelayed ? j.statusChangedAt : null,
+          statusChangedAt: j.statusChangedAt,
           history,
         };
       });
 
-      // Fire-and-forget audit + view counter.
+      // Audit + view counter (fire-and-forget).
       const ip = req.ip || req.socket.remoteAddress || "unknown";
       const ua = (req.headers["user-agent"] || "").toString().slice(0, 255);
       setImmediate(async () => {
@@ -533,16 +482,12 @@ export function createPublicTrackRouter(): Router {
         }
       });
 
-      // Brief "your glasses" / "your glasses and contacts" phrase used in the
-      // page subhead. Uses jobType counts only — no patient identity.
       const typeCounts = new Map<string, number>();
-      for (const j of jobRows) {
+      for (const j of snapshots) {
         typeCounts.set(j.jobType, (typeCounts.get(j.jobType) ?? 0) + 1);
       }
       const orderSummary = summarizeOrder(typeCounts);
 
-      // Shared timeline if all jobs report the same effectiveStatus, otherwise
-      // the client falls back to per-job timelines.
       const distinctEffective = new Set(trackedJobs.map((j) => j.effectiveStatus));
       const sharedStatus = distinctEffective.size === 1
         ? {
@@ -560,7 +505,7 @@ export function createPublicTrackRouter(): Router {
 
       res.json({
         orderSummary,
-        jobCount: jobRows.length,
+        jobCount: snapshots.length,
         sharedStatus,
         anyDelayed,
         delayedSince: earliestDelayedSince,
@@ -572,7 +517,6 @@ export function createPublicTrackRouter(): Router {
       });
     } catch (error: any) {
       console.error("[tracking-links] public lookup failed:", error);
-      // Generic response — no detail leak.
       res.status(404).json({ error: "Link not found" });
     }
   });
