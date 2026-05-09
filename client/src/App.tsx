@@ -13,6 +13,7 @@ import AuthPage from "@/pages/auth-page";
 import OfficeSetup from "@/pages/office-setup";
 import SMSOptIn from "@/pages/sms-opt-in";
 import AcceptInvite from "@/pages/accept-invite";
+import Track from "@/pages/track";
 import NotFound from "@/pages/not-found";
 import PortalApp from "@/portal/portal-app";
 
@@ -29,6 +30,7 @@ function Router() {
       <Route path="/auth" component={AuthPage} />
       <Route path="/sms-opt-in" component={SMSOptIn} />
       <Route path="/accept-invite/:token" component={AcceptInvite} />
+      <Route path="/track/:token" component={Track} />
       <Route component={NotFound} />
     </Switch>
   );

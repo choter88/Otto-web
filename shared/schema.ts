@@ -417,6 +417,81 @@ export const rateLimitLog = pgTable("rate_limit_log", {
   requestCount: integer("request_count").default(1).notNull(),
 });
 
+// =============================================
+// PATIENT TRACKING LINKS (HIPAA-out-of-scope public order status)
+// =============================================
+//
+// A tracking link gives a patient a public URL to check the status of their
+// order(s) without exposing PHI or office identity. The link contains an
+// opaque 256-bit random token, references one or more synced jobs, and stores
+// per-link config (visible statuses, ETA, custom notes) chosen by the office.
+// Public lookup returns ONLY non-PHI fields (status, ETA, notes, jobType).
+
+export const trackingLinks = pgTable("tracking_links", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Opaque 256-bit token, base64url. Indexed unique — primary lookup key.
+  token: varchar("token", { length: 64 }).notNull().unique(),
+  officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: "cascade" }).notNull(),
+  // Whitelist of internal status IDs that should appear on the public page.
+  visibleStatuses: jsonb("visible_statuses").default([]).notNull(),
+  // Optional ETA the office wants to surface to the patient.
+  eta: timestamp("eta"),
+  // Optional custom notes shown to the patient (sanitized + PHI-screened).
+  customNotes: text("custom_notes"),
+  // Soft-delete + lifecycle.
+  expiresAt: timestamp("expires_at"),
+  revokedAt: timestamp("revoked_at"),
+  // Lightweight observability (not PHI).
+  viewCount: integer("view_count").default(0).notNull(),
+  lastViewedAt: timestamp("last_viewed_at"),
+  // Audit fields.
+  createdByHostId: uuid("created_by_host_id").references(() => portalHosts.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => ({
+  officeIdx: index("tracking_links_office_idx").on(table.officeId),
+}));
+
+// Many-to-many between a tracking link and the synced jobs it covers.
+// One link can reference 1+ jobs (single or linked-group).
+export const trackingLinkJobs = pgTable("tracking_link_jobs", {
+  trackingLinkId: uuid("tracking_link_id").references(() => trackingLinks.id, { onDelete: "cascade" }).notNull(),
+  jobId: uuid("job_id").references(() => jobs.id, { onDelete: "cascade" }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => ({
+  pk: uniqueIndex("tracking_link_jobs_pk").on(table.trackingLinkId, table.jobId),
+  jobIdx: index("tracking_link_jobs_job_idx").on(table.jobId),
+}));
+
+// Audit trail of public lookups — IP is hashed before storage so we keep the
+// detection-of-abuse signal without retaining raw IPs against an opaque token
+// that may be associated with an individual.
+export const trackingLinkViews = pgTable("tracking_link_views", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  trackingLinkId: uuid("tracking_link_id").references(() => trackingLinks.id, { onDelete: "cascade" }).notNull(),
+  viewedAt: timestamp("viewed_at").defaultNow().notNull(),
+  ipHash: varchar("ip_hash", { length: 64 }),
+  userAgent: varchar("user_agent", { length: 255 }),
+}, (table) => ({
+  linkIdx: index("tracking_link_views_link_idx").on(table.trackingLinkId, table.viewedAt),
+}));
+
+export const trackingLinksRelations = relations(trackingLinks, ({ many, one }) => ({
+  jobs: many(trackingLinkJobs),
+  views: many(trackingLinkViews),
+  office: one(portalOffices, { fields: [trackingLinks.officeId], references: [portalOffices.id] }),
+}));
+
+export const trackingLinkJobsRelations = relations(trackingLinkJobs, ({ one }) => ({
+  trackingLink: one(trackingLinks, { fields: [trackingLinkJobs.trackingLinkId], references: [trackingLinks.id] }),
+  job: one(jobs, { fields: [trackingLinkJobs.jobId], references: [jobs.id] }),
+}));
+
+export type TrackingLink = typeof trackingLinks.$inferSelect;
+export type InsertTrackingLink = typeof trackingLinks.$inferInsert;
+export type TrackingLinkJob = typeof trackingLinkJobs.$inferSelect;
+export type TrackingLinkView = typeof trackingLinkViews.$inferSelect;
+
 // Portal relations
 export const portalUserRelations = relations(portalUsers, ({ many }) => ({
   officeAdmins: many(portalOfficeAdmins),

@@ -8,6 +8,7 @@ import { createBillingRouter, createStripeWebhookRouter } from "./billing";
 import { createInviteCodesRouter, createInviteCodeValidationRouter } from "./invite-codes";
 import { createSuperAdminRouter } from "./super-admin";
 import { createSeatsRouter } from "./seats";
+import { createTrackingLinksRouter, createPublicTrackRouter } from "./tracking-links";
 import { storage } from "../storage";
 
 export function mountPortalRoutes(app: any) {
@@ -52,4 +53,9 @@ export function mountPortalRoutes(app: any) {
   app.use("/portal/api", portalApiRouter);
   app.use("/api/desktop", createDesktopConsumeRouter());
   app.use("/license/v1", createLicensingRouter());
+  // Host-token-authenticated tracking-link CRUD lives next to /license/v1 since
+  // it shares the same auth model (hostToken in body).
+  app.use("/license/v1/tracking-links", createTrackingLinksRouter());
+  // Public, unauthenticated patient lookup. No session, no PHI returned.
+  app.use("/api/track", createPublicTrackRouter());
 }
