@@ -527,15 +527,34 @@ export function createPublicTrackRouter(): Router {
 
         const isVisibleStatus = timelineStatuses.includes(effectiveStatus);
 
+        // Visible-only history (timestamps for the patient page timeline).
         const history = (j.history ?? [])
           .filter((h) => timelineStatuses.includes(h.status))
           .map((h) => ({ status: h.status, label: patientLabelFor(h.status, catalog), at: h.at }));
+
+        // The status the patient should see as their current position on
+        // the timeline. If the job's actual current status is hidden from
+        // them (e.g. office hides "Quality Check" but the job is there),
+        // fall back to the most recent VISIBLE status reached. Without
+        // this, every step renders as pending and the patient sees an
+        // empty timeline.
+        let latestVisibleStatus: string | null = null;
+        if (isVisibleStatus) {
+          latestVisibleStatus = effectiveStatus;
+        } else if (history.length > 0) {
+          latestVisibleStatus = history[history.length - 1].status;
+        }
+        const latestVisibleLabel = latestVisibleStatus
+          ? patientLabelFor(latestVisibleStatus, catalog)
+          : null;
 
         return {
           jobType: j.jobType,
           effectiveStatus,
           effectiveLabel: patientLabelFor(effectiveStatus, catalog),
           isVisibleStatus,
+          latestVisibleStatus,
+          latestVisibleLabel,
           isDelayed,
           delayedSince: isDelayed ? j.statusChangedAt : null,
           statusChangedAt: j.statusChangedAt,
@@ -567,14 +586,40 @@ export function createPublicTrackRouter(): Router {
       }
       const orderSummary = summarizeOrder(typeCounts);
 
+      // Shared timeline only when every job is at the same effectiveStatus.
+      // Pick the conservative position for the visible timeline: the
+      // EARLIEST latestVisibleStatus across the jobs (lowest index in
+      // visibleStatuses) so we never overstate a job's progress.
       const distinctEffective = new Set(trackedJobs.map((j) => j.effectiveStatus));
-      const sharedStatus = distinctEffective.size === 1
-        ? {
-            id: trackedJobs[0].effectiveStatus,
-            label: trackedJobs[0].effectiveLabel,
-            isVisible: trackedJobs[0].isVisibleStatus,
+      let sharedStatus: {
+        id: string;
+        label: string;
+        isVisible: boolean;
+        latestVisibleStatus: string | null;
+        latestVisibleLabel: string | null;
+      } | null = null;
+      if (distinctEffective.size === 1) {
+        let chosen = trackedJobs[0];
+        let chosenIdx = chosen.latestVisibleStatus
+          ? timelineStatuses.indexOf(chosen.latestVisibleStatus)
+          : -1;
+        for (const j of trackedJobs.slice(1)) {
+          const idx = j.latestVisibleStatus
+            ? timelineStatuses.indexOf(j.latestVisibleStatus)
+            : -1;
+          if (idx < chosenIdx || (chosenIdx === -1 && idx >= 0)) {
+            chosen = j;
+            chosenIdx = idx;
           }
-        : null;
+        }
+        sharedStatus = {
+          id: chosen.effectiveStatus,
+          label: chosen.effectiveLabel,
+          isVisible: chosen.isVisibleStatus,
+          latestVisibleStatus: chosen.latestVisibleStatus,
+          latestVisibleLabel: chosen.latestVisibleLabel,
+        };
+      }
 
       const anyDelayed = trackedJobs.some((j) => j.isDelayed);
       const earliestDelayedSince = trackedJobs
