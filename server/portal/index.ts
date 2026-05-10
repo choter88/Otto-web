@@ -9,6 +9,7 @@ import { createInviteCodesRouter, createInviteCodeValidationRouter } from "./inv
 import { createSuperAdminRouter } from "./super-admin";
 import { createSeatsRouter } from "./seats";
 import { createTrackingLinksRouter, createPublicTrackRouter } from "./tracking-links";
+import { createFeatureFlagsRouter } from "./feature-flags";
 import { storage } from "../storage";
 
 export function mountPortalRoutes(app: any) {
@@ -58,4 +59,7 @@ export function mountPortalRoutes(app: any) {
   app.use("/license/v1/tracking-links", createTrackingLinksRouter());
   // Public, unauthenticated patient lookup. No session, no PHI returned.
   app.use("/api/track", createPublicTrackRouter());
+  // Server-side feature flag check for the desktop spotlight system —
+  // host-token-authed, returns the enabled-feature ids for this office.
+  app.use("/license/v1/feature-flags", createFeatureFlagsRouter());
 }
