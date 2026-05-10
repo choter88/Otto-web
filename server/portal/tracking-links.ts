@@ -26,7 +26,12 @@ import { DEFAULT_VISIBLE_STATUSES, SIDE_STATE_STATUSES, patientLabelFor, type St
 //              is `customNotes`, which the desktop scans before sending.
 //   STORED:    Identical to accepted. No PHI is persisted.
 
-const TOKEN_BYTES = 32; // 256-bit
+// 128-bit opaque token = 22 base64url chars. Same security category as
+// UUID v4 (122 bits is the standard for unguessable identifiers); rate-
+// limited public lookup leaves no realistic attack surface. Kept short
+// so the URL fits comfortably in an SMS / Weave message:
+//   https://ottojobtracker.com/track/<22 chars>  ≈ 55 chars total.
+const TOKEN_BYTES = 16;
 const DEFAULT_EXPIRY_DAYS = 30;
 const DELAYED_STATUS_ID = "delayed";
 
