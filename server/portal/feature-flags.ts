@@ -1,43 +1,41 @@
-// Server-side feature flag registry for the desktop spotlight system.
-// Acts as a kill-switch and gradual-rollout gate. The desktop ships
-// every active spotlight in `shared/feature-spotlights.ts`; what
-// actually surfaces is the intersection of (a) what the desktop knows
-// about and (b) what's listed here.
+// Server-side kill-switch for the desktop spotlight system.
 //
-// To kill-switch a spotlight: remove its id from ENABLED_FEATURES and
-// redeploy. Existing users immediately stop seeing it on their next
-// poll (the desktop staleTime is 30 min).
+// Source of truth for "what spotlights exist" is the desktop's local
+// registry (`shared/feature-spotlights.ts` in otto-job-tracker). This
+// endpoint exists ONLY to take spotlights down without shipping a new
+// desktop build — useful when a freshly-released spotlight has a typo,
+// the wrong testid, or causes any other live problem.
 //
-// To gradually roll out: add a `rolloutPercentage` entry. The endpoint
-// hashes (officeId, featureId) → 0..99 and gates on the percentage.
-// 100 = everyone, 10 = ~10% of offices.
+// Default state is "everything enabled". Add an id to DISABLED_FEATURES
+// to take that spotlight off the air. Within ~30 minutes (the desktop
+// query staleTime) every running client stops surfacing it.
+//
+// Endpoint:
+//   POST /license/v1/feature-flags  { hostToken } → { disabledFeatureIds }
+//
+// (Legacy `enabledFeatureIds` field NOT returned. The desktop reads
+// `disabledFeatureIds`; missing/null is treated as "no overrides".)
+//
+// ── Gradual rollouts (kept as reference, not on the live path) ───────
+// We may want to gate a feature to a fraction of offices later. The
+// stable-bucketing helper below shows how — hash (officeId, featureId)
+// to a 0..99 bucket and gate. Implementing this needs a portal admin UI
+// to be useful (otherwise toggling % requires the same code edit as
+// flipping kill-switch), so it's deferred. Don't reinvent: lift the
+// commented helper into the live path when the day comes.
 
 import { Router } from "express";
 import { createHash } from "crypto";
 import { z } from "zod";
-import { and, eq, isNull } from "drizzle-orm";
+import { isNull } from "drizzle-orm";
 import { db } from "../db";
-import { portalHosts, portalOffices } from "@shared/schema";
+import { portalHosts } from "@shared/schema";
 import { checkRateLimit } from "../rate-limit";
 
-interface FeatureFlag {
-  id: string;
-  /** 0–100. Default 100 (everyone). */
-  rolloutPercentage?: number;
-}
-
-const ENABLED_FEATURES: FeatureFlag[] = [
-  { id: "patient-tracking-2026-05" },
-];
-
-function isInRollout(officeId: string, featureId: string, percentage: number): boolean {
-  if (percentage >= 100) return true;
-  if (percentage <= 0) return false;
-  // Stable hash → 0..99. Same office always lands in the same bucket.
-  const hash = createHash("sha256").update(`${officeId}:${featureId}`).digest();
-  const bucket = hash[0] % 100;
-  return bucket < percentage;
-}
+// ── Add a spotlight id here to suppress it across all offices ────────
+const DISABLED_FEATURES = new Set<string>([
+  // "patient-tracking-2026-05",  // example: kill-switch
+]);
 
 const checkSchema = z.object({ hostToken: z.string().min(1) });
 
@@ -76,15 +74,9 @@ export function createFeatureFlagsRouter(): Router {
         return res.status(401).json({ error: "Invalid host token", code: "INVALID_HOST_TOKEN" });
       }
 
-      const enabled: string[] = [];
-      for (const f of ENABLED_FEATURES) {
-        const pct = typeof f.rolloutPercentage === "number" ? f.rolloutPercentage : 100;
-        if (isInRollout(verified.officeId, f.id, pct)) {
-          enabled.push(f.id);
-        }
-      }
-
-      res.json({ enabledFeatureIds: enabled });
+      res.json({
+        disabledFeatureIds: Array.from(DISABLED_FEATURES),
+      });
     } catch (error: any) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
@@ -96,3 +88,13 @@ export function createFeatureFlagsRouter(): Router {
 
   return router;
 }
+
+// ── Future: gradual rollout helper (NOT on live path) ────────────────
+// When an admin UI ships, lift this back into the handler:
+//
+// function isInRollout(officeId: string, featureId: string, pct: number): boolean {
+//   if (pct >= 100) return true;
+//   if (pct <= 0) return false;
+//   const hash = createHash("sha256").update(`${officeId}:${featureId}`).digest();
+//   return (hash[0] % 100) < pct;
+// }
