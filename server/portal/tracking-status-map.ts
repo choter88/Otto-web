@@ -43,28 +43,33 @@ export interface StatusCatalogEntry {
  * Resolve a status ID to a patient-facing label.
  *
  * Priority:
- *   1. Static `PATIENT_FACING_STATUS_LABELS` — wins for every standard
- *      status ID. Static-first guarantees patients always see Otto's
- *      consistent vocabulary for the standard workflow stages,
- *      regardless of how an office labelled them internally.
- *   2. Office's status catalog — only consulted for IDs not in the
- *      static map (i.e. office-custom statuses). The catalog ships
- *      from the desktop with each tracking-link create / sync-job
- *      call, so it stays in step with what the office sees.
+ *   1. Office's status catalog — set explicitly by the office in
+ *      Settings → Tracking Links → "Patient sees". When present, this
+ *      wins so the office owns its own patient-facing voice. Office is
+ *      responsible for keeping these generic / non-PHI (UI nudges them
+ *      and the field is length-capped server-side).
+ *   2. Static `PATIENT_FACING_STATUS_LABELS` — Otto's curated default
+ *      for every standard workflow stage. Used when the office hasn't
+ *      customized that status.
  *   3. Title-case fallback for unknown IDs.
+ *
+ * The desktop's `buildStatusCatalog` only ships catalog entries the
+ * office has explicitly customized OR office-custom IDs (the ones not
+ * in our static map). That keeps the patient page on Otto's friendly
+ * defaults out of the box, while still letting offices override.
  */
 export function patientLabelFor(
   statusId: string,
   catalog?: StatusCatalogEntry[] | null,
 ): string {
-  const builtin = PATIENT_FACING_STATUS_LABELS[statusId];
-  if (builtin) return builtin;
   if (Array.isArray(catalog)) {
     const hit = catalog.find((c) => c && c.id === statusId);
     if (hit && typeof hit.label === "string" && hit.label.trim().length > 0) {
       return hit.label.trim();
     }
   }
+  const builtin = PATIENT_FACING_STATUS_LABELS[statusId];
+  if (builtin) return builtin;
   return toTitleCase(statusId);
 }
 
