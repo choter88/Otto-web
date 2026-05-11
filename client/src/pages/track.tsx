@@ -177,7 +177,13 @@ function TrackingView({ data }: { data: TrackingPayload }) {
     }
   }, [data.lastUpdated]);
 
-  const showShared = data.sharedStatus !== null;
+  // Multi-job links always render per-job — even when every job is at
+  // the same stage. Collapsing two linked items into one shared
+  // timeline hid the fact that the patient has multiple things in
+  // flight, so they couldn't see progress on each item independently
+  // when both were at the same step. Single-job links keep the
+  // simpler combined hero + timeline.
+  const showShared = data.sharedStatus !== null && data.jobCount === 1;
 
   return (
     <div className="space-y-4">
