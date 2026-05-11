@@ -42,7 +42,7 @@ Preferred communication style: Simple, everyday language.
   - `rate_limit_log` — IP-based rate limiting records for portal API endpoints
 - **Schema Design Principles**: UUID primary keys, timestamps, JSONB for flexible data, foreign key relationships with CASCADE deletes, and varchar for extensible value sets.
 - **Status Workflow**: Jobs progress through defined states from `job_created` to `completed` or `cancelled`, with `Job Created` always first and `Completed` always last.
-- **Migration Files**: 25 migration SQL files in `/migrations/` (0002–0025); schema is the source of truth — use `npx drizzle-kit push --force` to sync. `drizzle-kit check` has known false-positive "Everything's fine" responses; always verify by checking DB directly after push.
+- **Migration Files**: 26 migration SQL files in `/migrations/` (0002–0026); schema is the source of truth — use `npx drizzle-kit push --force` to sync. `drizzle-kit check` has known false-positive "Everything's fine" responses; always verify by checking DB directly after push.
 
 ### Real-Time Features
 - **WebSocket Integration**: Express-integrated WebSocket server for real-time updates with session-based authentication.
