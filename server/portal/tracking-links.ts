@@ -79,6 +79,29 @@ async function verifyHostToken(hostToken: string) {
 
 const visibleStatusesSchema = z.array(z.string().min(1).max(50)).max(20);
 
+// Timestamped notes log. Each entry is created on the desktop (so the
+// id is desktop-assigned for idempotency on retries) and append-only
+// from the portal's perspective. Length caps mirror customNotes (the
+// legacy single-string field) so the wire-shape constraints don't
+// regress with the new model.
+const noteEntrySchema = z.object({
+  id: z.string().min(1).max(64),
+  content: z.string().min(1).max(500),
+  createdAt: z.string().datetime(),
+}).strict();
+
+interface TrackingNoteEntry {
+  id: string;
+  content: string;
+  createdAt: string;
+}
+
+function notesFromLink(link: typeof trackingLinks.$inferSelect): TrackingNoteEntry[] {
+  const raw = link.notes;
+  if (!Array.isArray(raw)) return [];
+  return raw as TrackingNoteEntry[];
+}
+
 const jobSnapshotSchema = z.object({
   id: z.string().min(1).max(64),
   jobType: z.string().min(1).max(50),
@@ -174,6 +197,7 @@ function serializeLink(link: typeof trackingLinks.$inferSelect, req: any) {
     statusCatalog: link.statusCatalog,
     eta: link.eta ? link.eta.toISOString() : null,
     customNotes: link.customNotes,
+    notes: notesFromLink(link),
     expiresAt: link.expiresAt ? link.expiresAt.toISOString() : null,
     revokedAt: link.revokedAt ? link.revokedAt.toISOString() : null,
     viewCount: link.viewCount,
@@ -322,6 +346,67 @@ export function createTrackingLinksRouter(): Router {
         return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
       }
       console.error("[tracking-links] update failed:", error);
+      res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
+    }
+  });
+
+  // POST /license/v1/tracking-links/:id/notes — append a timestamped
+  // note. Desktop assigns the id (so a retried request doesn't double-
+  // post) and the createdAt timestamp; we just append after validating
+  // the entry shape and capping the total log length so a hostile or
+  // buggy desktop can't flood the JSONB column.
+  router.post("/:id/notes", async (req, res) => {
+    try {
+      const id = z.string().uuid().parse(req.params.id);
+      const data = z.object({
+        hostToken: z.string().min(1),
+        note: noteEntrySchema,
+      }).strict().parse(req.body);
+
+      const rateLimitKey = `tracking-notes:${data.hostToken.slice(0, 8)}:${req.ip}`;
+      if (await checkRateLimit(rateLimitKey, "tracking-notes", 120, 60)) {
+        return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
+      }
+
+      const verified = await verifyHostToken(data.hostToken);
+      if (!verified) {
+        return res.status(401).json({ error: "Invalid or deactivated host token", code: "INVALID_HOST_TOKEN" });
+      }
+
+      const [existing] = await db.select()
+        .from(trackingLinks)
+        .where(and(eq(trackingLinks.id, id), eq(trackingLinks.officeId, verified.office.id)));
+      if (!existing) {
+        return res.status(404).json({ error: "Tracking link not found", code: "NOT_FOUND" });
+      }
+      if (existing.revokedAt) {
+        return res.status(409).json({ error: "Link is revoked", code: "LINK_REVOKED" });
+      }
+
+      const current = notesFromLink(existing);
+      // Idempotent: a retry that re-submits an existing id is a no-op.
+      if (current.some((n) => n.id === data.note.id)) {
+        const [refreshed] = await db.select().from(trackingLinks).where(eq(trackingLinks.id, id));
+        return res.json(serializeLink(refreshed, req));
+      }
+      // Cap total notes per link. 50 covers any realistic patient
+      // workflow (typical link lives 30 days); past that we drop the
+      // oldest rather than rejecting writes, so the most recent
+      // updates are always visible.
+      const MAX_NOTES = 50;
+      const next = [...current, data.note];
+      const trimmed = next.length > MAX_NOTES ? next.slice(next.length - MAX_NOTES) : next;
+
+      await db.update(trackingLinks)
+        .set({ notes: trimmed, updatedAt: new Date() })
+        .where(eq(trackingLinks.id, id));
+      const [updated] = await db.select().from(trackingLinks).where(eq(trackingLinks.id, id));
+      res.status(201).json(serializeLink(updated, req));
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
+      }
+      console.error("[tracking-links] add-note failed:", error);
       res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
     }
   });
@@ -632,6 +717,20 @@ export function createPublicTrackRouter(): Router {
         .filter((d): d is string => Boolean(d))
         .sort()[0] ?? null;
 
+      // Notes timeline. The append-only `notes` array supersedes the
+      // legacy single-string `customNotes` field. If the link pre-dates
+      // the migration (notes empty, customNotes set), surface
+      // customNotes as a single virtual entry timestamped to the
+      // link's last update so existing links don't lose their note on
+      // deploy.
+      const storedNotes = notesFromLink(link);
+      const noteEntries =
+        storedNotes.length > 0
+          ? storedNotes.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+          : link.customNotes && link.customNotes.trim().length > 0
+            ? [{ id: "legacy", content: link.customNotes, createdAt: link.updatedAt.toISOString() }]
+            : [];
+
       res.json({
         orderSummary,
         jobCount: snapshots.length,
@@ -640,7 +739,11 @@ export function createPublicTrackRouter(): Router {
         delayedSince: earliestDelayedSince,
         visibleStatuses: timelineStatuses.map((id) => ({ id, label: patientLabelFor(id, catalog) })),
         eta: link.eta ? link.eta.toISOString() : null,
-        notes: link.customNotes ?? null,
+        // Kept for back-compat with any existing client reading
+        // `notes` as a string; null when we have structured entries
+        // (the new field below takes precedence).
+        notes: storedNotes.length > 0 ? null : link.customNotes ?? null,
+        noteEntries,
         jobs: trackedJobs,
         lastUpdated: now.toISOString(),
       });

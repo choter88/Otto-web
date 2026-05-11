@@ -42,6 +42,12 @@ interface TrackedJob {
   history: TimelineEntry[];
 }
 
+interface NoteEntry {
+  id: string;
+  content: string;
+  createdAt: string;
+}
+
 interface TrackingPayload {
   orderSummary: { copy: string; parts: { jobType: string; count: number }[] };
   jobCount: number;
@@ -56,7 +62,11 @@ interface TrackingPayload {
   delayedSince: string | null;
   visibleStatuses: { id: string; label: string }[];
   eta: string | null;
+  // Legacy single-string fallback used by tracking links created
+  // before timestamped notes shipped. Newer links populate
+  // `noteEntries` instead and leave this null.
   notes: string | null;
+  noteEntries?: NoteEntry[];
   jobs: TrackedJob[];
   lastUpdated: string;
 }
@@ -205,7 +215,15 @@ function TrackingView({ data }: { data: TrackingPayload }) {
         />
       )}
 
-      {data.notes && <NoteCard text={data.notes} />}
+      {/* Notes timeline. New tracking links use the timestamped
+          `noteEntries` array; legacy links fall back to the single
+          `notes` string. Each entry gets its own card so the patient
+          sees an update log, not a single overwritten message. */}
+      {Array.isArray(data.noteEntries) && data.noteEntries.length > 0 ? (
+        <NotesTimeline entries={data.noteEntries} />
+      ) : data.notes ? (
+        <NoteCard text={data.notes} />
+      ) : null}
     </div>
   );
 }
@@ -601,6 +619,60 @@ function NoteCard({ text }: { text: string }) {
       </p>
     </section>
   );
+}
+
+function NotesTimeline({ entries }: { entries: NoteEntry[] }) {
+  // Show newest first — patient comes back to the page to see what's
+  // new. Each entry is its own bubble with a timestamp so the timeline
+  // reads like a series of updates from the office, not a single
+  // overwritten message.
+  const ordered = entries.slice().sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+  );
+  return (
+    <section
+      className="rounded-2xl bg-white border border-otto-hairline shadow-otto-sm px-5 sm:px-7 py-5"
+      data-testid="track-notes"
+    >
+      <div className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-otto-ink-muted">
+        Updates from your optometrist
+      </div>
+      <ol className="mt-3 space-y-4">
+        {ordered.map((entry) => {
+          const when = new Date(entry.createdAt);
+          return (
+            <li
+              key={entry.id}
+              className="border-l-2 border-otto-accent/30 pl-4"
+              data-testid={`track-note-${entry.id}`}
+            >
+              <div className="text-[11.5px] text-otto-ink-muted font-medium">
+                {formatNoteTimestamp(when)}
+              </div>
+              <p className="mt-1 text-[15px] leading-relaxed whitespace-pre-wrap font-display text-otto-ink m-0">
+                {entry.content}
+              </p>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+function formatNoteTimestamp(d: Date): string {
+  // Human-friendly: "Today, 2:14 PM" / "Yesterday, 9:03 AM" /
+  // "May 8, 2:14 PM". Locale-aware time format.
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const isYesterday = d.toDateString() === yesterday.toDateString();
+  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (sameDay) return `Today, ${time}`;
+  if (isYesterday) return `Yesterday, ${time}`;
+  const dateLabel = d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return `${dateLabel}, ${time}`;
 }
 
 function labelForJobType(id: string): string {

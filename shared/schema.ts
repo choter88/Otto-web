@@ -457,8 +457,17 @@ export const trackingLinks = pgTable("tracking_links", {
   statusCatalog: jsonb("status_catalog").default([]).notNull(),
   // Optional ETA the office wants to surface to the patient.
   eta: timestamp("eta"),
-  // Optional custom notes shown to the patient (PHI-screened on desktop).
+  // Legacy single-string note. Superseded by `notes` (see below) — kept
+  // around so existing links don't lose their note on deploy. New writes
+  // go through `notes`; the public lookup falls back here when `notes`
+  // is empty for backward compatibility.
   customNotes: text("custom_notes"),
+  // Timestamped append-only notes log. Each entry:
+  //   { id: string, content: string, createdAt: ISO-string }
+  // The desktop appends one entry per "Save note" click; the patient
+  // page renders these as a chronological timeline alongside status
+  // progression. PHI-screened on desktop before reaching the portal.
+  notes: jsonb("notes").default([]).notNull(),
   // Soft-delete + lifecycle.
   expiresAt: timestamp("expires_at"),
   revokedAt: timestamp("revoked_at"),
