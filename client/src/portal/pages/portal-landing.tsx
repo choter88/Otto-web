@@ -387,8 +387,9 @@ export default function PortalLanding() {
                 ))}
               </div>
               <p className="text-lg text-otto-ink dark:text-gray-100 leading-relaxed font-display font-medium">
-                "We had a backorder last week. Otto flagged it as overdue and the notes feature
-                meant everything we did with that order was in one spot."
+                "The worst feeling in optical is a patient calling about an order that was
+                never placed, or has been taking too long with no one looking into it. Otto
+                really helps eliminate those."
               </p>
               <div className="mt-5 pt-5 border-t border-otto-hairline">
                 <p className="text-sm font-semibold text-otto-ink dark:text-gray-100">Optical Manager</p>
