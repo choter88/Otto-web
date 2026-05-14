@@ -13,7 +13,7 @@ import { getColorForBadge, getNextAvailableColor, hexToHSL } from "@/lib/default
 import { useDemoContext } from "../demo-context";
 import type { DemoCustomItem, DemoCustomColumn } from "../demo-types";
 
-function ColorPill({ item }: { item: DemoCustomItem }) {
+export function ColorPill({ item }: { item: DemoCustomItem }) {
   const style = item.hsl ? getColorForBadge(item.hsl) : getColorForBadge(item.color);
   return (
     <div className="flex items-center gap-2 p-2.5 bg-card border border-border rounded-lg">
@@ -49,7 +49,7 @@ function ColumnItem({ col }: { col: DemoCustomColumn }) {
 }
 
 // ── Add Item Modal (statuses, types, destinations) ───────
-function AddItemModal({
+export function AddItemModal({
   open, onOpenChange, typeLabel, existingColors, onAdd,
 }: {
   open: boolean;

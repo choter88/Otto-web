@@ -1,4 +1,5 @@
 // Mirrors layout: otto-job-tracker/client/src/pages/dashboard.tsx
+import { useEffect, useState } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { DemoProvider, useDemoContext } from "./demo-context";
 import DemoBanner from "./components/demo-banner";
@@ -13,6 +14,8 @@ import DemoSettingsViewer from "./components/demo-settings-viewer";
 import DemoTabletView from "./components/demo-tablet-view";
 import DemoJobDetailModal from "./components/demo-job-detail-modal";
 import { DemoScenariosTopBar } from "./components/demo-scenarios-panel";
+import DemoChooser from "./components/demo-chooser";
+import DemoSetupWalkthrough from "./components/demo-setup-walkthrough";
 
 function DemoContent() {
   const { activeTab } = useDemoContext();
@@ -51,11 +54,65 @@ function DemoContent() {
   );
 }
 
+// Phase machine for the /demo route. First-time arrivals see the
+// chooser, then optionally the guided setup walkthrough, then the
+// main demo. Once the visitor reaches "main" we remember that for
+// the session so a page refresh keeps them in the worklist rather
+// than bouncing them back to the chooser. The DemoProvider wraps
+// every phase so customizations made during the walkthrough carry
+// into the main demo unchanged.
+type DemoPhase = "chooser" | "setup" | "main";
+const PHASE_STORAGE_KEY = "otto-demo-phase";
+
+function DemoFlow() {
+  const [phase, setPhase] = useState<DemoPhase>(() => {
+    if (typeof window === "undefined") return "chooser";
+    try {
+      const saved = window.sessionStorage.getItem(PHASE_STORAGE_KEY);
+      return saved === "main" ? "main" : "chooser";
+    } catch {
+      return "chooser";
+    }
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      if (phase === "main") {
+        window.sessionStorage.setItem(PHASE_STORAGE_KEY, "main");
+      } else {
+        window.sessionStorage.removeItem(PHASE_STORAGE_KEY);
+      }
+    } catch {
+      // sessionStorage may be unavailable (private mode); silent fallback
+      // — the in-memory state still drives the flow correctly.
+    }
+  }, [phase]);
+
+  if (phase === "chooser") {
+    return (
+      <DemoChooser
+        onWalkthrough={() => setPhase("setup")}
+        onSkip={() => setPhase("main")}
+      />
+    );
+  }
+  if (phase === "setup") {
+    return (
+      <DemoSetupWalkthrough
+        onComplete={() => setPhase("main")}
+        onCancel={() => setPhase("main")}
+      />
+    );
+  }
+  return <DemoContent />;
+}
+
 export default function DemoPage() {
   return (
     <TooltipProvider>
       <DemoProvider>
-        <DemoContent />
+        <DemoFlow />
       </DemoProvider>
     </TooltipProvider>
   );
