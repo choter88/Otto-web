@@ -62,6 +62,17 @@ app.use(express.json({
 }));
 app.use(express.urlencoded({ extended: false }));
 
+// Tracking-link paths are excluded from access-log content capture and
+// from error-log request-body capture. The public /api/track/:token URL
+// embeds an opaque-but-sensitive token in its path, and tracking
+// payloads (legacy desktop sync) carry hostTokens and status data we
+// don't want serialized to /tmp/error_log.json. We still log a
+// path-redacted error line so abuse / outages stay visible.
+function isTrackingPath(path: string): boolean {
+  return path.startsWith("/api/track")
+    || path.startsWith("/license/v1/tracking-links");
+}
+
 app.use((req, res, next) => {
   const start = Date.now();
   const path = req.path;
@@ -76,29 +87,44 @@ app.use((req, res, next) => {
   res.on("finish", () => {
     const duration = Date.now() - start;
     if (path.startsWith("/api") || path.startsWith("/portal/api") || path.startsWith("/license/")) {
-      let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse) {
-        logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
-      }
+      const tracking = isTrackingPath(path);
 
-      if (logLine.length > 80) {
-        logLine = logLine.slice(0, 79) + "…";
+      // Access log: for tracking paths log only method + redacted bucket
+      // + status (no token in path, no body, no response payload).
+      let logLine: string;
+      if (tracking) {
+        const bucket = path.startsWith("/api/track")
+          ? "/api/track/:token"
+          : "/license/v1/tracking-links/:redacted";
+        logLine = `${req.method} ${bucket} ${res.statusCode} in ${duration}ms`;
+      } else {
+        logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
+        if (capturedJsonResponse) {
+          logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
+        }
+        if (logLine.length > 80) {
+          logLine = logLine.slice(0, 79) + "…";
+        }
       }
-
       log(logLine);
 
-      // Log errors (4xx and 5xx) to persistent file
+      // Error log: never include the request body for tracking routes,
+      // and use a redacted path bucket so the token isn't persisted.
       if (res.statusCode >= 400) {
         const user = (req as any).user;
         logError({
           timestamp: new Date().toISOString(),
           method: req.method,
-          path: path,
+          path: tracking
+            ? (path.startsWith("/api/track") ? "/api/track/:token" : "/license/v1/tracking-links/:redacted")
+            : path,
           statusCode: res.statusCode,
           errorMessage: capturedJsonResponse?.message || capturedJsonResponse?.error || 'Unknown error',
-          userId: user?.id,
-          officeId: user?.officeId,
-          requestBody: req.method !== 'GET' && !path.startsWith('/license/') ? sanitizeBody(req.body) : undefined,
+          userId: tracking ? undefined : user?.id,
+          officeId: tracking ? undefined : user?.officeId,
+          requestBody: tracking || req.method === 'GET' || path.startsWith('/license/')
+            ? undefined
+            : sanitizeBody(req.body),
           duration,
         });
       }

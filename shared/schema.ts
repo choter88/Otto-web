@@ -418,63 +418,38 @@ export const rateLimitLog = pgTable("rate_limit_log", {
 });
 
 // =============================================
-// PATIENT TRACKING LINKS (HIPAA-out-of-scope public order status)
+// PATIENT TRACKING LINKS (minimized — opaque token + status events only)
 // =============================================
 //
-// A tracking link gives a patient a public URL to check the status of their
-// order(s) without exposing PHI or office identity.
+// Privacy invariant: the portal stores ONLY an opaque random token mapped
+// to a sequence of (status enum, timestamp) events. No patient identity,
+// no office identity reachable from the public surface, no order details,
+// no free-text notes, no ETA, no jobType, no labels.
 //
-// The desktop is the source of truth for job data. otto-web stores a
-// snapshot per link in `jobs_snapshot` (JSONB) — the desktop sends the
-// current state at create time and pushes updates whenever a tracked
-// job's status changes. otto-web never joins to the legacy `jobs` table
-// for tracking-link logic, so the feature works for offices whose jobs
-// only live in the local desktop SQLite.
+// The desktop holds everything else (jobType, ETA, notes, custom statuses,
+// per-link visibility config). It translates its internal status model
+// into one of the canonical PatientStatus enum values from
+// `server/portal/tracking-status-map.ts` before sending an event.
 //
-// Per-job snapshot shape:
-//   {
-//     id: string,              // desktop job UUID (no FK)
-//     jobType: string,         // e.g. "glasses"
-//     currentStatus: string,   // e.g. "in_progress"
-//     statusChangedAt: ISO8601,
-//     history: [{ status, at }]
-//   }
+// `office_id` and `created_by_host_id` are retained for INTERNAL use only
+// (rate-limit scoping, link-lifecycle authorization). Neither is exposed
+// via the public `/api/track/:token` endpoint nor inferrable from any
+// public response.
+//
+// `tracking_link_jobs` exists so the desktop's `/list?jobIds=…` query can
+// resolve which links cover which local jobs. The stored values are the
+// desktop's opaque job UUIDs only — no patient data is recoverable from
+// the portal alone. Old desktop versions during rollout depend on this.
 
 export const trackingLinks = pgTable("tracking_links", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
-  // Opaque 256-bit token, base64url. Indexed unique — primary lookup key.
+  // Opaque 128-bit token, base64url. randomBytes(16) → 22 chars. Unique.
   token: varchar("token", { length: 64 }).notNull().unique(),
   officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: "cascade" }).notNull(),
-  // Whitelist of internal status IDs that should appear on the public page.
-  visibleStatuses: jsonb("visible_statuses").default([]).notNull(),
-  // Per-job snapshot pushed by the desktop. See header comment for shape.
-  jobsSnapshot: jsonb("jobs_snapshot").default([]).notNull(),
-  // Office's status configuration (id + label only) so the patient page
-  // can render office-custom status IDs that aren't in our static map.
-  // Refreshed on every status sync. NEVER contains patient identifiers —
-  // status labels only. Length-capped on write.
-  // Shape: [{ id: string, label: string }]
-  statusCatalog: jsonb("status_catalog").default([]).notNull(),
-  // Optional ETA the office wants to surface to the patient.
-  eta: timestamp("eta"),
-  // Legacy single-string note. Superseded by `notes` (see below) — kept
-  // around so existing links don't lose their note on deploy. New writes
-  // go through `notes`; the public lookup falls back here when `notes`
-  // is empty for backward compatibility.
-  customNotes: text("custom_notes"),
-  // Timestamped append-only notes log. Each entry:
-  //   { id: string, content: string, createdAt: ISO-string }
-  // The desktop appends one entry per "Save note" click; the patient
-  // page renders these as a chronological timeline alongside status
-  // progression. PHI-screened on desktop before reaching the portal.
-  notes: jsonb("notes").default([]).notNull(),
   // Soft-delete + lifecycle.
   expiresAt: timestamp("expires_at"),
   revokedAt: timestamp("revoked_at"),
-  // Lightweight observability (not PHI).
-  viewCount: integer("view_count").default(0).notNull(),
-  lastViewedAt: timestamp("last_viewed_at"),
-  // Audit fields.
+  // Audit fields. `createdByHostId` is internal-only.
   createdByHostId: uuid("created_by_host_id").references(() => portalHosts.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -482,36 +457,46 @@ export const trackingLinks = pgTable("tracking_links", {
   officeIdx: index("tracking_links_office_idx").on(table.officeId),
 }));
 
-// Audit trail of public lookups — IP is hashed before storage so we keep the
-// detection-of-abuse signal without retaining raw IPs against an opaque token
-// that may be associated with an individual.
-export const trackingLinkViews = pgTable("tracking_link_views", {
+// Append-only event log. Each row is one (status enum, occurred_at) pair.
+// `status` is constrained at the application layer to the PatientStatus
+// enum in `server/portal/tracking-status-map.ts`. Stored as varchar so
+// future enum additions don't require a schema migration; rejected at
+// the request layer if out-of-vocabulary.
+export const trackingLinkEvents = pgTable("tracking_link_events", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
   trackingLinkId: uuid("tracking_link_id").references(() => trackingLinks.id, { onDelete: "cascade" }).notNull(),
-  viewedAt: timestamp("viewed_at").defaultNow().notNull(),
-  ipHash: varchar("ip_hash", { length: 64 }),
-  userAgent: varchar("user_agent", { length: 255 }),
+  status: varchar("status", { length: 32 }).notNull(),
+  occurredAt: timestamp("occurred_at").notNull(),
+  recordedAt: timestamp("recorded_at").defaultNow().notNull(),
 }, (table) => ({
-  linkIdx: index("tracking_link_views_link_idx").on(table.trackingLinkId, table.viewedAt),
+  linkIdx: index("tracking_link_events_link_idx").on(table.trackingLinkId, table.occurredAt),
+  // Idempotency on retry: a desktop replaying the same (status, occurredAt)
+  // pair after a network hiccup is a no-op.
+  uniqEvent: uniqueIndex("tracking_link_events_uniq")
+    .on(table.trackingLinkId, table.status, table.occurredAt),
+}));
+
+// Job coverage. Job IDs are opaque desktop-generated UUIDs — no patient
+// data is recoverable from these alone. Kept so the desktop's existing
+// "find links covering these jobs" lookup keeps working across rollout.
+export const trackingLinkJobs = pgTable("tracking_link_jobs", {
+  trackingLinkId: uuid("tracking_link_id").references(() => trackingLinks.id, { onDelete: "cascade" }).notNull(),
+  jobId: varchar("job_id", { length: 64 }).notNull(),
+}, (table) => ({
+  pk: uniqueIndex("tracking_link_jobs_pk").on(table.trackingLinkId, table.jobId),
+  jobIdx: index("tracking_link_jobs_job_idx").on(table.jobId),
 }));
 
 export const trackingLinksRelations = relations(trackingLinks, ({ many, one }) => ({
-  views: many(trackingLinkViews),
+  events: many(trackingLinkEvents),
+  jobs: many(trackingLinkJobs),
   office: one(portalOffices, { fields: [trackingLinks.officeId], references: [portalOffices.id] }),
 }));
 
 export type TrackingLink = typeof trackingLinks.$inferSelect;
 export type InsertTrackingLink = typeof trackingLinks.$inferInsert;
-export type TrackingLinkView = typeof trackingLinkViews.$inferSelect;
-
-// Per-job snapshot stored in tracking_links.jobs_snapshot.
-export interface TrackingJobSnapshot {
-  id: string;
-  jobType: string;
-  currentStatus: string;
-  statusChangedAt: string;
-  history?: Array<{ status: string; at: string }>;
-}
+export type TrackingLinkEvent = typeof trackingLinkEvents.$inferSelect;
+export type TrackingLinkJob = typeof trackingLinkJobs.$inferSelect;
 
 // Portal relations
 export const portalUserRelations = relations(portalUsers, ({ many }) => ({

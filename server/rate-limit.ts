@@ -1,7 +1,31 @@
 import { and, eq, gte, lt } from "drizzle-orm";
+import { createHash } from "crypto";
 import { db } from "./db";
 import { rateLimitLog } from "@shared/schema";
 import { sql } from "drizzle-orm";
+
+/**
+ * One-way hashed bucket for use as a rate-limit key on routes that touch
+ * the patient tracking surface. SHA256(IP+pepper), truncated to 12 hex
+ * chars (~48 bits) so we keep enough cardinality to distinguish real
+ * clients while not retaining a reversible IP. The pepper is per-process
+ * (regenerated on restart) so even the truncated hash can't be
+ * rainbow-tabled against the IPv4 space across deploys.
+ */
+const RATE_LIMIT_IP_PEPPER = createHash("sha256")
+  .update(String(process.pid))
+  .update(String(Date.now()))
+  .update(process.env.HOSTNAME || "")
+  .digest();
+
+export function hashIpForRateLimit(ip: string | undefined | null): string {
+  const raw = (ip || "unknown").toString();
+  return createHash("sha256")
+    .update(RATE_LIMIT_IP_PEPPER)
+    .update(raw)
+    .digest("hex")
+    .slice(0, 12);
+}
 
 /**
  * Database-backed rate limiter. Returns true if the request should be blocked.

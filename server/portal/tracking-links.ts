@@ -1,54 +1,49 @@
 import { Router } from "express";
 import { randomBytes, createHash, timingSafeEqual } from "crypto";
 import { z } from "zod";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../db";
-import { checkRateLimit } from "../rate-limit";
+import { checkRateLimit, hashIpForRateLimit } from "../rate-limit";
 import {
   trackingLinks,
-  trackingLinkViews,
+  trackingLinkEvents,
+  trackingLinkJobs,
   portalHosts,
   portalOffices,
 } from "@shared/schema";
-import { DEFAULT_VISIBLE_STATUSES, SIDE_STATE_STATUSES, patientLabelFor, type StatusCatalogEntry } from "./tracking-status-map";
+import {
+  PATIENT_STATUS_VALUES,
+  isPatientStatus,
+  labelFor,
+  legacyStatusToEnum,
+  type PatientStatus,
+} from "./tracking-status-map";
 
-// Snapshot model: otto-web does NOT join to the legacy `jobs` table. The
-// desktop is the source of truth for job state and pushes snapshots /
-// updates to us. PHI scanning happens on the desktop (it has the patient
-// data); the `customNotes` field arriving here is already-vetted text.
+// Minimized model. The portal stores ONLY:
+//   - opaque token (128-bit base64url)
+//   - office_id (internal — used for rate-limit scoping + lifecycle auth,
+//     never returned by the public endpoint)
+//   - lifecycle timestamps (created/updated/expires/revoked)
+//   - an append-only (status enum, occurred_at) event log
+//   - opaque desktop job UUIDs for coverage filtering
 //
-// PHI guarantee — what this endpoint accepts (and rejects):
-//   ACCEPTED:  hostToken, jobs[{id,jobType,currentStatus,statusChangedAt,
-//              history[]}], visibleStatuses[], statusCatalog[{id,label}],
-//              eta, customNotes (PHI-scanned upstream), expiresAt.
-//   REJECTED:  Any other field is ignored by zod's strict parse — there
-//              is no `req.body` passthrough. The only free-text field
-//              is `customNotes`, which the desktop scans before sending.
-//   STORED:    Identical to accepted. No PHI is persisted.
+// The public endpoint returns only labeled (status, at) events. No
+// patient identity, no office identity, no order details, no notes,
+// no ETA, no jobType, no labels other than the portal-owned vocabulary.
+//
+// Legacy desktop payload compatibility: older desktops send `jobs[]`
+// with jobType/currentStatus/history, plus `visibleStatuses`,
+// `statusCatalog`, `eta`, `customNotes`, `notes`. The create/update
+// schemas use `.passthrough()` and we extract only what we store. The
+// `/notes` and `/refresh-catalog` endpoints exist as 204 no-ops so
+// older clients don't error out during rollout.
 
-// 128-bit opaque token = 22 base64url chars. Same security category as
-// UUID v4 (122 bits is the standard for unguessable identifiers); rate-
-// limited public lookup leaves no realistic attack surface. Kept short
-// so the URL fits comfortably in an SMS / Weave message:
-//   https://ottojobtracker.com/track/<22 chars>  ≈ 55 chars total.
 const TOKEN_BYTES = 16;
 const DEFAULT_EXPIRY_DAYS = 30;
-const DELAYED_STATUS_ID = "delayed";
-
-interface TrackingJobSnapshot {
-  id: string;
-  jobType: string;
-  currentStatus: string;
-  statusChangedAt: string;
-  history?: Array<{ status: string; at: string }>;
-}
+const MAX_JOBS_PER_LINK = 10;
 
 function generateToken(): string {
   return randomBytes(TOKEN_BYTES).toString("base64url");
-}
-
-function hashIp(ip: string): string {
-  return createHash("sha256").update(ip).digest("hex").slice(0, 32);
 }
 
 async function verifyHostToken(hostToken: string) {
@@ -77,94 +72,6 @@ async function verifyHostToken(hostToken: string) {
   return { host: matchedHost, office };
 }
 
-const visibleStatusesSchema = z.array(z.string().min(1).max(50)).max(20);
-
-// Timestamped notes log. Each entry is created on the desktop (so the
-// id is desktop-assigned for idempotency on retries) and append-only
-// from the portal's perspective. Length caps mirror customNotes (the
-// legacy single-string field) so the wire-shape constraints don't
-// regress with the new model.
-const noteEntrySchema = z.object({
-  id: z.string().min(1).max(64),
-  content: z.string().min(1).max(500),
-  createdAt: z.string().datetime(),
-}).strict();
-
-interface TrackingNoteEntry {
-  id: string;
-  content: string;
-  createdAt: string;
-}
-
-function notesFromLink(link: typeof trackingLinks.$inferSelect): TrackingNoteEntry[] {
-  const raw = link.notes;
-  if (!Array.isArray(raw)) return [];
-  return raw as TrackingNoteEntry[];
-}
-
-const jobSnapshotSchema = z.object({
-  id: z.string().min(1).max(64),
-  jobType: z.string().min(1).max(50),
-  currentStatus: z.string().min(1).max(50),
-  statusChangedAt: z.string().datetime(),
-  history: z.array(z.object({
-    status: z.string().min(1).max(50),
-    at: z.string().datetime(),
-  })).max(50).optional(),
-}).strict();
-
-// Catalog labels are length-capped so an office can't smuggle long free-
-// text (or PHI by accident) into a status name. Standard IDs are always
-// rendered with our static map regardless of catalog content.
-const statusCatalogSchema = z.array(
-  z.object({
-    id: z.string().min(1).max(50),
-    label: z.string().min(1).max(60),
-  }).strict(),
-).max(30);
-
-const createSchema = z.object({
-  hostToken: z.string().min(1),
-  jobs: z.array(jobSnapshotSchema).min(1).max(10),
-  visibleStatuses: visibleStatusesSchema.optional(),
-  statusCatalog: statusCatalogSchema.optional(),
-  eta: z.string().datetime().optional().nullable(),
-  customNotes: z.string().max(500).optional().nullable(),
-  expiresAt: z.string().datetime().optional().nullable(),
-}).strict();
-
-const updateSchema = z.object({
-  hostToken: z.string().min(1),
-  visibleStatuses: visibleStatusesSchema.optional(),
-  statusCatalog: statusCatalogSchema.optional(),
-  eta: z.string().datetime().optional().nullable(),
-  customNotes: z.string().max(500).optional().nullable(),
-  expiresAt: z.string().datetime().optional().nullable(),
-  jobs: z.array(jobSnapshotSchema).min(1).max(10).optional(),
-}).strict();
-
-const revokeSchema = z.object({ hostToken: z.string().min(1) }).strict();
-
-const listSchema = z.object({
-  hostToken: z.string().min(1),
-  jobIds: z.array(z.string().min(1).max(64)).min(1).max(20),
-}).strict();
-
-const syncJobSchema = z.object({
-  hostToken: z.string().min(1),
-  jobId: z.string().min(1).max(64),
-  jobType: z.string().min(1).max(50).optional(),
-  currentStatus: z.string().min(1).max(50),
-  statusChangedAt: z.string().datetime(),
-  appendHistory: z.object({
-    status: z.string().min(1).max(50),
-    at: z.string().datetime(),
-  }).strict().optional(),
-  // Latest office status catalog. Optional — when present, replaces the
-  // link's stored catalog so label changes propagate as jobs progress.
-  statusCatalog: statusCatalogSchema.optional(),
-}).strict();
-
 function buildPublicUrl(req: any, token: string): string {
   const proto = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0]?.trim()
     || req.protocol
@@ -173,38 +80,149 @@ function buildPublicUrl(req: any, token: string): string {
   return `${proto}://${host}/track/${token}`;
 }
 
-function snapshotsFromLink(link: typeof trackingLinks.$inferSelect): TrackingJobSnapshot[] {
-  const raw = link.jobsSnapshot;
-  if (!Array.isArray(raw)) return [];
-  return raw as TrackingJobSnapshot[];
+// Resolve a coverage row set to an array of job IDs.
+async function jobIdsForLink(linkId: string): Promise<string[]> {
+  const rows = await db.select({ jobId: trackingLinkJobs.jobId })
+    .from(trackingLinkJobs)
+    .where(eq(trackingLinkJobs.trackingLinkId, linkId));
+  return rows.map((r) => r.jobId);
 }
 
-function catalogFromLink(link: typeof trackingLinks.$inferSelect): StatusCatalogEntry[] {
-  const raw = link.statusCatalog;
-  if (!Array.isArray(raw)) return [];
-  return raw as StatusCatalogEntry[];
-}
-
-function serializeLink(link: typeof trackingLinks.$inferSelect, req: any) {
-  const snapshots = snapshotsFromLink(link);
+// Backward-compat serializer for the desktop's existing TrackingLinkRecord
+// parser. New desktops can ignore most fields; old desktops parse them as
+// empty arrays / nulls thanks to defensive parsing on that side. Nothing
+// here exposes PHI: jobIds are opaque desktop UUIDs, and the rest is
+// either lifecycle or empty.
+async function serializeLink(link: typeof trackingLinks.$inferSelect, req: any) {
+  const jobIds = await jobIdsForLink(link.id);
   return {
     id: link.id,
     token: link.token,
     url: buildPublicUrl(req, link.token),
-    jobIds: snapshots.map((s) => s.id),
-    jobs: snapshots,
-    visibleStatuses: link.visibleStatuses,
-    statusCatalog: link.statusCatalog,
-    eta: link.eta ? link.eta.toISOString() : null,
-    customNotes: link.customNotes,
-    notes: notesFromLink(link),
+    jobIds,
+    // Empty arrays/nulls for legacy fields. Older desktops tolerate them.
+    jobs: [],
+    visibleStatuses: [],
+    statusCatalog: [],
+    eta: null,
+    customNotes: null,
+    notes: [],
     expiresAt: link.expiresAt ? link.expiresAt.toISOString() : null,
     revokedAt: link.revokedAt ? link.revokedAt.toISOString() : null,
-    viewCount: link.viewCount,
-    lastViewedAt: link.lastViewedAt ? link.lastViewedAt.toISOString() : null,
+    viewCount: 0,
+    lastViewedAt: null,
     createdAt: link.createdAt.toISOString(),
     updatedAt: link.updatedAt.toISOString(),
   };
+}
+
+// Extract the canonical event payload from a legacy desktop sync-job
+// payload (`currentStatus` + optional `appendHistory`) or a new-style
+// event payload (`status` + `occurredAt`). Returns null when the status
+// can't be mapped onto the enum (out-of-vocabulary office-custom IDs).
+interface EventEmission {
+  status: PatientStatus;
+  occurredAt: Date;
+}
+
+function emissionFromLegacyStatus(rawStatus: unknown, rawAt: unknown): EventEmission | null {
+  const mapped = legacyStatusToEnum(rawStatus);
+  if (!mapped) return null;
+  if (typeof rawAt !== "string") return null;
+  const at = new Date(rawAt);
+  if (Number.isNaN(at.getTime())) return null;
+  return { status: mapped, occurredAt: at };
+}
+
+async function appendEvent(linkId: string, emission: EventEmission) {
+  await db.insert(trackingLinkEvents).values({
+    trackingLinkId: linkId,
+    status: emission.status,
+    occurredAt: emission.occurredAt,
+  }).onConflictDoNothing();
+  await db.update(trackingLinks)
+    .set({ updatedAt: new Date() })
+    .where(eq(trackingLinks.id, linkId));
+}
+
+// ── request schemas ────────────────────────────────────────────────
+
+// Legacy/new union: accept old desktop's `jobs[]` shape AND new
+// desktop's `jobIds[]`. Either yields the same coverage set; we ignore
+// jobType/currentStatus/history and everything else from the legacy
+// shape.
+const legacyJobSchema = z.object({
+  id: z.string().min(1).max(64),
+}).passthrough();
+
+// Use .passthrough() so unknown legacy fields don't fail validation.
+// We persist only what we extract explicitly.
+const createSchema = z.object({
+  hostToken: z.string().min(1),
+  // New shape: opaque job UUIDs only.
+  jobIds: z.array(z.string().min(1).max(64)).min(1).max(MAX_JOBS_PER_LINK).optional(),
+  // Legacy shape: full job objects. We pull `id` and drop the rest.
+  jobs: z.array(legacyJobSchema).min(1).max(MAX_JOBS_PER_LINK).optional(),
+  expiresAt: z.string().datetime().optional().nullable(),
+  // New-shape: optional initial status event the desktop wants on the
+  // timeline right away (so the very first patient page render shows
+  // "Order received · now" rather than an empty timeline).
+  initialStatus: z.string().min(1).max(32).optional(),
+  initialStatusAt: z.string().datetime().optional(),
+}).passthrough();
+
+const updateSchema = z.object({
+  hostToken: z.string().min(1),
+  jobIds: z.array(z.string().min(1).max(64)).min(1).max(MAX_JOBS_PER_LINK).optional(),
+  jobs: z.array(legacyJobSchema).min(1).max(MAX_JOBS_PER_LINK).optional(),
+  expiresAt: z.string().datetime().optional().nullable(),
+}).passthrough();
+
+const revokeSchema = z.object({ hostToken: z.string().min(1) }).strict();
+
+const listSchema = z.object({
+  hostToken: z.string().min(1),
+  jobIds: z.array(z.string().min(1).max(64)).min(1).max(20),
+}).strict();
+
+const eventSchema = z.object({
+  hostToken: z.string().min(1),
+  // New-style: enum value + ISO timestamp. The desktop maps office-custom
+  // statuses to the enum locally before posting; anything out-of-vocab
+  // is dropped on that side rather than smuggled through as free text.
+  status: z.string().min(1).max(32),
+  occurredAt: z.string().datetime(),
+}).strict();
+
+// Legacy /sync-job payload — kept verbatim so older desktops still
+// resolve their fire-and-forget calls. Translated into an event append.
+const syncJobSchema = z.object({
+  hostToken: z.string().min(1),
+  jobId: z.string().min(1).max(64),
+  currentStatus: z.string().min(1).max(50),
+  statusChangedAt: z.string().datetime(),
+  appendHistory: z.object({
+    status: z.string().min(1).max(50),
+    at: z.string().datetime(),
+  }).strict().optional(),
+}).passthrough();
+
+// ── coverage helpers ───────────────────────────────────────────────
+
+function coverageFromBody(data: { jobIds?: string[]; jobs?: Array<{ id: string }> }): string[] {
+  if (Array.isArray(data.jobIds) && data.jobIds.length > 0) return Array.from(new Set(data.jobIds));
+  if (Array.isArray(data.jobs) && data.jobs.length > 0) {
+    return Array.from(new Set(data.jobs.map((j) => j.id).filter((s): s is string => typeof s === "string" && s.length > 0)));
+  }
+  return [];
+}
+
+async function replaceCoverage(linkId: string, jobIds: string[]) {
+  await db.delete(trackingLinkJobs).where(eq(trackingLinkJobs.trackingLinkId, linkId));
+  if (jobIds.length === 0) return;
+  await db.insert(trackingLinkJobs).values(
+    jobIds.map((jobId) => ({ trackingLinkId: linkId, jobId })),
+  ).onConflictDoNothing();
 }
 
 /**
@@ -224,7 +242,7 @@ export function createTrackingLinksRouter(): Router {
     try {
       const data = createSchema.parse(req.body);
 
-      const rateLimitKey = `tracking-create:${data.hostToken.slice(0, 8)}:${req.ip}`;
+      const rateLimitKey = `tracking-create:${data.hostToken.slice(0, 8)}:${hashIpForRateLimit(req.ip)}`;
       if (await checkRateLimit(rateLimitKey, "tracking-create", 60, 60)) {
         return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
       }
@@ -234,9 +252,10 @@ export function createTrackingLinksRouter(): Router {
         return res.status(401).json({ error: "Invalid or deactivated host token", code: "INVALID_HOST_TOKEN" });
       }
 
-      const visible = (data.visibleStatuses && data.visibleStatuses.length > 0)
-        ? data.visibleStatuses
-        : DEFAULT_VISIBLE_STATUSES;
+      const jobIds = coverageFromBody(data);
+      if (jobIds.length === 0) {
+        return res.status(400).json({ error: "jobIds (or legacy jobs[]) is required", code: "VALIDATION_ERROR" });
+      }
 
       const expiresAt = data.expiresAt
         ? new Date(data.expiresAt)
@@ -247,21 +266,31 @@ export function createTrackingLinksRouter(): Router {
       const [link] = await db.insert(trackingLinks).values({
         token,
         officeId: verified.office.id,
-        visibleStatuses: visible,
-        jobsSnapshot: data.jobs,
-        statusCatalog: data.statusCatalog ?? [],
-        eta: data.eta ? new Date(data.eta) : null,
-        customNotes: data.customNotes ?? null,
         expiresAt,
         createdByHostId: verified.host.id,
       }).returning();
 
-      res.status(201).json(serializeLink(link, req));
+      await replaceCoverage(link.id, jobIds);
+
+      // Optional initial event (new desktops); silently ignored if the
+      // status isn't in the canonical enum (the desktop is supposed to
+      // map first, but be permissive on the wire).
+      if (data.initialStatus) {
+        const mapped = legacyStatusToEnum(data.initialStatus) ?? (isPatientStatus(data.initialStatus) ? (data.initialStatus as PatientStatus) : null);
+        if (mapped) {
+          const at = data.initialStatusAt ? new Date(data.initialStatusAt) : new Date();
+          if (!Number.isNaN(at.getTime())) {
+            await appendEvent(link.id, { status: mapped, occurredAt: at });
+          }
+        }
+      }
+
+      res.status(201).json(await serializeLink(link, req));
     } catch (error: any) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
       }
-      console.error("[tracking-links] create failed:", error);
+      console.error("[tracking-links] create failed");
       res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
     }
   });
@@ -271,7 +300,7 @@ export function createTrackingLinksRouter(): Router {
     try {
       const data = listSchema.parse(req.body);
 
-      const rateLimitKey = `tracking-list:${data.hostToken.slice(0, 8)}:${req.ip}`;
+      const rateLimitKey = `tracking-list:${data.hostToken.slice(0, 8)}:${hashIpForRateLimit(req.ip)}`;
       if (await checkRateLimit(rateLimitKey, "tracking-list", 120, 60)) {
         return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
       }
@@ -281,37 +310,50 @@ export function createTrackingLinksRouter(): Router {
         return res.status(401).json({ error: "Invalid or deactivated host token", code: "INVALID_HOST_TOKEN" });
       }
 
-      // Pull the office's links and filter in JS by jobId membership in the
-      // JSONB array. For typical office sizes this is well below DB pressure;
-      // we can promote to a GIN index + @> query if it ever matters.
-      const allLinks = await db.select()
+      // Find link IDs whose coverage intersects the requested jobIds,
+      // scoped to this office.
+      const coverageRows = await db.select({
+        linkId: trackingLinkJobs.trackingLinkId,
+      })
+        .from(trackingLinkJobs)
+        .innerJoin(trackingLinks, eq(trackingLinks.id, trackingLinkJobs.trackingLinkId))
+        .where(
+          and(
+            inArray(trackingLinkJobs.jobId, data.jobIds),
+            eq(trackingLinks.officeId, verified.office.id),
+          ),
+        );
+
+      const linkIds = Array.from(new Set(coverageRows.map((r) => r.linkId)));
+      if (linkIds.length === 0) {
+        return res.json({ links: [] });
+      }
+
+      const links = await db.select()
         .from(trackingLinks)
-        .where(eq(trackingLinks.officeId, verified.office.id))
+        .where(inArray(trackingLinks.id, linkIds))
         .orderBy(desc(trackingLinks.createdAt));
 
-      const jobIdSet = new Set(data.jobIds);
-      const matching = allLinks.filter((link) => {
-        const snapshots = snapshotsFromLink(link);
-        return snapshots.some((s) => jobIdSet.has(s.id));
-      });
-
-      res.json({ links: matching.map((l) => serializeLink(l, req)) });
+      const out = await Promise.all(links.map((l) => serializeLink(l, req)));
+      res.json({ links: out });
     } catch (error: any) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
       }
-      console.error("[tracking-links] list failed:", error);
+      console.error("[tracking-links] list failed");
       res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
     }
   });
 
   // PATCH /license/v1/tracking-links/:id — update
+  // Only `jobIds` coverage and `expiresAt` are mutable now. Legacy
+  // payload fields are accepted-and-ignored.
   router.patch("/:id", async (req, res) => {
     try {
       const id = z.string().uuid().parse(req.params.id);
       const data = updateSchema.parse(req.body);
 
-      const rateLimitKey = `tracking-update:${data.hostToken.slice(0, 8)}:${req.ip}`;
+      const rateLimitKey = `tracking-update:${data.hostToken.slice(0, 8)}:${hashIpForRateLimit(req.ip)}`;
       if (await checkRateLimit(rateLimitKey, "tracking-update", 60, 60)) {
         return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
       }
@@ -331,83 +373,44 @@ export function createTrackingLinksRouter(): Router {
       const updateValues: Partial<typeof trackingLinks.$inferInsert> = {
         updatedAt: new Date(),
       };
-      if (typeof data.visibleStatuses !== "undefined") updateValues.visibleStatuses = data.visibleStatuses;
-      if (typeof data.statusCatalog !== "undefined") updateValues.statusCatalog = data.statusCatalog;
-      if (typeof data.eta !== "undefined") updateValues.eta = data.eta ? new Date(data.eta) : null;
-      if (typeof data.customNotes !== "undefined") updateValues.customNotes = data.customNotes;
-      if (typeof data.expiresAt !== "undefined") updateValues.expiresAt = data.expiresAt ? new Date(data.expiresAt) : null;
-      if (typeof data.jobs !== "undefined") updateValues.jobsSnapshot = data.jobs;
-
+      if (typeof data.expiresAt !== "undefined") {
+        updateValues.expiresAt = data.expiresAt ? new Date(data.expiresAt) : null;
+      }
       await db.update(trackingLinks).set(updateValues).where(eq(trackingLinks.id, id));
+
+      const newCoverage = coverageFromBody(data);
+      if (newCoverage.length > 0) {
+        await replaceCoverage(id, newCoverage);
+      }
+
       const [updated] = await db.select().from(trackingLinks).where(eq(trackingLinks.id, id));
-      res.json(serializeLink(updated, req));
+      res.json(await serializeLink(updated, req));
     } catch (error: any) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
       }
-      console.error("[tracking-links] update failed:", error);
+      console.error("[tracking-links] update failed");
       res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
     }
   });
 
-  // POST /license/v1/tracking-links/:id/notes — append a timestamped
-  // note. Desktop assigns the id (so a retried request doesn't double-
-  // post) and the createdAt timestamp; we just append after validating
-  // the entry shape and capping the total log length so a hostile or
-  // buggy desktop can't flood the JSONB column.
+  // POST /license/v1/tracking-links/:id/notes
+  // LEGACY no-op. Old desktops still call this; we acknowledge but never
+  // persist or forward note content. Notes live exclusively on the
+  // desktop now.
   router.post("/:id/notes", async (req, res) => {
     try {
-      const id = z.string().uuid().parse(req.params.id);
-      const data = z.object({
-        hostToken: z.string().min(1),
-        note: noteEntrySchema,
-      }).strict().parse(req.body);
-
-      const rateLimitKey = `tracking-notes:${data.hostToken.slice(0, 8)}:${req.ip}`;
+      const data = z.object({ hostToken: z.string().min(1) }).passthrough().parse(req.body);
+      const rateLimitKey = `tracking-notes:${data.hostToken.slice(0, 8)}:${hashIpForRateLimit(req.ip)}`;
       if (await checkRateLimit(rateLimitKey, "tracking-notes", 120, 60)) {
         return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
       }
-
-      const verified = await verifyHostToken(data.hostToken);
-      if (!verified) {
-        return res.status(401).json({ error: "Invalid or deactivated host token", code: "INVALID_HOST_TOKEN" });
-      }
-
-      const [existing] = await db.select()
-        .from(trackingLinks)
-        .where(and(eq(trackingLinks.id, id), eq(trackingLinks.officeId, verified.office.id)));
-      if (!existing) {
-        return res.status(404).json({ error: "Tracking link not found", code: "NOT_FOUND" });
-      }
-      if (existing.revokedAt) {
-        return res.status(409).json({ error: "Link is revoked", code: "LINK_REVOKED" });
-      }
-
-      const current = notesFromLink(existing);
-      // Idempotent: a retry that re-submits an existing id is a no-op.
-      if (current.some((n) => n.id === data.note.id)) {
-        const [refreshed] = await db.select().from(trackingLinks).where(eq(trackingLinks.id, id));
-        return res.json(serializeLink(refreshed, req));
-      }
-      // Cap total notes per link. 50 covers any realistic patient
-      // workflow (typical link lives 30 days); past that we drop the
-      // oldest rather than rejecting writes, so the most recent
-      // updates are always visible.
-      const MAX_NOTES = 50;
-      const next = [...current, data.note];
-      const trimmed = next.length > MAX_NOTES ? next.slice(next.length - MAX_NOTES) : next;
-
-      await db.update(trackingLinks)
-        .set({ notes: trimmed, updatedAt: new Date() })
-        .where(eq(trackingLinks.id, id));
-      const [updated] = await db.select().from(trackingLinks).where(eq(trackingLinks.id, id));
-      res.status(201).json(serializeLink(updated, req));
-    } catch (error: any) {
-      if (error instanceof z.ZodError) {
-        return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
-      }
-      console.error("[tracking-links] add-note failed:", error);
-      res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
+      // Don't even verify the host token — that requires a DB hit on
+      // every legacy ping. 204 is the right shape for old clients
+      // regardless. The note content is discarded silently.
+      res.status(204).end();
+    } catch {
+      res.status(204).end();
     }
   });
 
@@ -417,7 +420,7 @@ export function createTrackingLinksRouter(): Router {
       const id = z.string().uuid().parse(req.params.id);
       const data = revokeSchema.parse(req.body);
 
-      const rateLimitKey = `tracking-revoke:${data.hostToken.slice(0, 8)}:${req.ip}`;
+      const rateLimitKey = `tracking-revoke:${data.hostToken.slice(0, 8)}:${hashIpForRateLimit(req.ip)}`;
       if (await checkRateLimit(rateLimitKey, "tracking-revoke", 30, 60)) {
         return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
       }
@@ -445,24 +448,28 @@ export function createTrackingLinksRouter(): Router {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
       }
-      console.error("[tracking-links] revoke failed:", error);
+      console.error("[tracking-links] revoke failed");
       res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
     }
   });
 
-  // POST /license/v1/tracking-links/refresh-catalog — bulk catalog update.
-  // Called by the desktop when office.settings.customStatuses changes so
-  // existing links pick up label edits immediately. Single-query update
-  // to every active link in this office.
-  router.post("/refresh-catalog", async (req, res) => {
-    try {
-      const data = z.object({
-        hostToken: z.string().min(1),
-        statusCatalog: statusCatalogSchema,
-      }).strict().parse(req.body);
+  // POST /license/v1/tracking-links/refresh-catalog
+  // LEGACY no-op. Labels are now portal-owned and immutable per the
+  // canonical enum — there's no per-office catalog to refresh.
+  router.post("/refresh-catalog", async (_req, res) => {
+    res.status(204).end();
+  });
 
-      const rateLimitKey = `tracking-catalog:${data.hostToken.slice(0, 8)}:${req.ip}`;
-      if (await checkRateLimit(rateLimitKey, "tracking-catalog", 30, 60)) {
+  // POST /license/v1/tracking-links/events — new-style event append.
+  // The desktop maps its internal status to the canonical enum locally,
+  // then posts (status, occurredAt) here. Idempotent on the unique
+  // (link, status, occurred_at) index.
+  router.post("/events", async (req, res) => {
+    try {
+      const data = eventSchema.parse(req.body);
+
+      const rateLimitKey = `tracking-events:${data.hostToken.slice(0, 8)}:${hashIpForRateLimit(req.ip)}`;
+      if (await checkRateLimit(rateLimitKey, "tracking-events", 600, 60)) {
         return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
       }
 
@@ -471,32 +478,52 @@ export function createTrackingLinksRouter(): Router {
         return res.status(401).json({ error: "Invalid or deactivated host token", code: "INVALID_HOST_TOKEN" });
       }
 
-      const result = await db.update(trackingLinks)
-        .set({ statusCatalog: data.statusCatalog, updatedAt: new Date() })
+      if (!isPatientStatus(data.status)) {
+        return res.status(400).json({ error: "status must be a known enum value", code: "VALIDATION_ERROR" });
+      }
+
+      // Optional: target a specific link by jobId in the body. We
+      // accept the new endpoint via `?linkId=` or by jobId resolution.
+      const linkId = typeof (req.query.linkId) === "string" ? String(req.query.linkId) : null;
+      const jobId = typeof (req.body?.jobId) === "string" ? String(req.body.jobId) : null;
+
+      const candidates = await db.select()
+        .from(trackingLinks)
         .where(and(
           eq(trackingLinks.officeId, verified.office.id),
           isNull(trackingLinks.revokedAt),
         ));
 
-      res.json({ ok: true });
+      let updated = 0;
+      for (const link of candidates) {
+        if (linkId && link.id !== linkId) continue;
+        if (jobId) {
+          const coverage = await jobIdsForLink(link.id);
+          if (!coverage.includes(jobId)) continue;
+        }
+        await appendEvent(link.id, { status: data.status as PatientStatus, occurredAt: new Date(data.occurredAt) });
+        updated++;
+      }
+
+      res.json({ ok: true, updatedLinks: updated });
     } catch (error: any) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
       }
-      console.error("[tracking-links] refresh-catalog failed:", error);
+      console.error("[tracking-links] events failed");
       res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
     }
   });
 
-  // POST /license/v1/tracking-links/sync-job — desktop pushes a status change
-  // for a single job. We update every active tracking link in this office
-  // whose snapshot includes that jobId. Idempotent: passing the same status
-  // twice is a no-op.
+  // POST /license/v1/tracking-links/sync-job — legacy fire-and-forget
+  // path. Translates the legacy currentStatus into an enum event for
+  // every active office link covering jobId. Out-of-vocab statuses are
+  // dropped silently (old desktops never knew about the enum).
   router.post("/sync-job", async (req, res) => {
     try {
       const data = syncJobSchema.parse(req.body);
 
-      const rateLimitKey = `tracking-sync:${data.hostToken.slice(0, 8)}:${req.ip}`;
+      const rateLimitKey = `tracking-sync:${data.hostToken.slice(0, 8)}:${hashIpForRateLimit(req.ip)}`;
       if (await checkRateLimit(rateLimitKey, "tracking-sync", 600, 60)) {
         return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
       }
@@ -506,46 +533,42 @@ export function createTrackingLinksRouter(): Router {
         return res.status(401).json({ error: "Invalid or deactivated host token", code: "INVALID_HOST_TOKEN" });
       }
 
-      // Find every (un-revoked) link in this office whose snapshot includes
-      // the jobId. We pull and filter in JS — same reasoning as `list`.
-      const candidates = await db.select()
-        .from(trackingLinks)
-        .where(and(
-          eq(trackingLinks.officeId, verified.office.id),
-          isNull(trackingLinks.revokedAt),
-        ));
+      const emission = emissionFromLegacyStatus(data.currentStatus, data.statusChangedAt);
+      if (!emission) {
+        // Unmappable status — nothing to do. Don't surface as an error;
+        // older desktops fire-and-forget these.
+        return res.json({ ok: true, updatedLinks: 0 });
+      }
+
+      // Find active office links that cover this jobId.
+      const coverageRows = await db.select({
+        linkId: trackingLinkJobs.trackingLinkId,
+      })
+        .from(trackingLinkJobs)
+        .innerJoin(trackingLinks, eq(trackingLinks.id, trackingLinkJobs.trackingLinkId))
+        .where(
+          and(
+            eq(trackingLinkJobs.jobId, data.jobId),
+            eq(trackingLinks.officeId, verified.office.id),
+            isNull(trackingLinks.revokedAt),
+          ),
+        );
 
       let updatedCount = 0;
-      for (const link of candidates) {
-        const snapshots = snapshotsFromLink(link);
-        const idx = snapshots.findIndex((s) => s.id === data.jobId);
-        if (idx === -1) continue;
-
-        const next = [...snapshots];
-        const existing = next[idx];
-        const history = (existing.history ?? []).slice();
-        if (data.appendHistory) {
-          history.push(data.appendHistory);
-        }
-        next[idx] = {
-          id: existing.id,
-          jobType: data.jobType ?? existing.jobType,
-          currentStatus: data.currentStatus,
-          statusChangedAt: data.statusChangedAt,
-          history,
-        };
-
-        const linkUpdate: Partial<typeof trackingLinks.$inferInsert> = {
-          jobsSnapshot: next,
-          updatedAt: new Date(),
-        };
-        if (typeof data.statusCatalog !== "undefined") {
-          linkUpdate.statusCatalog = data.statusCatalog;
-        }
-        await db.update(trackingLinks)
-          .set(linkUpdate)
-          .where(eq(trackingLinks.id, link.id));
+      for (const row of coverageRows) {
+        await appendEvent(row.linkId, emission);
         updatedCount++;
+      }
+
+      // appendHistory: also translate that if present (older clients
+      // sometimes batch two-state transitions in one call).
+      if (data.appendHistory) {
+        const more = emissionFromLegacyStatus(data.appendHistory.status, data.appendHistory.at);
+        if (more && (more.status !== emission.status || more.occurredAt.getTime() !== emission.occurredAt.getTime())) {
+          for (const row of coverageRows) {
+            await appendEvent(row.linkId, more);
+          }
+        }
       }
 
       res.json({ ok: true, updatedLinks: updatedCount });
@@ -553,7 +576,7 @@ export function createTrackingLinksRouter(): Router {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
       }
-      console.error("[tracking-links] sync-job failed:", error);
+      console.error("[tracking-links] sync-job failed");
       res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
     }
   });
@@ -562,8 +585,13 @@ export function createTrackingLinksRouter(): Router {
 }
 
 /**
- * Public, unauthenticated lookup. Reads strictly from the snapshot — no
- * cross-table joins, no PHI fields.
+ * Public, unauthenticated lookup. Returns ONLY:
+ *   - events: [{ status, label, at }]
+ *   - updatedAt: ISO timestamp
+ *
+ * No office id, no job id, no jobType, no order copy, no notes, no
+ * ETA. Cache-Control no-store. No view-count, no UA capture, no IP
+ * persistence (rate-limit uses a hashed bucket only — see rate-limit.ts).
  */
 export function createPublicTrackRouter(): Router {
   const router = Router();
@@ -580,8 +608,9 @@ export function createPublicTrackRouter(): Router {
         return res.status(404).json({ error: "Link not found" });
       }
 
-      const ipKey = `track-ip:${req.ip}`;
-      if (await checkRateLimit(ipKey, "track-public-ip", 120, 3600)) {
+      // Rate-limit on a hashed IP bucket and a short token prefix.
+      const ipBucket = hashIpForRateLimit(req.ip);
+      if (await checkRateLimit(`track-ip:${ipBucket}`, "track-public-ip", 120, 3600)) {
         return res.status(429).json({ error: "Too many requests" });
       }
       const tokenKey = `track-token:${token.slice(0, 16)}`;
@@ -596,159 +625,33 @@ export function createPublicTrackRouter(): Router {
       const expired = link.expiresAt && link.expiresAt.getTime() < now.getTime();
       if (link.revokedAt || expired) return res.status(404).json({ error: "Link not found" });
 
-      const snapshots = snapshotsFromLink(link);
-      if (snapshots.length === 0) return res.status(404).json({ error: "Link not found" });
+      const events = await db.select({
+        status: trackingLinkEvents.status,
+        occurredAt: trackingLinkEvents.occurredAt,
+      })
+        .from(trackingLinkEvents)
+        .where(eq(trackingLinkEvents.trackingLinkId, link.id))
+        .orderBy(asc(trackingLinkEvents.occurredAt));
 
-      const catalog = catalogFromLink(link);
-      const rawVisible = Array.isArray(link.visibleStatuses) && link.visibleStatuses.length > 0
-        ? (link.visibleStatuses as string[])
-        : DEFAULT_VISIBLE_STATUSES;
-      const timelineStatuses = rawVisible.filter((s) => !SIDE_STATE_STATUSES.has(s));
-
-      const trackedJobs = snapshots.map((j) => {
-        const isDelayed = j.currentStatus === DELAYED_STATUS_ID;
-
-        let effectiveStatus = j.currentStatus;
-        if (isDelayed) {
-          const reversed = (j.history ?? []).slice().reverse();
-          const lastNormal = reversed.find((h) => h.status !== DELAYED_STATUS_ID);
-          effectiveStatus = lastNormal?.status ?? "in_progress";
-        }
-
-        const isVisibleStatus = timelineStatuses.includes(effectiveStatus);
-
-        // Visible-only history (timestamps for the patient page timeline).
-        const history = (j.history ?? [])
-          .filter((h) => timelineStatuses.includes(h.status))
-          .map((h) => ({ status: h.status, label: patientLabelFor(h.status, catalog), at: h.at }));
-
-        // The status the patient should see as their current position on
-        // the timeline. If the job's actual current status is hidden from
-        // them (e.g. office hides "Quality Check" but the job is there),
-        // fall back to the most recent VISIBLE status reached. Without
-        // this, every step renders as pending and the patient sees an
-        // empty timeline.
-        let latestVisibleStatus: string | null = null;
-        if (isVisibleStatus) {
-          latestVisibleStatus = effectiveStatus;
-        } else if (history.length > 0) {
-          latestVisibleStatus = history[history.length - 1].status;
-        }
-        const latestVisibleLabel = latestVisibleStatus
-          ? patientLabelFor(latestVisibleStatus, catalog)
-          : null;
-
-        return {
-          jobType: j.jobType,
-          effectiveStatus,
-          effectiveLabel: patientLabelFor(effectiveStatus, catalog),
-          isVisibleStatus,
-          latestVisibleStatus,
-          latestVisibleLabel,
-          isDelayed,
-          delayedSince: isDelayed ? j.statusChangedAt : null,
-          statusChangedAt: j.statusChangedAt,
-          history,
-        };
-      });
-
-      // Audit + view counter (fire-and-forget).
-      const ip = req.ip || req.socket.remoteAddress || "unknown";
-      const ua = (req.headers["user-agent"] || "").toString().slice(0, 255);
-      setImmediate(async () => {
-        try {
-          await db.insert(trackingLinkViews).values({
-            trackingLinkId: link.id,
-            ipHash: hashIp(ip),
-            userAgent: ua || null,
-          });
-          await db.update(trackingLinks)
-            .set({ viewCount: link.viewCount + 1, lastViewedAt: now })
-            .where(eq(trackingLinks.id, link.id));
-        } catch (e) {
-          console.error("[tracking-links] view audit failed:", e);
-        }
-      });
-
-      const typeCounts = new Map<string, number>();
-      for (const j of snapshots) {
-        typeCounts.set(j.jobType, (typeCounts.get(j.jobType) ?? 0) + 1);
-      }
-      const orderSummary = summarizeOrder(typeCounts);
-
-      // Shared timeline only when every job is at the same effectiveStatus.
-      // Pick the conservative position for the visible timeline: the
-      // EARLIEST latestVisibleStatus across the jobs (lowest index in
-      // visibleStatuses) so we never overstate a job's progress.
-      const distinctEffective = new Set(trackedJobs.map((j) => j.effectiveStatus));
-      let sharedStatus: {
-        id: string;
-        label: string;
-        isVisible: boolean;
-        latestVisibleStatus: string | null;
-        latestVisibleLabel: string | null;
-      } | null = null;
-      if (distinctEffective.size === 1) {
-        let chosen = trackedJobs[0];
-        let chosenIdx = chosen.latestVisibleStatus
-          ? timelineStatuses.indexOf(chosen.latestVisibleStatus)
-          : -1;
-        for (const j of trackedJobs.slice(1)) {
-          const idx = j.latestVisibleStatus
-            ? timelineStatuses.indexOf(j.latestVisibleStatus)
-            : -1;
-          if (idx < chosenIdx || (chosenIdx === -1 && idx >= 0)) {
-            chosen = j;
-            chosenIdx = idx;
-          }
-        }
-        sharedStatus = {
-          id: chosen.effectiveStatus,
-          label: chosen.effectiveLabel,
-          isVisible: chosen.isVisibleStatus,
-          latestVisibleStatus: chosen.latestVisibleStatus,
-          latestVisibleLabel: chosen.latestVisibleLabel,
-        };
-      }
-
-      const anyDelayed = trackedJobs.some((j) => j.isDelayed);
-      const earliestDelayedSince = trackedJobs
-        .map((j) => j.delayedSince)
-        .filter((d): d is string => Boolean(d))
-        .sort()[0] ?? null;
-
-      // Notes timeline. The append-only `notes` array supersedes the
-      // legacy single-string `customNotes` field. If the link pre-dates
-      // the migration (notes empty, customNotes set), surface
-      // customNotes as a single virtual entry timestamped to the
-      // link's last update so existing links don't lose their note on
-      // deploy.
-      const storedNotes = notesFromLink(link);
-      const noteEntries =
-        storedNotes.length > 0
-          ? storedNotes.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-          : link.customNotes && link.customNotes.trim().length > 0
-            ? [{ id: "legacy", content: link.customNotes, createdAt: link.updatedAt.toISOString() }]
-            : [];
+      // Filter out any rows whose status drifted out of the enum (should
+      // be impossible — we validate on write — but defense in depth).
+      const filtered = events
+        .filter((e) => isPatientStatus(e.status))
+        .map((e) => ({
+          status: e.status as PatientStatus,
+          label: labelFor(e.status as PatientStatus),
+          at: e.occurredAt.toISOString(),
+        }));
 
       res.json({
-        orderSummary,
-        jobCount: snapshots.length,
-        sharedStatus,
-        anyDelayed,
-        delayedSince: earliestDelayedSince,
-        visibleStatuses: timelineStatuses.map((id) => ({ id, label: patientLabelFor(id, catalog) })),
-        eta: link.eta ? link.eta.toISOString() : null,
-        // Kept for back-compat with any existing client reading
-        // `notes` as a string; null when we have structured entries
-        // (the new field below takes precedence).
-        notes: storedNotes.length > 0 ? null : link.customNotes ?? null,
-        noteEntries,
-        jobs: trackedJobs,
-        lastUpdated: now.toISOString(),
+        events: filtered,
+        updatedAt: link.updatedAt.toISOString(),
       });
     } catch (error: any) {
-      console.error("[tracking-links] public lookup failed:", error);
+      // Bare error — never log request body or token. The middleware
+      // exclusion in server/index.ts skips body capture for this path,
+      // but be conservative here too.
+      console.error("[track] public lookup failed");
       res.status(404).json({ error: "Link not found" });
     }
   });
@@ -756,33 +659,6 @@ export function createPublicTrackRouter(): Router {
   return router;
 }
 
-function summarizeOrder(typeCounts: Map<string, number>): {
-  copy: string;
-  parts: { jobType: string; count: number }[];
-} {
-  const parts = Array.from(typeCounts.entries()).map(([jobType, count]) => ({ jobType, count }));
-  if (parts.length === 0) return { copy: "your order", parts };
-
-  const friendly = (id: string) => {
-    switch (id) {
-      case "glasses": return "glasses";
-      case "sunglasses": return "sunglasses";
-      case "contacts": return "contacts";
-      case "prescription": return "prescription";
-      default: return id.replace(/_/g, " ");
-    }
-  };
-
-  const totalQty = parts.reduce((acc, p) => acc + p.count, 0);
-  const labels = parts.map((p) => `${p.count > 1 ? `${p.count} ` : ""}${friendly(p.jobType)}`);
-  const list = labels.length === 1
-    ? labels[0]
-    : labels.length === 2
-      ? `${labels[0]} and ${labels[1]}`
-      : `${labels.slice(0, -1).join(", ")}, and ${labels[labels.length - 1]}`;
-
-  return {
-    copy: totalQty === 1 ? `your ${list} order` : `your ${list}`,
-    parts,
-  };
-}
+// Convenience export — keeps the existing import surface stable in
+// `server/portal/index.ts`.
+export { PATIENT_STATUS_VALUES };

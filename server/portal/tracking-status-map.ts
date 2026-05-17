@@ -1,82 +1,80 @@
-// Patient-facing status mapping. Internal IDs (stored on the desktop and
-// synced to otto-web) → friendly, generic labels suitable for the public
-// tracking page. The mapping is intentionally non-clinical and stripped of
-// office-specific terminology so the page stays outside HIPAA scope.
+// Canonical patient-facing status vocabulary. Portal-owned. There is no
+// per-office or per-link label customization: every patient page across
+// every practice renders the same words for the same status id. This is
+// the privacy invariant that lets us reason about what the portal can
+// possibly serve to a public visitor — only entries from this map.
 //
-// One vocabulary across all opticals — there is no per-office or per-link
-// label customization. Patients see the same words regardless of where their
-// order was placed.
+// The desktop translates its rich internal status model (office-custom
+// ids, color, order, label overrides) into one of these enum values
+// before emitting a `(status, occurred_at)` event to the portal.
+// Anything the desktop can't map gets dropped on the desktop side
+// rather than smuggled through as free text.
 
-export const PATIENT_FACING_STATUS_LABELS: Record<string, string> = {
-  job_created: "Order received",
-  ordered: "Sent to lab",
+export type PatientStatus =
+  | "received"
+  | "sent_to_lab"
+  | "in_progress"
+  | "quality_check"
+  | "ready_for_pickup"
+  | "completed"
+  | "delayed"
+  | "cancelled";
+
+export const PATIENT_STATUS_VALUES: readonly PatientStatus[] = [
+  "received",
+  "sent_to_lab",
+  "in_progress",
+  "quality_check",
+  "ready_for_pickup",
+  "completed",
+  "delayed",
+  "cancelled",
+] as const;
+
+export const PATIENT_STATUS_LABELS: Record<PatientStatus, string> = {
+  received: "Order received",
+  sent_to_lab: "Sent to lab",
   in_progress: "In production",
-  delayed: "Delayed",
   quality_check: "Final quality check",
   ready_for_pickup: "Ready for pickup",
   completed: "Picked up",
+  delayed: "Delayed",
   cancelled: "Cancelled",
 };
 
-// Default whitelist surfaced to patients when an office hasn't customized
-// per-link visibility. NOTE: `delayed` is intentionally excluded — it's
-// rendered as a banner above the timeline when active rather than as a
-// permanent timeline step (so patients don't see "Delayed" as a possible
-// future state on every page they open).
-export const DEFAULT_VISIBLE_STATUSES: string[] = [
-  "ordered",
-  "in_progress",
-  "ready_for_pickup",
-];
-
-// `delayed` is a side-state, not a sequential stage. Wherever the renderer
-// builds a timeline, it must filter this out and treat the latest non-
-// delayed status as the "where are we" anchor.
-export const SIDE_STATE_STATUSES: ReadonlySet<string> = new Set(["delayed"]);
-
-export interface StatusCatalogEntry {
-  id: string;
-  label: string;
+export function isPatientStatus(value: unknown): value is PatientStatus {
+  return typeof value === "string" && (PATIENT_STATUS_VALUES as readonly string[]).includes(value);
 }
 
-/**
- * Resolve a status ID to a patient-facing label.
- *
- * Priority:
- *   1. Office's status catalog — set explicitly by the office in
- *      Settings → Tracking Links → "Patient sees". When present, this
- *      wins so the office owns its own patient-facing voice. Office is
- *      responsible for keeping these generic / non-PHI (UI nudges them
- *      and the field is length-capped server-side).
- *   2. Static `PATIENT_FACING_STATUS_LABELS` — Otto's curated default
- *      for every standard workflow stage. Used when the office hasn't
- *      customized that status.
- *   3. Title-case fallback for unknown IDs.
- *
- * The desktop's `buildStatusCatalog` only ships catalog entries the
- * office has explicitly customized OR office-custom IDs (the ones not
- * in our static map). That keeps the patient page on Otto's friendly
- * defaults out of the box, while still letting offices override.
- */
-export function patientLabelFor(
-  statusId: string,
-  catalog?: StatusCatalogEntry[] | null,
-): string {
-  if (Array.isArray(catalog)) {
-    const hit = catalog.find((c) => c && c.id === statusId);
-    if (hit && typeof hit.label === "string" && hit.label.trim().length > 0) {
-      return hit.label.trim();
-    }
-  }
-  const builtin = PATIENT_FACING_STATUS_LABELS[statusId];
-  if (builtin) return builtin;
-  return toTitleCase(statusId);
+export function labelFor(status: PatientStatus): string {
+  return PATIENT_STATUS_LABELS[status];
 }
 
-function toTitleCase(value: string): string {
-  return value
-    .replace(/_/g, " ")
-    .split(" ")
-    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ""))
-    .join(" ");
+// Best-effort mapping from the old free-form status ids the desktop used
+// to send (and the values currently sitting in legacy tracking_links rows)
+// onto the new canonical enum. Used by the 0027 cleanup script when
+// rewriting legacy snapshot history into events, and by the legacy-
+// payload compatibility shim in the create/sync endpoints. Anything not
+// in this map is dropped — we don't guess.
+export const LEGACY_STATUS_ID_TO_ENUM: Record<string, PatientStatus> = {
+  job_created: "received",
+  received: "received",
+  ordered: "sent_to_lab",
+  sent_to_lab: "sent_to_lab",
+  in_progress: "in_progress",
+  in_production: "in_progress",
+  quality_check: "quality_check",
+  ready_for_pickup: "ready_for_pickup",
+  ready: "ready_for_pickup",
+  completed: "completed",
+  picked_up: "completed",
+  delivered: "completed",
+  delayed: "delayed",
+  cancelled: "cancelled",
+  canceled: "cancelled",
+};
+
+export function legacyStatusToEnum(raw: unknown): PatientStatus | null {
+  if (typeof raw !== "string") return null;
+  return LEGACY_STATUS_ID_TO_ENUM[raw.trim().toLowerCase()] ?? null;
 }
