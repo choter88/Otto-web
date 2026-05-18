@@ -328,6 +328,13 @@ export const portalOffices = pgTable("portal_offices", {
   // Dunning stage tracking: which past-due notification stages have fired ("day1", "day3", "day5").
   // Cleared when subscription returns to active (pastDueAt cleared).
   lastPastDueNotifiedStage: text("last_past_due_notified_stage"),
+  // Per-status synonym choice for the patient-facing tracking page. Maps
+  // each PatientStatus enum value to an integer index into the synonym
+  // list defined in server/portal/tracking-status-map.ts. Defaults to
+  // index 0 (canonical) for any status not present. Single small int
+  // per status — no free text reaches the portal.
+  // Shape: { received: 0, sent_to_lab: 1, in_progress: 2, ... }
+  trackingLabelChoices: jsonb("tracking_label_choices").default({}).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

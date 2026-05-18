@@ -13,9 +13,11 @@ import {
 } from "@shared/schema";
 import {
   PATIENT_STATUS_VALUES,
+  PATIENT_STATUS_SYNONYMS,
   isPatientStatus,
   labelFor,
   legacyStatusToEnum,
+  normalizeLabelChoices,
   type PatientStatus,
 } from "./tracking-status-map";
 
@@ -192,6 +194,14 @@ const eventSchema = z.object({
   // is dropped on that side rather than smuggled through as free text.
   status: z.string().min(1).max(32),
   occurredAt: z.string().datetime(),
+  // Target a specific link. The desktop owns per-link visibility config
+  // and fans out across covering links itself, calling once per link
+  // so per-link gating works.
+  linkId: z.string().uuid().optional(),
+  // Legacy fallback for older desktops that send jobId instead.
+  // When linkId is absent and jobId is present, the portal fans out to
+  // every active office link covering jobId.
+  jobId: z.string().min(1).max(64).optional(),
 }).strict();
 
 // Legacy /sync-job payload — kept verbatim so older desktops still
@@ -460,6 +470,79 @@ export function createTrackingLinksRouter(): Router {
     res.status(204).end();
   });
 
+  // GET /license/v1/tracking-links/label-options
+  // Returns the canonical synonym lists. The desktop renders these as
+  // the office-settings picker UI. No host-token required — the list
+  // is identical for every office and contains no PHI.
+  router.get("/label-options", (_req, res) => {
+    res.set("Cache-Control", "public, max-age=3600");
+    res.json({
+      statuses: PATIENT_STATUS_VALUES.map((id) => ({
+        id,
+        synonyms: PATIENT_STATUS_SYNONYMS[id],
+      })),
+    });
+  });
+
+  // GET /license/v1/tracking-links/label-choices
+  // Read the office's current per-status synonym selection. Host-token-
+  // authed. Returns { choices: { received: 0, in_progress: 2, ... } }.
+  router.post("/label-choices", async (req, res) => {
+    try {
+      const data = z.object({ hostToken: z.string().min(1) }).strict().parse(req.body);
+      const verified = await verifyHostToken(data.hostToken);
+      if (!verified) {
+        return res.status(401).json({ error: "Invalid or deactivated host token", code: "INVALID_HOST_TOKEN" });
+      }
+      const [office] = await db.select({ choices: portalOffices.trackingLabelChoices })
+        .from(portalOffices)
+        .where(eq(portalOffices.id, verified.office.id));
+      res.json({ choices: (office?.choices ?? {}) as Record<string, number> });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
+      }
+      console.error("[tracking-links] label-choices read failed");
+      res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
+    }
+  });
+
+  // PATCH /license/v1/tracking-links/label-choices
+  // Write the office's per-status synonym selection. Body is a
+  // { status: index } map; indices outside the synonym range are
+  // dropped server-side (defensive — desktop UI should never send them).
+  router.patch("/label-choices", async (req, res) => {
+    try {
+      const data = z.object({
+        hostToken: z.string().min(1),
+        choices: z.record(z.string(), z.number().int()),
+      }).strict().parse(req.body);
+
+      const rateLimitKey = `tracking-labels:${data.hostToken.slice(0, 8)}:${hashIpForRateLimit(req.ip)}`;
+      if (await checkRateLimit(rateLimitKey, "tracking-labels", 30, 60)) {
+        return res.status(429).json({ error: "Too many requests", code: "RATE_LIMITED" });
+      }
+
+      const verified = await verifyHostToken(data.hostToken);
+      if (!verified) {
+        return res.status(401).json({ error: "Invalid or deactivated host token", code: "INVALID_HOST_TOKEN" });
+      }
+
+      const normalized = normalizeLabelChoices(data.choices);
+      await db.update(portalOffices)
+        .set({ trackingLabelChoices: normalized })
+        .where(eq(portalOffices.id, verified.office.id));
+
+      res.json({ choices: normalized });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
+      }
+      console.error("[tracking-links] label-choices write failed");
+      res.status(500).json({ error: "Internal server error", code: "INTERNAL_ERROR" });
+    }
+  });
+
   // POST /license/v1/tracking-links/events — new-style event append.
   // The desktop maps its internal status to the canonical enum locally,
   // then posts (status, occurredAt) here. Idempotent on the unique
@@ -481,11 +564,9 @@ export function createTrackingLinksRouter(): Router {
       if (!isPatientStatus(data.status)) {
         return res.status(400).json({ error: "status must be a known enum value", code: "VALIDATION_ERROR" });
       }
-
-      // Optional: target a specific link by jobId in the body. We
-      // accept the new endpoint via `?linkId=` or by jobId resolution.
-      const linkId = typeof (req.query.linkId) === "string" ? String(req.query.linkId) : null;
-      const jobId = typeof (req.body?.jobId) === "string" ? String(req.body.jobId) : null;
+      if (!data.linkId && !data.jobId) {
+        return res.status(400).json({ error: "linkId or jobId is required", code: "VALIDATION_ERROR" });
+      }
 
       const candidates = await db.select()
         .from(trackingLinks)
@@ -496,10 +577,10 @@ export function createTrackingLinksRouter(): Router {
 
       let updated = 0;
       for (const link of candidates) {
-        if (linkId && link.id !== linkId) continue;
-        if (jobId) {
+        if (data.linkId && link.id !== data.linkId) continue;
+        if (data.jobId) {
           const coverage = await jobIdsForLink(link.id);
-          if (!coverage.includes(jobId)) continue;
+          if (!coverage.includes(data.jobId)) continue;
         }
         await appendEvent(link.id, { status: data.status as PatientStatus, occurredAt: new Date(data.occurredAt) });
         updated++;
@@ -625,6 +706,14 @@ export function createPublicTrackRouter(): Router {
       const expired = link.expiresAt && link.expiresAt.getTime() < now.getTime();
       if (link.revokedAt || expired) return res.status(404).json({ error: "Link not found" });
 
+      // Look up the office's per-status synonym choice (single small
+      // integer per status, stored on the office record). Used only to
+      // pick from a fixed synonym list — no free-text leakage.
+      const [office] = await db.select({ choices: portalOffices.trackingLabelChoices })
+        .from(portalOffices)
+        .where(eq(portalOffices.id, link.officeId));
+      const choices = (office?.choices ?? {}) as Record<string, unknown>;
+
       const events = await db.select({
         status: trackingLinkEvents.status,
         occurredAt: trackingLinkEvents.occurredAt,
@@ -639,7 +728,7 @@ export function createPublicTrackRouter(): Router {
         .filter((e) => isPatientStatus(e.status))
         .map((e) => ({
           status: e.status as PatientStatus,
-          label: labelFor(e.status as PatientStatus),
+          label: labelFor(e.status as PatientStatus, choices),
           at: e.occurredAt.toISOString(),
         }));
 

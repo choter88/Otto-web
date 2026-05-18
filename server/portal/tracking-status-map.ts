@@ -31,23 +31,72 @@ export const PATIENT_STATUS_VALUES: readonly PatientStatus[] = [
   "cancelled",
 ] as const;
 
-export const PATIENT_STATUS_LABELS: Record<PatientStatus, string> = {
-  received: "Order received",
-  sent_to_lab: "Sent to lab",
-  in_progress: "In production",
-  quality_check: "Final quality check",
-  ready_for_pickup: "Ready for pickup",
-  completed: "Picked up",
-  delayed: "Delayed",
-  cancelled: "Cancelled",
+// Finite synonyms per status. The office picks ONE index per status from
+// settings; the patient page renders the chosen synonym. Index 0 is the
+// canonical label and the fallback when an office hasn't picked or
+// picked an out-of-range value. Adding a synonym is additive (existing
+// stored indices stay valid). Removing a synonym requires migrating
+// affected offices first — don't shorten lists casually.
+export const PATIENT_STATUS_SYNONYMS: Record<PatientStatus, readonly string[]> = {
+  received: ["Order received", "We've got your order", "Order placed"],
+  sent_to_lab: ["Sent to lab", "At the lab", "With the lab"],
+  in_progress: ["In production", "Being made", "Crafting your order"],
+  quality_check: ["Final quality check", "Quality check", "Final inspection"],
+  ready_for_pickup: ["Ready for pickup", "Ready to collect", "Ready for you"],
+  completed: ["Picked up", "Order complete", "All done"],
+  delayed: ["Delayed", "Running late", "Held up"],
+  cancelled: ["Cancelled", "Order cancelled", "No longer in progress"],
 };
+
+// Canonical (index-0) labels, kept as a Record for ergonomic lookup when
+// the caller doesn't care about office choice.
+export const PATIENT_STATUS_LABELS: Record<PatientStatus, string> = Object.fromEntries(
+  (PATIENT_STATUS_VALUES as readonly PatientStatus[]).map((s) => [s, PATIENT_STATUS_SYNONYMS[s][0]]),
+) as Record<PatientStatus, string>;
 
 export function isPatientStatus(value: unknown): value is PatientStatus {
   return typeof value === "string" && (PATIENT_STATUS_VALUES as readonly string[]).includes(value);
 }
 
-export function labelFor(status: PatientStatus): string {
-  return PATIENT_STATUS_LABELS[status];
+/**
+ * Resolve the patient-facing label for a status, given the office's
+ * stored per-status synonym choice (typically `office.trackingLabelChoices`).
+ *
+ * - choices missing or not an object → canonical label
+ * - choice for this status missing or out of range → canonical label
+ *
+ * The caller doesn't need to validate choices; defensive normalization
+ * happens here. No free-text path: the choice is an integer index into
+ * a fixed synonym list defined in this file.
+ */
+export function labelFor(status: PatientStatus, choices?: Record<string, unknown> | null): string {
+  const synonyms = PATIENT_STATUS_SYNONYMS[status];
+  if (choices && typeof choices === "object") {
+    const raw = (choices as Record<string, unknown>)[status];
+    const idx = typeof raw === "number" && Number.isInteger(raw) ? raw : -1;
+    if (idx >= 0 && idx < synonyms.length) return synonyms[idx];
+  }
+  return synonyms[0];
+}
+
+/**
+ * Validate and normalize a label-choice payload coming from the desktop.
+ * Drops unknown statuses and clamps out-of-range indices. Returns a fresh
+ * object — the desktop is the source of truth for what choices it sent,
+ * we just persist what's valid.
+ */
+export function normalizeLabelChoices(raw: unknown): Record<PatientStatus, number> {
+  const out = {} as Record<PatientStatus, number>;
+  if (!raw || typeof raw !== "object") return out;
+  const obj = raw as Record<string, unknown>;
+  for (const status of PATIENT_STATUS_VALUES) {
+    const v = obj[status];
+    if (typeof v !== "number" || !Number.isInteger(v)) continue;
+    const max = PATIENT_STATUS_SYNONYMS[status].length - 1;
+    if (v < 0 || v > max) continue;
+    out[status] = v;
+  }
+  return out;
 }
 
 // Best-effort mapping from the old free-form status ids the desktop used
