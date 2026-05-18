@@ -23,7 +23,7 @@ Preferred communication style: Simple, everyday language.
 
 ### Data Storage Architecture
 - **Database**: PostgreSQL (via Neon Serverless) with Drizzle ORM for type-safe queries and drizzle-kit for migrations.
-- **Core App Data Models**: `users`, `offices`, `jobs`, `archived_jobs`, `job_comments`, `comment_reads`, `job_status_history`, `notification_rules`, `notifications`, `admin_audit_logs`, `sms_opt_ins`, `sms_logs`, `job_flags`, `phi_access_logs`, `job_analytics`, `platform_analytics`, `invitations`, `join_requests`, `tracking_links`, `tracking_link_views`.
+- **Core App Data Models**: `users`, `offices`, `jobs`, `archived_jobs`, `job_comments`, `comment_reads`, `job_status_history`, `notification_rules`, `notifications`, `admin_audit_logs`, `sms_opt_ins`, `sms_logs`, `job_flags`, `phi_access_logs`, `job_analytics`, `platform_analytics`, `invitations`, `join_requests`, `tracking_links`, `tracking_link_events`, `tracking_link_jobs`.
 - **Portal Data Models**:
   - `portal_users` — portal accounts; fields: `email`, `password_hash`, `first_name`, `last_name`, `email_verified_at`, `email_verification_token_hash/expires_at`, `password_reset_token_hash/expires_at`, `first_trial_at` (set once to prevent trial-reset exploit)
   - `portal_offices` — licensed offices; billing fields: `subscription_status`, `trial_ends_at`, `stripe_customer_id`, `stripe_subscription_id`, `card_expiry_notified_at`, `last_past_due_notified_stage` (dunning dedup); seat fields: `client_slots` (default 1), `tablet_slots` (default 0), `tablet_addon_enabled`
@@ -42,7 +42,7 @@ Preferred communication style: Simple, everyday language.
   - `rate_limit_log` — IP-based rate limiting records for portal API endpoints
 - **Schema Design Principles**: UUID primary keys, timestamps, JSONB for flexible data, foreign key relationships with CASCADE deletes, and varchar for extensible value sets.
 - **Status Workflow**: Jobs progress through defined states from `job_created` to `completed` or `cancelled`, with `Job Created` always first and `Completed` always last.
-- **Migration Files**: 26 migration SQL files in `/migrations/` (0002–0026); schema is the source of truth — use `npx drizzle-kit push --force` to sync. `drizzle-kit check` has known false-positive "Everything's fine" responses; always verify by checking DB directly after push.
+- **Migration Files**: 27 migration SQL files in `/migrations/` (0002–0027); schema is the source of truth — use `npx drizzle-kit push --force` to sync. `drizzle-kit check` has known false-positive "Everything's fine" responses; always verify by checking DB directly after push. Note: drizzle-kit push may prompt interactively when tables are created/dropped — apply migration SQL directly via `psql "$DATABASE_URL"` to avoid this.
 
 ### Real-Time Features
 - **WebSocket Integration**: Express-integrated WebSocket server for real-time updates with session-based authentication.
