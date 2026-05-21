@@ -359,6 +359,36 @@ export const portalActivationCodes = pgTable("portal_activation_codes", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+// Client recovery tokens. Each Client computer (a staff terminal that
+// connects to the office's Host over LAN) holds an opaque long-lived
+// recovery token issued by the Host at first pairing. When the Host
+// is replaced and the Client's stored hostUrl/fingerprint goes stale,
+// the Client uses this token to query the portal for the new Host's
+// discovery info — automatically, no portal login required.
+//
+// Storage model: the token plaintext is shown ONCE in the issue
+// response and forwarded straight to the Client; the portal keeps
+// only the SHA256 hash. Lookups hash the incoming token and compare.
+// Office admins (and the Client's "Uninstall and remove from
+// account" flow) revoke by setting `revoked_at`.
+export const portalClientRecoveries = pgTable("portal_client_recoveries", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: "cascade" }).notNull(),
+  tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+  // Optional label so the office's device list can show which Client
+  // a row belongs to ("Front desk Mac mini" etc.) — provided by the
+  // Host at issue time.
+  label: varchar("label", { length: 120 }),
+  // Audit fields.
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  lastUsedAt: timestamp("last_used_at"),
+  revokedAt: timestamp("revoked_at"),
+}, (table) => ({
+  officeIdx: index("portal_client_recoveries_office_idx").on(table.officeId),
+}));
+
+export type PortalClientRecovery = typeof portalClientRecoveries.$inferSelect;
+
 export const portalHosts = pgTable("portal_hosts", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
   officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: 'cascade' }).notNull(),

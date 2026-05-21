@@ -10,6 +10,7 @@ import { createSuperAdminRouter } from "./super-admin";
 import { createSeatsRouter } from "./seats";
 import { createTrackingLinksRouter, createPublicTrackRouter } from "./tracking-links";
 import { createFeatureFlagsRouter } from "./feature-flags";
+import { createClientRecoveryRouter } from "./client-recovery";
 import { storage } from "../storage";
 
 export function mountPortalRoutes(app: any) {
@@ -62,4 +63,8 @@ export function mountPortalRoutes(app: any) {
   // Server-side feature flag check for the desktop spotlight system —
   // host-token-authed, returns the enabled-feature ids for this office.
   app.use("/license/v1/feature-flags", createFeatureFlagsRouter());
+  // Client-recovery: issuance + lookup + revocation. Issue and revoke
+  // are host-token-authed; lookup is public (recovery token IS the
+  // credential) so a stranded Client can recover without staff login.
+  app.use("/license/v1/client-recovery", createClientRecoveryRouter());
 }
