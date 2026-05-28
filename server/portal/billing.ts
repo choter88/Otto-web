@@ -392,15 +392,21 @@ export function createBillingRouter(): Router {
         // Embedded mode uses return_url (full redirect after completion) in place of success_url/cancel_url.
         return_url: `${origin}/portal/billing?session_id={CHECKOUT_SESSION_ID}`,
         client_reference_id: officeId,
-        // If the user abandons checkout, Stripe will email them a recovery link
-        // to a fresh hosted session (standard Stripe feature, no extra code).
-        after_expiration: {
+      };
+
+      // If the user abandons checkout, Stripe will email them a recovery link
+      // to a fresh hosted session (standard Stripe feature, no extra code).
+      // NOTE: Stripe rejects after_expiration.recovery when combined with
+      // subscription_data.trial_end, so only enable recovery when there is no
+      // active trial (i.e. we aren't passing trial_end above).
+      if (!trialStillActive) {
+        sessionParams.after_expiration = {
           recovery: {
             enabled: true,
             allow_promotion_codes: true,
           },
-        },
-      };
+        };
+      }
 
       const session = await retryStripeCall(() =>
         stripe.checkout.sessions.create(sessionParams),
