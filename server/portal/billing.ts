@@ -341,8 +341,24 @@ export function createBillingRouter(): Router {
 
       const stripe = getStripe();
 
-      // Create or retrieve Stripe customer
+      // Create or retrieve Stripe customer. A stored customer ID can become
+      // unusable if it was created under a different Stripe mode (e.g. a test-mode
+      // customer that survives into live after switching keys) or was deleted in
+      // the dashboard. Reusing such an ID makes checkout.sessions.create fail with
+      // "No such customer". Verify it resolves in the current mode; drop it if not.
       let customerId = office.stripeCustomerId;
+      if (customerId) {
+        try {
+          const existing = await retryStripeCall(() => stripe.customers.retrieve(customerId!));
+          if ("deleted" in existing && existing.deleted) customerId = null;
+        } catch (err) {
+          if (err instanceof Stripe.errors.StripeError && err.code === "resource_missing") {
+            customerId = null;
+          } else {
+            throw err;
+          }
+        }
+      }
       if (!customerId) {
         const customer = await retryStripeCall(() =>
           stripe.customers.create(
