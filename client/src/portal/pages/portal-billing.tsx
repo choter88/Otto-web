@@ -307,6 +307,13 @@ export default function PortalBilling() {
 
   async function startCheckout() {
     if (!office) return;
+    // Don't create a checkout session we can't render. Without a publishable key
+    // (config 503 / not set), the embedded checkout can't mount and the page
+    // would silently blank after the plan picker hides. Fail loudly instead.
+    if (!configQuery.data?.publishableKey) {
+      setError("Payments aren't fully set up yet. Please refresh and try again — if this keeps happening, contact support.");
+      return;
+    }
     setLoading("checkout");
     setError(null);
     try {
@@ -480,6 +487,25 @@ export default function PortalBilling() {
                 >
                   <EmbeddedCheckout />
                 </EmbeddedCheckoutProvider>
+              </div>
+            </div>
+          )}
+
+          {/* Session created but Stripe.js couldn't load (e.g. publishable key
+              not configured). Surface it instead of leaving a blank page. */}
+          {checkoutClientSecret && !stripePromise && (
+            <div className="flex items-start gap-2.5 rounded-lg bg-red-50 border border-red-200 px-4 py-3">
+              <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <p className="text-xs text-red-600">Couldn't load the secure payment form. Please refresh the page and try again. If this keeps happening, contact support.</p>
+                <button
+                  type="button"
+                  onClick={cancelCheckout}
+                  className="mt-2 text-xs font-medium text-red-700 underline"
+                  data-testid="button-checkout-back"
+                >
+                  Back
+                </button>
               </div>
             </div>
           )}
