@@ -23,7 +23,7 @@ Portal (React)                    Desktop App (Electron)
 +------------------------------------------+
     |
     v
-  PostgreSQL (Neon serverless / Replit DB)
+  PostgreSQL (Replit DB)
 ```
 
 ## Tech Stack
@@ -32,7 +32,7 @@ Portal (React)                    Desktop App (Electron)
 - **Server:** Express + TypeScript
 - **Client:** React + Vite + Tailwind CSS + shadcn/ui (Radix primitives)
 - **ORM:** Drizzle ORM (PostgreSQL)
-- **Database:** Neon serverless PostgreSQL (or Replit's PostgreSQL)
+- **Database:** Replit PostgreSQL (node-postgres `pg` driver)
 - **Payments:** Stripe (subscriptions, checkout, billing portal)
 - **Routing:** Wouter (client-side)
 - **State:** TanStack Query (React Query)
@@ -55,7 +55,7 @@ Build output: `dist/public/` (client), `dist/index.js` (server bundle).
 ```
 server/
   index.ts              # Entry point — middleware, route mounting, server start
-  db.ts                 # Drizzle + Neon pool setup
+  db.ts                 # Drizzle + node-postgres (pg) pool setup
   auth.ts               # Main app auth (Passport.js, scrypt, sessions)
   routes.ts             # Main app API routes (/api/*)
   storage.ts            # Database query layer (CRUD operations)
