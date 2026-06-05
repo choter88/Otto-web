@@ -22,7 +22,7 @@ Preferred communication style: Simple, everyday language.
 - **Core Functionality**: Supports custom job types, statuses, and destinations (removed hardcoded enum validation); includes endpoints for flagging jobs as important and generating AI summaries; implements export data feature for desktop-compatible migration snapshots (otto-snapshot format v1); handles duplicate tray number prevention.
 
 ### Data Storage Architecture
-- **Database**: PostgreSQL (via Neon Serverless) with Drizzle ORM for type-safe queries and drizzle-kit for migrations.
+- **Database**: Replit PostgreSQL with Drizzle ORM for type-safe queries and drizzle-kit for migrations.
 - **Core App Data Models**: `users`, `offices`, `jobs`, `archived_jobs`, `job_comments`, `comment_reads`, `job_status_history`, `notification_rules`, `notifications`, `admin_audit_logs`, `sms_opt_ins`, `sms_logs`, `job_flags`, `phi_access_logs`, `job_analytics`, `platform_analytics`, `invitations`, `join_requests`, `tracking_links`, `tracking_link_events`, `tracking_link_jobs`.
 - **Portal Data Models**:
   - `portal_users` — portal accounts; fields: `email`, `password_hash`, `first_name`, `last_name`, `email_verified_at`, `email_verification_token_hash/expires_at`, `password_reset_token_hash/expires_at`, `first_trial_at` (set once to prevent trial-reset exploit)
@@ -100,6 +100,6 @@ Preferred communication style: Simple, everyday language.
 
 ## External Dependencies
 - **SMS Integration**: Twilio (via Replit Connectors API) for job notifications and reminders.
-- **Database**: Neon PostgreSQL (serverless with connection pooling).
+- **Database**: Replit PostgreSQL (node-postgres `pg` connection pooling).
 - **Session Management**: PostgreSQL session store (`connect-pg-simple`).
 - **AI Integration**: OpenAI (via Replit AI Integrations) for AI-generated job summaries.
