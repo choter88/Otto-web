@@ -575,6 +575,7 @@ export function createLicensingRouter(): Router {
         },
       });
     } catch (error: any) {
+      console.error("[checkin] handler threw:", error);
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message, code: "VALIDATION_ERROR" });
       }
