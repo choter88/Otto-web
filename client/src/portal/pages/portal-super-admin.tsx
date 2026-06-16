@@ -590,6 +590,14 @@ const FEATURE_LABELS: Record<string, string> = {
   // give them friendly labels here.
   tablet_view_changed: "Tablet: View Changed",
   tablet_status_changed: "Tablet: Status Changed",
+  // Order-sheet automation (PDF watcher → parsed job)
+  order_sheet_ingested: "Order Sheet: Ingested",
+  order_sheet_review_completed: "Order Sheet: Review Completed",
+  order_sheet_learning_reset: "Order Sheet: Learning Reset",
+  order_sheet_auto_print_triggered: "Order Sheet: Auto-Printed",
+  // User-uploaded job attachments (insurance cards, Rx scans, etc.)
+  attachment_uploaded: "Attachment Uploaded",
+  attachment_deleted: "Attachment Deleted",
 };
 
 function featureLabel(key: string): string {

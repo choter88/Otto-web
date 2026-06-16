@@ -53,6 +53,11 @@ const checkinMetricsSchema = z.object({
   clientCount: z.number().int().min(0).optional(),
   tabletCount: z.number().int().min(0).optional(),
   platform: z.string().max(20).optional(),
+  // Adoption / capacity signals for Otto's two attachment categories.
+  // Optional — older hosts don't send them; zod strips unknowns by
+  // default so the field must be declared here to survive parsing.
+  orderSheetImports: z.number().int().min(0).optional(),
+  jobAttachments: z.number().int().min(0).optional(),
   dailyActivity: z.array(dailyActivitySchema).max(30).optional(),
   rawEvents: z.array(rawEventSchema).max(5000).optional(),
 }).optional();
