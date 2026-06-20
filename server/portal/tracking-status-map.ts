@@ -48,12 +48,6 @@ export const PATIENT_STATUS_SYNONYMS: Record<PatientStatus, readonly string[]> =
   cancelled: ["Cancelled", "Order cancelled", "No longer in progress"],
 };
 
-// Canonical (index-0) labels, kept as a Record for ergonomic lookup when
-// the caller doesn't care about office choice.
-export const PATIENT_STATUS_LABELS: Record<PatientStatus, string> = Object.fromEntries(
-  (PATIENT_STATUS_VALUES as readonly PatientStatus[]).map((s) => [s, PATIENT_STATUS_SYNONYMS[s][0]]),
-) as Record<PatientStatus, string>;
-
 export function isPatientStatus(value: unknown): value is PatientStatus {
   return typeof value === "string" && (PATIENT_STATUS_VALUES as readonly string[]).includes(value);
 }

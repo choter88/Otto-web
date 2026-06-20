@@ -6,9 +6,6 @@ import { logError } from "./error-logger";
 import { mountPortalRoutes } from "./portal";
 import { mountDownloadRoutes } from "./downloads";
 import { cleanupRateLimitLog } from "./rate-limit";
-// NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
-// import { setupWebSocket } from "./websocket";
-// import { startBackgroundJobs } from "./background-jobs";
 
 const app = express();
 const isProduction = process.env.NODE_ENV === "production";
@@ -183,9 +180,6 @@ startupTimer.unref();
     mountDownloadRoutes(app);
     mountPortalRoutes(app);
     const { sessionMiddleware: _sessionMiddleware } = registerRoutes(app, httpServer);
-
-    // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
-    // setupWebSocket(httpServer, sessionMiddleware);
 
     app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
       const status = err.status || err.statusCode || 500;

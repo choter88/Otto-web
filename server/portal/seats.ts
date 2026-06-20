@@ -6,7 +6,7 @@ import { portalOfficeAdmins, portalOffices } from "@shared/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import { portalAuthMiddleware } from "./auth";
 import { retryStripeCall, stripeErrorResponse } from "./stripe-helpers";
-import { calculateMonthlyPrice, getAdditionalClientCount, seatPriceImpact, MAX_SEATS_PER_TYPE } from "./pricing";
+import { calculateMonthlyPrice, getAdditionalClientCount, SEAT_PRICE_CENTS, MAX_SEATS_PER_TYPE } from "./pricing";
 
 function stripeEnv() {
   const liveKey = (process.env.STRIPE_SECRET_KEY_LIVE || "").trim();
@@ -181,7 +181,7 @@ export function createSeatsRouter(): Router {
         clientSlots: updated.clientSlots,
         tabletSlots: updated.tabletSlots,
         monthlyPriceCents: updated.monthlyPriceCents,
-        priceImpact: seatPriceImpact() * data.quantity,
+        priceImpact: SEAT_PRICE_CENTS * data.quantity,
       });
     } catch (error: any) {
       if (error instanceof z.ZodError) {
@@ -250,7 +250,7 @@ export function createSeatsRouter(): Router {
         clientSlots: updated.clientSlots,
         tabletSlots: updated.tabletSlots,
         monthlyPriceCents: updated.monthlyPriceCents,
-        priceImpact: -(seatPriceImpact() * data.quantity),
+        priceImpact: -(SEAT_PRICE_CENTS * data.quantity),
       };
 
       // Note: we don't disconnect active sessions when seats are removed.

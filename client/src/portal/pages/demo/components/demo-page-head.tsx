@@ -44,7 +44,3 @@ export function SubAccent({ children }: { children: ReactNode }) {
 export function SubDanger({ children }: { children: ReactNode }) {
   return <span className="text-red-600 dark:text-red-400 font-medium">{children}</span>;
 }
-
-export function SubSuccess({ children }: { children: ReactNode }) {
-  return <span className="text-otto-emerald font-medium">{children}</span>;
-}

@@ -10,7 +10,7 @@
  */
 
 const BASE_PRICE_CENTS = 4000; // $40.00
-const SEAT_PRICE_CENTS = 1000; // $10.00
+export const SEAT_PRICE_CENTS = 1000; // $10.00
 export const MAX_SEATS_PER_TYPE = 30; // Safety cap to protect against accidental over-charge
 
 /**
@@ -31,11 +31,4 @@ export function calculateMonthlyPrice(
 ): number {
   const additionalClients = getAdditionalClientCount(clientSlots);
   return BASE_PRICE_CENTS + additionalClients * SEAT_PRICE_CENTS + tabletSlots * SEAT_PRICE_CENTS;
-}
-
-/**
- * Returns the per-seat price in cents for adding/removing one seat.
- */
-export function seatPriceImpact(): number {
-  return SEAT_PRICE_CENTS;
 }

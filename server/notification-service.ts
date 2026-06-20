@@ -1,12 +1,12 @@
 import type { Job, User, JobComment, NotificationRule } from "@shared/schema";
-import type { IStorage } from "./storage";
+import type { DatabaseStorage } from "./storage";
 import { broadcastToUser } from "./websocket";
 
 export async function notifyJobStatusChange(
   job: Job,
   oldStatus: string,
   changedBy: User,
-  storage: IStorage
+  storage: DatabaseStorage
 ): Promise<void> {
   try {
     console.log(`[notifyJobStatusChange] Starting notification for job ${job.id} (${job.orderId})`);
@@ -69,7 +69,7 @@ export async function notifyNewComment(
   job: Job,
   comment: JobComment,
   author: User,
-  storage: IStorage
+  storage: DatabaseStorage
 ): Promise<void> {
   try {
     const officeUsers = await storage.getUsersInOffice(job.officeId);
@@ -116,7 +116,7 @@ export async function notifyNewComment(
 export async function notifyOverdueJob(
   job: Job,
   rule: NotificationRule,
-  storage: IStorage
+  storage: DatabaseStorage
 ): Promise<void> {
   try {
     const officeUsers = await storage.getUsersInOffice(job.officeId);

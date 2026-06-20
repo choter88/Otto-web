@@ -387,8 +387,6 @@ export const portalClientRecoveries = pgTable("portal_client_recoveries", {
   officeIdx: index("portal_client_recoveries_office_idx").on(table.officeId),
 }));
 
-export type PortalClientRecovery = typeof portalClientRecoveries.$inferSelect;
-
 export const portalHosts = pgTable("portal_hosts", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
   officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: 'cascade' }).notNull(),
@@ -530,10 +528,7 @@ export const trackingLinksRelations = relations(trackingLinks, ({ many, one }) =
   office: one(portalOffices, { fields: [trackingLinks.officeId], references: [portalOffices.id] }),
 }));
 
-export type TrackingLink = typeof trackingLinks.$inferSelect;
 export type InsertTrackingLink = typeof trackingLinks.$inferInsert;
-export type TrackingLinkEvent = typeof trackingLinkEvents.$inferSelect;
-export type TrackingLinkJob = typeof trackingLinkJobs.$inferSelect;
 
 // Portal relations
 export const portalUserRelations = relations(portalUsers, ({ many }) => ({
@@ -586,18 +581,6 @@ export const portalAccessRequestRelations = relations(portalAccessRequests, ({ o
   }),
 }));
 
-// Portal insert schemas
-export const insertPortalUserSchema = createInsertSchema(portalUsers).omit({
-  id: true,
-  createdAt: true,
-});
-
-export const insertPortalOfficeSchema = createInsertSchema(portalOffices).omit({
-  id: true,
-  createdAt: true,
-  status: true,
-});
-
 export const portalIdempotencyCache = pgTable("portal_idempotency_cache", {
   key: varchar("key", { length: 255 }).primaryKey(),
   responseJson: text("response_json").notNull(),
@@ -632,8 +615,6 @@ export const portalOfficeDailyActivity = pgTable("portal_office_daily_activity",
   officeDateIdx: uniqueIndex("portal_office_daily_activity_office_date_idx").on(table.officeId, table.date),
 }));
 
-export type PortalOfficeDailyActivity = typeof portalOfficeDailyActivity.$inferSelect;
-
 // Raw usage events from desktop apps (hashed userIds, 30-day retention).
 // `source` distinguishes the originating UI ("app" = desktop host/client,
 // "tablet" = lab tablet) so super-admin can split tablet activity out.
@@ -653,18 +634,9 @@ export const portalOfficeRawEvents = pgTable("portal_office_raw_events", {
   officeSourceOccurredIdx: index("portal_office_raw_events_office_source_occurred_idx").on(table.officeId, table.source, table.occurredAt),
 }));
 
-export type PortalOfficeRawEvent = typeof portalOfficeRawEvents.$inferSelect;
-
 // Portal type exports
 export type PortalUser = typeof portalUsers.$inferSelect;
-export type InsertPortalUser = z.infer<typeof insertPortalUserSchema>;
 export type PortalOffice = typeof portalOffices.$inferSelect;
-export type InsertPortalOffice = z.infer<typeof insertPortalOfficeSchema>;
-export type PortalOfficeAdmin = typeof portalOfficeAdmins.$inferSelect;
-export type PortalActivationCode = typeof portalActivationCodes.$inferSelect;
-export type PortalHost = typeof portalHosts.$inferSelect;
-export type PortalDesktopClaim = typeof portalDesktopClaims.$inferSelect;
-export type PortalAuditEvent = typeof portalAuditEvents.$inferSelect;
 
 // Relations
 export const userRelations = relations(users, ({ one, many }) => ({
@@ -778,16 +750,6 @@ export const insertNotificationSchema = createInsertSchema(notifications).omit({
   createdAt: true,
 });
 
-export const insertJobAnalyticsSchema = createInsertSchema(jobAnalytics).omit({
-  id: true,
-  createdAt: true,
-});
-
-export const insertPlatformAnalyticsSchema = createInsertSchema(platformAnalytics).omit({
-  id: true,
-  createdAt: true,
-});
-
 export const insertPhiAccessLogSchema = createInsertSchema(phiAccessLogs).omit({
   id: true,
   createdAt: true,
@@ -817,11 +779,6 @@ export type SmsOptIn = typeof smsOptIns.$inferSelect;
 export type InsertSmsOptIn = z.infer<typeof insertSmsOptInSchema>;
 export type AdminAuditLog = typeof adminAuditLogs.$inferSelect;
 export type InsertAdminAuditLog = z.infer<typeof insertAdminAuditLogSchema>;
-export type JobAnalytics = typeof jobAnalytics.$inferSelect;
-export type InsertJobAnalytics = z.infer<typeof insertJobAnalyticsSchema>;
-export type PlatformAnalytics = typeof platformAnalytics.$inferSelect;
-export type InsertPlatformAnalytics = z.infer<typeof insertPlatformAnalyticsSchema>;
-export type JoinRequest = typeof joinRequests.$inferSelect;
 export type PhiAccessLog = typeof phiAccessLogs.$inferSelect;
 export type InsertPhiAccessLog = z.infer<typeof insertPhiAccessLogSchema>;
 

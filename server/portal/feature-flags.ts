@@ -88,13 +88,3 @@ export function createFeatureFlagsRouter(): Router {
 
   return router;
 }
-
-// ── Future: gradual rollout helper (NOT on live path) ────────────────
-// When an admin UI ships, lift this back into the handler:
-//
-// function isInRollout(officeId: string, featureId: string, pct: number): boolean {
-//   if (pct >= 100) return true;
-//   if (pct <= 0) return false;
-//   const hash = createHash("sha256").update(`${officeId}:${featureId}`).digest();
-//   return (hash[0] % 100) < pct;
-// }
