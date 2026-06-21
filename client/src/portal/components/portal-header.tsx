@@ -1,18 +1,17 @@
 import { usePortalAuth } from "../hooks/use-portal-auth";
 import { Button } from "@/components/ui/button";
-import { useLocation } from "wouter";
+import { Link } from "wouter";
 import { Download } from "lucide-react";
 import logoSymbol from "../assets/logo-symbol.png";
 
 export default function PortalHeader() {
   const { user, logout } = usePortalAuth();
-  const [, setLocation] = useLocation();
 
   return (
     <header className="bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 sticky top-0 z-50" data-testid="portal-header">
       <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
-        <button
-          onClick={() => setLocation("/")}
+        <Link
+          href="/"
           className="flex items-center gap-2 hover:opacity-80 transition-opacity"
           data-testid="link-portal-home"
         >
@@ -25,7 +24,7 @@ export default function PortalHeader() {
             />
           </span>
           <span className="text-xl font-bold text-gray-900 dark:text-white">Otto</span>
-        </button>
+        </Link>
 
         <nav className="flex items-center gap-3">
           {user ? (
@@ -33,40 +32,27 @@ export default function PortalHeader() {
               <span className="text-sm text-gray-600 dark:text-gray-400" data-testid="text-header-user-email">
                 {user.email}
               </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setLocation("/get-desktop")}
-                data-testid="link-header-get-desktop"
-              >
-                <Download className="h-4 w-4 mr-2" />
-                Get Otto Desktop
+              <Button variant="ghost" size="sm" asChild data-testid="link-header-get-desktop">
+                <Link href="/get-desktop">
+                  <Download className="h-4 w-4 mr-2" />
+                  Get Otto Desktop
+                </Link>
               </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setLocation("/dashboard")}
-                data-testid="link-header-dashboard"
-              >
-                Dashboard
+              <Button variant="ghost" size="sm" asChild data-testid="link-header-dashboard">
+                <Link href="/dashboard">Dashboard</Link>
               </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setLocation("/billing")}
-                data-testid="link-header-billing"
-              >
-                Billing
+              <Button variant="ghost" size="sm" asChild data-testid="link-header-billing">
+                <Link href="/billing">Billing</Link>
               </Button>
               {user.isSuperAdmin && (
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => setLocation("/super-admin")}
+                  asChild
                   data-testid="link-header-super-admin"
                   className="text-indigo-600 dark:text-indigo-400"
                 >
-                  Admin
+                  <Link href="/super-admin">Admin</Link>
                 </Button>
               )}
               <Button
@@ -80,21 +66,16 @@ export default function PortalHeader() {
             </>
           ) : (
             <>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setLocation("/login")}
-                data-testid="link-header-signin"
-              >
-                Sign In
+              <Button variant="ghost" size="sm" asChild data-testid="link-header-signin">
+                <Link href="/login">Sign In</Link>
               </Button>
               <Button
                 size="sm"
                 className="bg-indigo-600 hover:bg-indigo-700 text-white"
-                onClick={() => setLocation("/signup")}
+                asChild
                 data-testid="link-header-get-started"
               >
-                Get Started
+                <Link href="/signup">Get Started</Link>
               </Button>
             </>
           )}

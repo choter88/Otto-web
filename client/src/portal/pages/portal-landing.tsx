@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useLocation } from "wouter";
+import { useLocation, Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import PortalHeader from "../components/portal-header";
 import { usePortalAuth } from "../hooks/use-portal-auth";
@@ -110,21 +110,25 @@ export default function PortalLanding() {
               <Button
                 size="lg"
                 className="bg-otto-indigo hover:bg-otto-indigo-strong text-white px-8 shadow-otto-sm"
-                onClick={() => setLocation("/signup")}
+                asChild
                 data-testid="button-hero-get-started"
               >
-                Start Free Trial
-                <ArrowRight className="h-4 w-4 ml-2" />
+                <Link href="/signup">
+                  Start Free Trial
+                  <ArrowRight className="h-4 w-4 ml-2" />
+                </Link>
               </Button>
               <Button
                 variant="outline"
                 size="lg"
                 className="px-8 border-otto-hairline text-otto-indigo dark:text-otto-indigo hover:bg-[var(--otto-indigo-soft)]"
-                onClick={() => setLocation("/demo")}
+                asChild
                 data-testid="button-hero-try-demo"
               >
-                <Play className="h-4 w-4 mr-2" />
-                Try Interactive Demo
+                <Link href="/demo">
+                  <Play className="h-4 w-4 mr-2" />
+                  Try Interactive Demo
+                </Link>
               </Button>
             </div>
             <p className="mt-4 text-sm text-otto-ink-muted">
@@ -459,10 +463,12 @@ export default function PortalLanding() {
               <Button
                 size="lg"
                 className="w-full bg-otto-indigo hover:bg-otto-indigo-strong text-white shadow-otto-sm"
-                onClick={() => setLocation("/signup")}
+                asChild
               >
-                Start Free Trial
-                <ArrowRight className="h-4 w-4 ml-2" />
+                <Link href="/signup">
+                  Start Free Trial
+                  <ArrowRight className="h-4 w-4 ml-2" />
+                </Link>
               </Button>
             </div>
           </div>
@@ -481,10 +487,12 @@ export default function PortalLanding() {
             <Button
               size="lg"
               className="bg-white text-otto-indigo hover:bg-gray-50 px-10 font-semibold shadow-otto"
-              onClick={() => setLocation("/signup")}
+              asChild
             >
-              Start Your Free Trial
-              <ArrowRight className="h-4 w-4 ml-2" />
+              <Link href="/signup">
+                Start Your Free Trial
+                <ArrowRight className="h-4 w-4 ml-2" />
+              </Link>
             </Button>
           </div>
         </section>

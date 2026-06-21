@@ -1,11 +1,10 @@
 // Mirrors: N/A — demo-only component
 import { useState } from "react";
-import { useLocation } from "wouter";
+import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, X } from "lucide-react";
 
 export default function DemoBanner() {
-  const [, setLocation] = useLocation();
   const [dismissed, setDismissed] = useState(false);
 
   if (dismissed) return null;
@@ -21,10 +20,12 @@ export default function DemoBanner() {
           <Button
             size="sm"
             className="bg-otto-indigo hover:bg-otto-indigo-strong text-white h-7 text-xs px-3"
-            onClick={() => setLocation("/signup")}
+            asChild
           >
-            Start Free Trial
-            <ArrowRight className="h-3 w-3 ml-1" />
+            <Link href="/signup">
+              Start Free Trial
+              <ArrowRight className="h-3 w-3 ml-1" />
+            </Link>
           </Button>
           <button
             onClick={() => setDismissed(true)}

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { BookOpenCheck, CheckCircle2, Download, Laptop, LifeBuoy, Monitor } from "lucide-react";
-import { useLocation } from "wouter";
+import { Link } from "wouter";
 
 type DetectedPlatform = "mac" | "windows" | "unknown";
 type DetectedMacArch = "arm64" | "x64" | "unknown";
@@ -70,7 +70,6 @@ type DesktopDownload = (typeof DOWNLOADS)[number];
 
 export default function GetOttoDesktop() {
   const { toast } = useToast();
-  const [, setLocation] = useLocation();
 
   const [platform, setPlatform] = useState<DetectedPlatform>("unknown");
   const [macArch, setMacArch] = useState<DetectedMacArch>("unknown");
@@ -210,19 +209,23 @@ export default function GetOttoDesktop() {
             <div className="flex flex-col sm:flex-row gap-2">
               <Button
                 className="bg-indigo-600 hover:bg-indigo-700 text-white"
-                onClick={() => setLocation("/get-desktop/install-setup")}
+                asChild
                 data-testid="button-open-guide-install-setup"
               >
-                <BookOpenCheck className="h-4 w-4 mr-2" />
-                Install &amp; Set Up Otto Desktop
+                <Link href="/get-desktop/install-setup">
+                  <BookOpenCheck className="h-4 w-4 mr-2" />
+                  Install &amp; Set Up Otto Desktop
+                </Link>
               </Button>
               <Button
                 variant="outline"
-                onClick={() => setLocation("/get-desktop/update-recover")}
+                asChild
                 data-testid="button-open-guide-update-recover"
               >
-                <LifeBuoy className="h-4 w-4 mr-2" />
-                Update/Replace Host &amp; Recover Data
+                <Link href="/get-desktop/update-recover">
+                  <LifeBuoy className="h-4 w-4 mr-2" />
+                  Update/Replace Host &amp; Recover Data
+                </Link>
               </Button>
             </div>
           </CardContent>

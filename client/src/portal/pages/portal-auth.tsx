@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { useLocation } from "wouter";
+import { useLocation, Link } from "wouter";
 import { CheckCircle2, Shield } from "lucide-react";
 import PortalHeader from "../components/portal-header";
 
@@ -317,24 +317,24 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
                 {mode === "login" ? (
                   <p className="text-gray-600 dark:text-gray-400">
                     Don't have an account?{" "}
-                    <button
-                      onClick={() => setLocation("/signup")}
+                    <Link
+                      href="/signup"
                       className="text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
                       data-testid="link-signup"
                     >
                       Sign up
-                    </button>
+                    </Link>
                   </p>
                 ) : (
                   <p className="text-gray-600 dark:text-gray-400">
                     Already have an account?{" "}
-                    <button
-                      onClick={() => setLocation("/login")}
+                    <Link
+                      href="/login"
                       className="text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
                       data-testid="link-login"
                     >
                       Sign in
-                    </button>
+                    </Link>
                   </p>
                 )}
               </div>

@@ -19,6 +19,22 @@ export function log(message: string, source = "express") {
   console.log(`${formattedTime} [${source}] ${message}`);
 }
 
+const KNOWN_SPA_ROUTES: RegExp[] = [
+  /^\/portal(\/.*)?$/,
+  /^\/auth$/,
+  /^\/sms-opt-in$/,
+  /^\/accept-invite\/[^/]+$/,
+  /^\/track\/[^/]+$/,
+  /^\/dashboard(\/.*)?$/,
+  /^\/important$/,
+  /^\/admin$/,
+  /^\/office-setup$/,
+];
+
+function isKnownSpaRoute(pathname: string): boolean {
+  return KNOWN_SPA_ROUTES.some((pattern) => pattern.test(pathname));
+}
+
 export async function setupVite(app: Express, server: Server) {
   const serverOptions = {
     middlewareMode: true,
@@ -43,6 +59,12 @@ export async function setupVite(app: Express, server: Server) {
   app.use(vite.middlewares);
   app.use("*", async (req, res, next) => {
     const url = req.originalUrl;
+    const pathname = url.split("?")[0];
+
+    if (!isKnownSpaRoute(pathname)) {
+      res.status(404).set({ "Content-Type": "text/html" }).end("<!DOCTYPE html><html><body><h1>404 Not Found</h1></body></html>");
+      return;
+    }
 
     try {
       const clientTemplate = path.resolve(
@@ -78,8 +100,13 @@ export function serveStatic(app: Express) {
 
   app.use(express.static(distPath));
 
-  // fall through to index.html if the file doesn't exist
-  app.use("*", (_req, res) => {
+  // fall through to index.html only for known SPA routes; return 404 for everything else
+  app.use("*", (req, res) => {
+    const pathname = req.originalUrl.split("?")[0];
+    if (!isKnownSpaRoute(pathname)) {
+      res.status(404).sendFile(path.resolve(distPath, "index.html"));
+      return;
+    }
     res.sendFile(path.resolve(distPath, "index.html"));
   });
 }
