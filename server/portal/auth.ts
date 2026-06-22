@@ -468,6 +468,13 @@ export function createPortalAuthRouter(): Router {
         expiresAt: expiresAt.toISOString(),
         user: { id: user.id, email: user.email, firstName: user.firstName ?? null, lastName: user.lastName ?? null },
         offices,
+        // First-run kill switch for the preselect-role onboarding. The host-token
+        // feature-flag relay can't reach a machine before activation, so first-run
+        // behavior is gated here instead. Default OFF ⇒ desktop shows today's manual
+        // 3-card chooser. Flip the env var to enable office-wide once dogfooded.
+        // ponytail: single global env flag, not per-office. Add per-office gating
+        // only if a staged rollout is actually needed.
+        preselectEnabled: process.env.PORTAL_DESKTOP_PRESELECT_ROLE === "true",
       });
     } catch (error: any) {
       if (error instanceof z.ZodError) {
