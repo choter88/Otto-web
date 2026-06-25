@@ -20,6 +20,7 @@ export function log(message: string, source = "express") {
 }
 
 const KNOWN_SPA_ROUTES: RegExp[] = [
+  /^\/$/, // landing page
   /^\/portal(\/.*)?$/,
   /^\/auth$/,
   /^\/sms-opt-in$/,
@@ -362,7 +363,8 @@ export function serveStatic(app: Express) {
     );
   }
 
-  app.use(express.static(distPath));
+  // index: false so "/" falls through to the catch-all below and gets SEO meta injected
+  app.use(express.static(distPath, { index: false }));
 
   // fall through to index.html only for known SPA routes; return 404 for everything else
   app.use("*", (req, res) => {
