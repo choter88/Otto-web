@@ -333,7 +333,7 @@ export function createPortalOfficesRouter(): Router {
         .limit(1);
 
       if (!targetUser) {
-        return res.status(404).json({ error: "No portal account found for that email. They need to sign up at /portal first." });
+        return res.status(404).json({ error: "No portal account found for that email. They need to sign up first." });
       }
 
       const [existingAdmin] = await db.select()
