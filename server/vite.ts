@@ -129,16 +129,21 @@ const SOFTWARE_APP_JSON_LD = {
     "@type": "BusinessAudience",
     audienceType: "Optometry Practices, Optical Labs",
   },
-  url: `${BASE_URL}/portal`,
+  url: `${BASE_URL}/`,
 };
 
 function getRouteMeta(pathname: string): RouteMeta {
-  if (pathname === "/portal" || pathname === "/portal/") {
+  if (
+    pathname === "/" ||
+    pathname === "" ||
+    pathname === "/portal" ||
+    pathname === "/portal/"
+  ) {
     return {
       title: "Otto — Optical Order Tracking Software for Optometry Practices",
       description:
         "Otto is shared worklist software for private optometry practices. Track optical orders, lab jobs, and patient pickups in real time across your team. 7-day free trial, no credit card.",
-      canonical: `${BASE_URL}/portal`,
+      canonical: `${BASE_URL}/`,
       robots: "index, follow",
       ogTitle: "Otto — Optical Order Tracking for Optometry Practices",
       ogDescription:

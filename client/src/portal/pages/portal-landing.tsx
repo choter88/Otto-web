@@ -188,20 +188,6 @@ export default function PortalLanding() {
     <div className="min-h-screen bg-white text-otto-ink dark:bg-gray-950 dark:text-gray-100">
       <PortalHeader />
 
-      {/* Legacy web app users */}
-      <div className="border-b border-otto-hairline bg-otto-paper px-4 py-2 text-center dark:bg-gray-900">
-        <a
-          href="/auth"
-          onClick={(e) => {
-            e.preventDefault();
-            window.location.href = "/auth";
-          }}
-          className="font-mono text-[11px] uppercase tracking-wider text-otto-ink-muted transition-colors hover:text-otto-ink dark:hover:text-gray-300"
-        >
-          Legacy web app user? Sign in here →
-        </a>
-      </div>
-
       <main>
         {/* ── Hero ─────────────────────────────────────────────── */}
         <section

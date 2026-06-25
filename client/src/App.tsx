@@ -15,14 +15,14 @@ import SMSOptIn from "@/pages/sms-opt-in";
 import AcceptInvite from "@/pages/accept-invite";
 import Track from "@/pages/track";
 import NotFound from "@/pages/not-found";
-import PortalApp from "@/portal/portal-app";
+import PortalApp, { PortalLandingRoot } from "@/portal/portal-app";
 
 function Router() {
   return (
     <Switch>
-      <Route path="/portal" component={PortalApp} />
+      <Route path="/" component={PortalLandingRoot} />
+      <Route path="/portal"><Redirect to="/" /></Route>
       <Route path="/portal/:rest*" component={PortalApp} />
-      <Route path="/"><Redirect to="/portal" /></Route>
       <ProtectedRoute path="/dashboard/:tab?" component={Dashboard} />
       <ProtectedRoute path="/important" component={Dashboard} />
       <RoleProtectedRoute path="/admin" component={Admin} requiredRole="super_admin" />

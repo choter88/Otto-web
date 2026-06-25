@@ -8,7 +8,7 @@ Otto is not a general practice management or EHR system. It focuses exclusively 
 
 ## Key Public Pages
 
-- /portal — Main landing page; product overview, pricing, and sign-up
+- / — Main landing page; product overview, pricing, and sign-up
 - /portal/demo — Live demo or demo request
 - /portal/get-desktop — Download and install the Otto desktop application
 - /portal/get-desktop/install-setup — Step-by-step installation and first-time setup guide
