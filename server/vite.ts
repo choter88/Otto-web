@@ -20,7 +20,6 @@ export function log(message: string, source = "express") {
 }
 
 const KNOWN_SPA_ROUTES: RegExp[] = [
-  /^\/$/, // landing page
   /^\/portal(\/.*)?$/,
   /^\/auth$/,
   /^\/sms-opt-in$/,
@@ -130,21 +129,16 @@ const SOFTWARE_APP_JSON_LD = {
     "@type": "BusinessAudience",
     audienceType: "Optometry Practices, Optical Labs",
   },
-  url: `${BASE_URL}/`,
+  url: `${BASE_URL}/portal`,
 };
 
 function getRouteMeta(pathname: string): RouteMeta {
-  if (
-    pathname === "/" ||
-    pathname === "" ||
-    pathname === "/portal" ||
-    pathname === "/portal/"
-  ) {
+  if (pathname === "/portal" || pathname === "/portal/") {
     return {
       title: "Otto — Optical Order Tracking Software for Optometry Practices",
       description:
         "Otto is shared worklist software for private optometry practices. Track optical orders, lab jobs, and patient pickups in real time across your team. 7-day free trial, no credit card.",
-      canonical: `${BASE_URL}/`,
+      canonical: `${BASE_URL}/portal`,
       robots: "index, follow",
       ogTitle: "Otto — Optical Order Tracking for Optometry Practices",
       ogDescription:
@@ -363,8 +357,7 @@ export function serveStatic(app: Express) {
     );
   }
 
-  // index: false so "/" falls through to the catch-all below and gets SEO meta injected
-  app.use(express.static(distPath, { index: false }));
+  app.use(express.static(distPath));
 
   // fall through to index.html only for known SPA routes; return 404 for everything else
   app.use("*", (req, res) => {

@@ -43,6 +43,13 @@ app.get("/health", (_req, res) => {
   res.status(200).json({ status: "ok" });
 });
 
+// The landing page lives at /portal. Redirect the bare root there.
+// Done server-side (not a client <Redirect>) because "/" isn't a known SPA
+// route, so the SPA catch-all would otherwise 404 the root before the client
+// app ever loads. Registered before static/catch-all so it takes precedence.
+// req.url.slice(1) preserves any query string (e.g. marketing UTMs).
+app.get("/", (req, res) => res.redirect("/portal" + req.url.slice(1)));
+
 declare module 'http' {
   interface IncomingMessage {
     rawBody: unknown

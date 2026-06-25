@@ -150,22 +150,6 @@ function LicenseGate({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-/**
- * The marketing landing page, served at the site root ("/").
- * Wrapped in the portal auth context and base="/portal" so the landing's
- * CTAs and shared header keep resolving into the portal (e.g. /portal/signup,
- * /portal/login), while the page itself lives at "/".
- */
-export function PortalLandingRoot() {
-  return (
-    <PortalAuthProvider>
-      <Router base="/portal">
-        <PortalLanding />
-      </Router>
-    </PortalAuthProvider>
-  );
-}
-
 export default function PortalApp() {
   return (
     <PortalAuthProvider>
