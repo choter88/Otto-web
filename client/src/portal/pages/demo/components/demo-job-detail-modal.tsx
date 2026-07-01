@@ -11,6 +11,7 @@ import {
   Phone,
   Save,
   Send,
+  Share2,
   Star,
   StickyNote,
   User,
@@ -20,6 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import DemoFeatureTeaser from "./demo-feature-teaser";
 import { format, formatDistanceToNow } from "date-fns";
 import {
   getColorForBadge,
@@ -192,6 +194,13 @@ export default function DemoJobDetailModal() {
                 {comments.length > 0 && (
                   <span className="text-[11px] font-mono text-otto-ink-muted">({comments.length})</span>
                 )}
+              </TabsTrigger>
+              <TabsTrigger
+                value="tracking"
+                className="data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-otto-ink data-[state=active]:dark:text-gray-100 data-[state=active]:border-b-2 data-[state=active]:border-otto-ink dark:data-[state=active]:border-gray-100 rounded-none px-3.5 py-2.5 -mb-px text-[13px] font-medium text-otto-ink-muted hover:text-otto-ink dark:hover:text-gray-200 gap-1.5"
+              >
+                <Share2 className="h-[14px] w-[14px]" />
+                Patient tracking
               </TabsTrigger>
               {linkedJobs.length > 0 && (
                 <TabsTrigger
@@ -451,6 +460,20 @@ export default function DemoJobDetailModal() {
                   <Send className="h-3.5 w-3.5" />
                 </Button>
               </div>
+            </TabsContent>
+
+            {/* Patient tracking tab */}
+            <TabsContent value="tracking" className="flex-1 min-h-0 overflow-y-auto m-0 p-4">
+              <DemoFeatureTeaser
+                title="Patient tracking links"
+                pitch="Every job can get a private, no-login status page for the patient — no PHI, just where their order is. Share it by text or QR; you control what each status reveals."
+                clipKey="tracking"
+                bullets={[
+                  "Auto-generated per job (opt-out anytime)",
+                  "QR code + copy-ready patient message",
+                  "Patient sees status, never your internal notes",
+                ]}
+              />
             </TabsContent>
 
             {/* Related tab */}
