@@ -1,13 +1,28 @@
-import pkg from 'pg';
+import pkg from "pg";
 const { Pool } = pkg;
-import { drizzle } from 'drizzle-orm/node-postgres';
+import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "@shared/schema";
+import { chooseDbSource } from "./db-source";
 
-if (!process.env.DATABASE_URL) {
-  throw new Error(
-    "DATABASE_URL must be set. Did you forget to provision a database?",
-  );
+async function makePool() {
+  const src = chooseDbSource(process.env);
+  if (src.mode === "connector") {
+    // Dynamically imported so local dev/tests never load the GCP connector package.
+    const { Connector, IpAddressTypes } = await import("@google-cloud/cloud-sql-connector");
+    const opts = await new Connector().getOptions({
+      instanceConnectionName: src.instanceConnectionName,
+      ipType: IpAddressTypes.PRIVATE,
+    });
+    return new Pool({
+      ...opts,
+      user: src.user,
+      password: src.password,
+      database: src.database,
+      max: 5,
+    });
+  }
+  return new Pool({ connectionString: src.connectionString });
 }
 
-export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+export const pool = await makePool();
 export const db = drizzle(pool, { schema });
