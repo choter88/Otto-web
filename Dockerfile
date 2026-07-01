@@ -1,5 +1,6 @@
-# ponytail: pin to a sha256 digest in CI (docker inspect --format='{{index .RepoDigests 0}}' node:20-slim) for CVE-patchability
-FROM node:20-slim
+# Node 22: @google-cloud/cloud-sql-connector requires engines.node >=22, and the app is built/tested on Node 22.
+# ponytail: pin to a sha256 digest in CI (docker inspect --format='{{index .RepoDigests 0}}' node:22-slim) for CVE-patchability
+FROM node:22-slim
 WORKDIR /app
 
 # Install all deps (build needs devDeps: vite, esbuild, tsx).
