@@ -5,9 +5,16 @@ import { db } from "./db";
 import { jobStatusHistory, users, jobFlags, jobComments } from "@shared/schema";
 import { eq, and, or, desc } from "drizzle-orm";
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
+let _openai: OpenAI | null = null;
+function getOpenAI(): OpenAI {
+  if (!_openai) {
+    if (!process.env.OPENAI_API_KEY) {
+      throw new Error("OPENAI_API_KEY is not configured");
+    }
+    _openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  }
+  return _openai;
+}
 
 interface StatusHistoryEntry {
   oldStatus: string | null;
@@ -50,7 +57,7 @@ export async function generateJobSummary(jobId: string, officeSettings: any): Pr
     const context = buildJobContext(job, comments, statusHistory, officeSettings);
 
     // Generate summary using OpenAI
-    const response = await openai.chat.completions.create({
+    const response = await getOpenAI().chat.completions.create({
       model: "gpt-4o-mini",
       messages: [
         {
