@@ -8,6 +8,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
+import BookDemoButton from "./demo/components/demo-book-demo-button";
 import PortalHeader from "../components/portal-header";
 import { usePortalAuth } from "../hooks/use-portal-auth";
 import {
@@ -260,6 +261,12 @@ export default function PortalLanding() {
                     Try the live demo
                   </Link>
                 </Button>
+                <BookDemoButton
+                  size="lg"
+                  variant="outline"
+                  label="Book a live demo"
+                  className="border-otto-hairline bg-white/70 px-8 text-otto-ink backdrop-blur transition-colors hover:bg-white dark:bg-white/5 dark:text-gray-100 dark:hover:bg-white/10"
+                />
               </div>
 
               <ul className="mt-7 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[12px] text-otto-ink-muted">
@@ -795,6 +802,12 @@ export default function PortalLanding() {
                     Try the live demo
                   </Link>
                 </Button>
+                <BookDemoButton
+                  size="lg"
+                  variant="outline"
+                  label="Book a live demo"
+                  className="border-white/40 bg-transparent px-8 text-white hover:bg-white/10 hover:text-white"
+                />
               </div>
             </Reveal>
           </div>
