@@ -116,7 +116,7 @@ export default function DemoChooser({ onWalkthrough, onSkip }: Props) {
         >
           ← Back to home
         </Button>
-        <span className="text-otto-hairline">·</span>
+        <span className="text-otto-hairline" aria-hidden="true">·</span>
         <BookDemoButton variant="ghost" size="sm" label="Book a live demo" />
       </footer>
     </div>
