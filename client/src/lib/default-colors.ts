@@ -7,55 +7,14 @@ export interface ColorDefinition {
 }
 
 export const DEFAULT_STATUS_COLORS: ColorDefinition[] = [
-  {
-    id: 'job_created',
-    label: 'Job Created',
-    hsl: '217 91% 50%',
-    hex: '#0B6BCB',
-    order: 1
-  },
-  {
-    id: 'ordered',
-    label: 'Ordered',
-    hsl: '220 25% 45%',
-    hex: '#566585',
-    order: 2
-  },
-  {
-    id: 'in_progress',
-    label: 'In Progress',
-    hsl: '25 95% 45%',
-    hex: '#E07006',
-    order: 3
-  },
-  {
-    id: 'quality_check',
-    label: 'Quality Check',
-    hsl: '270 55% 48%',
-    hex: '#7C37BE',
-    order: 4
-  },
-  {
-    id: 'ready_for_pickup',
-    label: 'Ready for Pickup',
-    hsl: '142 76% 32%',
-    hex: '#138D3E',
-    order: 5
-  },
-  {
-    id: 'completed',
-    label: 'Completed',
-    hsl: '250 65% 50%',
-    hex: '#5038CC',
-    order: 6
-  },
-  {
-    id: 'cancelled',
-    label: 'Cancelled',
-    hsl: '0 72% 48%',
-    hex: '#D32F2F',
-    order: 7
-  }
+  { id: 'job_created', label: 'Created', hsl: '217 91% 50%', hex: '#0B6BCB', order: 1 },
+  { id: 'ordered', label: 'Ordered', hsl: '220 25% 45%', hex: '#566585', order: 2 },
+  { id: 'in_progress', label: 'Lab Processing', hsl: '25 95% 45%', hex: '#E07006', order: 3 },
+  { id: 'delayed', label: 'Delayed', hsl: '43 96% 40%', hex: '#CA8A04', order: 4 },
+  { id: 'quality_check', label: 'Quality Check', hsl: '270 55% 48%', hex: '#7C37BE', order: 5 },
+  { id: 'ready_for_pickup', label: 'Ready for Pickup', hsl: '142 76% 32%', hex: '#138D3E', order: 6 },
+  { id: 'completed', label: 'Dispensed', hsl: '250 65% 50%', hex: '#5038CC', order: 7 },
+  { id: 'cancelled', label: 'Cancelled', hsl: '0 72% 48%', hex: '#D32F2F', order: 8 },
 ];
 
 export const DEFAULT_JOB_TYPE_COLORS: ColorDefinition[] = [
@@ -90,27 +49,9 @@ export const DEFAULT_JOB_TYPE_COLORS: ColorDefinition[] = [
 ];
 
 export const DEFAULT_DESTINATION_COLORS: ColorDefinition[] = [
-  {
-    id: 'vision_lab',
-    label: 'Vision Lab',
-    hsl: '220 65% 45%',
-    hex: '#2952BD',
-    order: 1
-  },
-  {
-    id: 'eyetech_labs',
-    label: 'EyeTech Labs',
-    hsl: '160 60% 35%',
-    hex: '#238F6E',
-    order: 2
-  },
-  {
-    id: 'premium_optics',
-    label: 'Premium Optics',
-    hsl: '35 80% 40%',
-    hex: '#B87A14',
-    order: 3
-  }
+  { id: 'vision_lab', label: 'Hoya', hsl: '220 65% 45%', hex: '#2952BD', order: 1 },
+  { id: 'eyetech_labs', label: 'Essilor', hsl: '160 60% 35%', hex: '#238F6E', order: 2 },
+  { id: 'premium_optics', label: 'Zeiss', hsl: '35 80% 40%', hex: '#B87A14', order: 3 },
 ];
 
 export const HIGH_CONTRAST_PALETTE = [
