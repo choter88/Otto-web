@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, X } from "lucide-react";
+import BookDemoButton from "./demo-book-demo-button";
 
 export default function DemoBanner() {
   const [dismissed, setDismissed] = useState(false);
@@ -17,9 +18,11 @@ export default function DemoBanner() {
           <span className="hidden sm:inline text-otto-ink-muted dark:text-indigo-200"> — explore Otto with sample data. Changes stay in your browser.</span>
         </p>
         <div className="flex items-center gap-2 shrink-0">
+          <BookDemoButton size="sm" className="h-7 text-xs px-3" />
           <Button
             size="sm"
-            className="bg-otto-indigo hover:bg-otto-indigo-strong text-white h-7 text-xs px-3"
+            variant="outline"
+            className="h-7 text-xs px-3"
             asChild
           >
             <Link href="/signup">
