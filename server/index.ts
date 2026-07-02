@@ -6,6 +6,7 @@ import { logError } from "./error-logger";
 import { mountPortalRoutes } from "./portal";
 import { mountDownloadRoutes } from "./downloads";
 import { cleanupRateLimitLog } from "./rate-limit";
+import { pool } from "./db";
 // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
 // import { setupWebSocket } from "./websocket";
 // import { startBackgroundJobs } from "./background-jobs";
@@ -178,6 +179,18 @@ const httpServer = createServer(app);
 httpServer.listen(port, host, () => {
   log(`serving on port ${port}`);
   console.log(`[startup] Server listening on ${host}:${port} — initializing routes...`);
+});
+
+// Cloud Run sends SIGTERM with a ~10s grace period on every deploy and
+// scale-down. Default Node disposition is immediate exit, which aborts
+// in-flight requests and abandons pooled Cloud SQL connections.
+process.on("SIGTERM", () => {
+  console.log("[shutdown] SIGTERM received — draining");
+  httpServer.close(() => {
+    pool.end().catch(() => {}).finally(() => process.exit(0));
+  });
+  // ponytail: force-exit before Cloud Run's 10s hard kill if a connection hangs
+  setTimeout(() => process.exit(0), 8000).unref();
 });
 
 // Kill the process if full initialization takes too long (prevents silent hangs)
