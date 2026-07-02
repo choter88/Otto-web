@@ -360,7 +360,7 @@ export default function PortalLanding() {
           <div className="mx-auto max-w-2xl px-6 text-center">
             <Reveal>
               <div className="flex justify-center">
-                <SectionLabel n="05">Pricing</SectionLabel>
+                <SectionLabel n="04">Pricing</SectionLabel>
               </div>
               <h2 className="mt-5 font-display text-3xl font-semibold tracking-tight text-otto-ink dark:text-gray-50 md:text-4xl">
                 Simple, per-location pricing.
@@ -570,11 +570,11 @@ function BrowserMock({ label, children }: { label: string; children: ReactNode }
 /* Illustrative worklist (CSS mock — TODO: swap for a real screenshot). */
 function WorklistMock() {
   const rows = [
-    { id: "A-2207", who: "Tray 4821", type: "Rush", status: "In the lab", tone: "indigo", days: "2d" },
-    { id: "A-2206", who: "Tray 4820", type: "Standard", status: "Ready", tone: "emerald", days: "—" },
-    { id: "A-2204", who: "Tray 4815", type: "Warranty", status: "Overdue", tone: "danger", days: "7d" },
-    { id: "A-2201", who: "Tray 4809", type: "Standard", status: "At lab", tone: "indigo", days: "3d" },
-    { id: "A-2198", who: "Tray 4802", type: "Rush", status: "Ready", tone: "emerald", days: "—" },
+    { id: "A-2207", who: "Tray 4821", type: "Rush", status: "Lab Processing", tone: "indigo", days: "2d" },
+    { id: "A-2206", who: "Tray 4820", type: "Standard", status: "Ready for Pickup", tone: "emerald", days: "—" },
+    { id: "A-2204", who: "Tray 4815", type: "Warranty", status: "Delayed", tone: "danger", days: "7d" },
+    { id: "A-2201", who: "Tray 4809", type: "Standard", status: "Lab Processing", tone: "indigo", days: "3d" },
+    { id: "A-2198", who: "Tray 4802", type: "Rush", status: "Ready for Pickup", tone: "emerald", days: "—" },
   ];
   const tone: Record<string, string> = {
     indigo: "bg-otto-indigo/10 text-otto-indigo",
@@ -614,7 +614,7 @@ function LabAutomationMock() {
           <FolderInput className="h-[18px] w-[18px]" />
         </span>
         <div className="min-w-0">
-          <p className="truncate font-mono text-xs">labcorp_order_4821.pdf</p>
+          <p className="truncate font-mono text-xs">essilor_order_4821.pdf</p>
           <p className="font-mono text-[10px] text-otto-ink-muted">dropped in /watched</p>
         </div>
         <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-otto-indigo/10 px-2 py-0.5 font-mono text-[10px] text-otto-indigo">
@@ -633,8 +633,8 @@ function LabAutomationMock() {
         <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 font-mono text-[11px]">
           {[
             ["Job", "A-2207"], ["Tray", "4821"],
-            ["Type", "Rush"], ["Lab", "LabCorp Optical"],
-            ["Status", "At lab"], ["Due", "Apr 18"],
+            ["Type", "Rush"], ["Lab", "Essilor"],
+            ["Status", "Lab Processing"], ["Due", "Apr 18"],
           ].map(([k, v]) => (
             <div key={k} className="flex justify-between border-b border-otto-hairline pb-1">
               <span className="text-otto-ink-muted">{k}</span>
@@ -651,7 +651,7 @@ function LabAutomationMock() {
 function PhoneTracking() {
   const stages = [
     { label: "Order received", done: true },
-    { label: "In the lab", done: true },
+    { label: "Lab Processing", done: true },
     { label: "Quality check", done: false, current: true },
     { label: "Ready for pickup", done: false },
   ];
