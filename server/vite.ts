@@ -1,12 +1,8 @@
 import express, { type Express } from "express";
 import fs from "fs";
 import path from "path";
-import { createServer as createViteServer, createLogger } from "vite";
 import { type Server } from "http";
-import viteConfig from "../vite.config";
 import { nanoid } from "nanoid";
-
-const viteLogger = createLogger();
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
@@ -294,6 +290,16 @@ function injectMeta(template: string, pathname: string): string {
 }
 
 export async function setupVite(app: Express, server: Server) {
+  // Dev-only. vite and the vite config are devDependencies that get pruned out
+  // of the production image, so they must never be statically imported from this
+  // module: esbuild keeps bare imports external-but-static, and ESM resolves the
+  // whole static import graph at process start — a top-level `import "vite"`
+  // crashes the production container with ERR_MODULE_NOT_FOUND before the
+  // NODE_ENV guard in index.ts can run. Load vite lazily and let it read its own
+  // config file instead of importing ../vite.config into the bundle.
+  const { createServer: createViteServer, createLogger } = await import("vite");
+  const viteLogger = createLogger();
+
   const serverOptions = {
     middlewareMode: true,
     hmr: { server },
@@ -301,8 +307,7 @@ export async function setupVite(app: Express, server: Server) {
   };
 
   const vite = await createViteServer({
-    ...viteConfig,
-    configFile: false,
+    configFile: path.resolve(import.meta.dirname, "..", "vite.config.ts"),
     customLogger: {
       ...viteLogger,
       error: (msg, options) => {
