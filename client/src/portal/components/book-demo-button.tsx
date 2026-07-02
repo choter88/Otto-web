@@ -1,6 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { CalendarClock } from "lucide-react";
-import { BOOK_DEMO_URL } from "../demo-config";
+
+// ponytail: single booking constant — the founder's live-demo scheduling link.
+export const BOOK_DEMO_URL = "https://calendly.com/peter-hyung-cho/30min";
 
 interface Props {
   label?: string;

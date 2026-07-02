@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { useLocation, Link } from "wouter";
 import { motion, useReducedMotion } from "framer-motion";
 import { Button } from "@/components/ui/button";
-import BookDemoButton from "./demo/components/demo-book-demo-button";
+import BookDemoButton from "../components/book-demo-button";
 import PortalHeader from "../components/portal-header";
 import { usePortalAuth } from "../hooks/use-portal-auth";
 import {
@@ -15,10 +15,8 @@ import {
   LayoutDashboard,
   Lock,
   MessageSquare,
-  Play,
   QrCode,
   ScanLine,
-  Server,
   ShieldCheck,
   Star,
 } from "lucide-react";
@@ -183,8 +181,8 @@ export default function PortalLanding() {
                 again.
               </h1>
               <p className="mt-6 max-w-xl text-lg leading-relaxed text-otto-ink-muted dark:text-gray-400">
-                One live worklist your whole office shares, from intake to ready-for-pickup —
-                running on your network, patient data never leaving the office.
+                One live worklist your whole office shares — from intake to ready-for-pickup,
+                every station always looking at the same truth.
               </p>
 
               <div className="mt-9 flex flex-col gap-3 sm:flex-row">
@@ -199,18 +197,6 @@ export default function PortalLanding() {
                     <ArrowRight className="ml-2 h-4 w-4" />
                   </Link>
                 </Button>
-                <Button
-                  variant="outline"
-                  size="lg"
-                  className="border-otto-hairline bg-white/70 px-8 text-otto-ink backdrop-blur transition-colors hover:bg-white dark:bg-white/5 dark:text-gray-100 dark:hover:bg-white/10"
-                  asChild
-                  data-testid="button-hero-try-demo"
-                >
-                  <Link href="/demo">
-                    <Play className="mr-2 h-4 w-4 text-otto-indigo" />
-                    Try the live demo
-                  </Link>
-                </Button>
                 <BookDemoButton
                   size="lg"
                   variant="outline"
@@ -220,7 +206,7 @@ export default function PortalLanding() {
               </div>
 
               <ul className="mt-7 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[12px] text-otto-ink-muted">
-                {["7-day free trial", "No credit card", "Data stays in your office"].map((t) => (
+                {["7-day free trial", "No credit card", "Set up in minutes"].map((t) => (
                   <li key={t} className="inline-flex items-center gap-1.5">
                     <Check className="h-3.5 w-3.5 text-otto-emerald" />
                     {t}
@@ -343,48 +329,6 @@ export default function PortalLanding() {
         />
 
 
-        {/* ── 04 · Trust & security band (navy) ────────────────── */}
-        <section
-          className="relative overflow-hidden bg-otto-navy py-16 text-white"
-          data-testid="section-data-trust"
-          style={{ backgroundColor: "var(--otto-navy)" }}
-        >
-          <div
-            className="pointer-events-none absolute inset-0 opacity-[0.12]"
-            style={{
-              backgroundImage: "radial-gradient(circle at 1px 1px, #ffffff 1px, transparent 0)",
-              backgroundSize: "26px 26px",
-            }}
-            aria-hidden="true"
-          />
-          <div className="relative mx-auto max-w-4xl px-6 text-center">
-            <Reveal>
-              <div className="inline-flex items-center gap-3">
-                <span className="font-mono text-xs font-medium text-otto-emerald">04</span>
-                <span className="h-px w-7 bg-white/30" />
-                <span className="font-mono text-[11px] font-medium uppercase tracking-[0.22em] text-white/60">
-                  Trust &amp; security
-                </span>
-              </div>
-              <h2 className="mt-5 font-display text-3xl font-semibold tracking-tight md:text-4xl">
-                Your patient data never leaves the office.
-              </h2>
-              <p className="mx-auto mt-4 max-w-2xl text-white/70">
-                Otto runs on your local network — not a cloud holding your records. The only
-                thing that touches the internet is a licensing check-in:
-                {" "}<strong className="font-semibold text-white">no PHI, ever.</strong>
-              </p>
-              <ul className="mt-8 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 font-mono text-[12px] text-white/70">
-                {["PHI stays local", "LAN-only, pinned TLS", "Audit-logged access", "Signed & notarized"].map((t) => (
-                  <li key={t} className="inline-flex items-center gap-1.5">
-                    <ShieldCheck className="h-3.5 w-3.5 text-otto-emerald" />
-                    {t}
-                  </li>
-                ))}
-              </ul>
-            </Reveal>
-          </div>
-        </section>
 
 
 
@@ -441,7 +385,7 @@ export default function PortalLanding() {
                     "Tablet lab boards — $10/mo each",
                     "Every feature included, no tiers",
                     "7-day free trial, no credit card",
-                    "Your data stays on your local network",
+                    "Cancel anytime — no contract",
                   ].map((f, i) => (
                     <li key={i} className="flex items-center gap-2.5">
                       <Check className="h-4 w-4 shrink-0 text-otto-emerald" />
@@ -503,18 +447,6 @@ export default function PortalLanding() {
                     <ArrowRight className="ml-2 h-4 w-4" />
                   </Link>
                 </Button>
-                <Button
-                  size="lg"
-                  variant="outline"
-                  className="border-white/40 bg-transparent px-8 text-white hover:bg-white/10 hover:text-white"
-                  asChild
-                  data-testid="button-final-demo"
-                >
-                  <Link href="/demo">
-                    <Play className="mr-2 h-4 w-4" />
-                    Try the live demo
-                  </Link>
-                </Button>
                 <BookDemoButton
                   size="lg"
                   variant="outline"
@@ -533,8 +465,8 @@ export default function PortalLanding() {
               <div className="max-w-xs">
                 <img src={logoWithText} alt="Otto Job Tracker" className="h-9 w-auto object-contain" />
                 <p className="mt-4 text-sm leading-relaxed text-otto-ink-muted">
-                  Optical order tracking that runs on your office network — from intake to
-                  ready-for-pickup. Your patient data stays with you.
+                  Optical order tracking from intake to ready-for-pickup — one shared worklist
+                  for your whole team.
                 </p>
               </div>
 
@@ -557,8 +489,6 @@ export default function PortalLanding() {
                 </div>
                 <nav className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm text-otto-ink-muted">
                   <a href="#pricing" className="hover:text-otto-ink dark:hover:text-gray-200">Pricing</a>
-                  <a href="#how-it-works" className="hover:text-otto-ink dark:hover:text-gray-200">How it works</a>
-                  <Link href="/demo" className="hover:text-otto-ink dark:hover:text-gray-200">Live demo</Link>
                   <Link href="/login" className="hover:text-otto-ink dark:hover:text-gray-200">Sign in</Link>
                 </nav>
               </div>
@@ -566,10 +496,6 @@ export default function PortalLanding() {
 
             <div className="mt-12 flex flex-col items-center justify-between gap-3 border-t border-otto-hairline pt-6 sm:flex-row">
               <p className="font-mono text-xs text-otto-ink-muted">© {new Date().getFullYear()} Otto Job Tracker</p>
-              <p className="inline-flex items-center gap-1.5 font-mono text-xs text-otto-ink-muted">
-                <Server className="h-3.5 w-3.5 text-otto-emerald" />
-                Patient data stays on your network.
-              </p>
             </div>
           </div>
         </footer>
