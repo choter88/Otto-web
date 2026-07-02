@@ -12,6 +12,9 @@ import {
   PanelLeft,
   PanelLeftClose,
   MoreVertical,
+  BarChart3,
+  FolderInput,
+  LayoutGrid,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDemoContext } from "../demo-context";
@@ -52,9 +55,15 @@ export default function DemoSidebar() {
   ];
 
   const officeItems: NavItem[] = [
-    { id: "tablet", label: "Tablet View", icon: Tablet },
+    { id: "order-sheets", label: "Order Sheets", icon: FolderInput },
+    { id: "analytics", label: "Analytics", icon: BarChart3 },
     { id: "notification-rules", label: "Overdue Rules", icon: Bell },
     { id: "settings", label: "Settings", icon: Settings },
+    { id: "more", label: "More features", icon: LayoutGrid },
+  ];
+
+  const betaItems: NavItem[] = [
+    { id: "tablet", label: "Tablet View", icon: Tablet },
   ];
 
   const handleTabChange = (tab: string) => dispatch({ type: "SET_ACTIVE_TAB", tab });
@@ -180,6 +189,15 @@ export default function DemoSidebar() {
         )}
         {collapsed && <div className="h-3" />}
         {officeItems.map(renderItem)}
+
+        {/* Beta section */}
+        {!collapsed && (
+          <div className="text-[10px] uppercase tracking-[0.12em] text-otto-ink-muted font-semibold px-3 pt-4 pb-1.5">
+            Beta
+          </div>
+        )}
+        {collapsed && <div className="h-3" />}
+        {betaItems.map(renderItem)}
       </nav>
 
       {/* Expand button (when collapsed) */}

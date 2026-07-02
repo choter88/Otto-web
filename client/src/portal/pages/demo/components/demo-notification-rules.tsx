@@ -1,7 +1,6 @@
 // Mirrors: otto-job-tracker/client/src/components/notification-rules.tsx
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { AlertTriangle, Bell, Plus } from "lucide-react";
@@ -57,7 +56,7 @@ export default function DemoNotificationRules() {
             const statusColor = statusItem?.hsl ? getColorForBadge(statusItem.hsl) : (() => { const d = getDefaultStatusColor(rule.status); return d ? getColorForBadge(d.hsl) : { background: "hsl(220 14% 96%)", text: "hsl(220 9% 46%)" }; })();
 
             return (
-              <Card key={rule.id} className={!rule.enabled ? "opacity-60" : ""}>
+              <Card key={rule.id}>
                 <CardContent className="p-4">
                   <div className="flex items-start justify-between mb-4">
                     <div className="flex-1">
@@ -71,19 +70,10 @@ export default function DemoNotificationRules() {
                             Status
                           </h3>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <Switch checked={rule.enabled} onCheckedChange={handleDemoAction} />
-                          <span className="text-sm font-medium">{rule.enabled ? "Enabled" : "Disabled"}</span>
-                        </div>
                       </div>
                       <div className="text-sm text-muted-foreground space-y-1">
                         <p><span className="font-medium">Max Days:</span> {rule.maxDays} days</p>
-                        <p>
-                          <span className="font-medium">Notify Roles:</span>{" "}
-                          {Array.isArray(rule.notifyRoles)
-                            ? rule.notifyRoles.map((r) => r.charAt(0).toUpperCase() + r.slice(1)).join(", ")
-                            : "None"}
-                        </p>
+                        <p><span className="font-medium">Notifies:</span> Your full team</p>
                         {rule.smsEnabled && <p><span className="font-medium">SMS:</span> Enabled</p>}
                       </div>
                     </div>

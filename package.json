@@ -10,6 +10,7 @@
     "check": "tsc",
     "db:push": "drizzle-kit push",
     "test:desktop-claims": "DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:5432/postgres} tsx --test server/portal/desktop-claims.integration.test.ts",
+    "test:demo-data": "tsx --test client/src/portal/pages/demo/demo-data.consistency.test.ts",
     "test:db-source": "tsx --test server/db-source.test.ts",
     "test:sanitize-user": "tsx --test server/sanitize-user.test.ts"
   },

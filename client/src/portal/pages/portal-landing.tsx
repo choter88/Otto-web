@@ -2,26 +2,15 @@ import { useEffect, type ReactNode } from "react";
 import { useLocation, Link } from "wouter";
 import { motion, useReducedMotion } from "framer-motion";
 import { Button } from "@/components/ui/button";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
+import BookDemoButton from "./demo/components/demo-book-demo-button";
 import PortalHeader from "../components/portal-header";
 import { usePortalAuth } from "../hooks/use-portal-auth";
 import {
   ArrowRight,
   BarChart3,
   Bell,
-  Building2,
   Check,
   CheckCircle2,
-  Clock,
-  Columns3,
-  Database,
-  FileSpreadsheet,
-  FlaskConical,
   FolderInput,
   LayoutDashboard,
   Lock,
@@ -30,15 +19,8 @@ import {
   QrCode,
   ScanLine,
   Server,
-  Settings2,
   ShieldCheck,
   Star,
-  Stethoscope,
-  Store,
-  Tag,
-  Users,
-  Wifi,
-  X,
 } from "lucide-react";
 import worklistPreview from "../../../../attached_assets/image_1760236403902.png";
 import logoWithText from "../assets/logo-with-text.png";
@@ -143,36 +125,6 @@ function SectionLabel({ n, children }: { n: string; children: ReactNode }) {
   );
 }
 
-const FAQ_ITEMS = [
-  {
-    q: "Do I need IT or a server to set this up?",
-    a: "No, but Otto works fine if you have either. Out of the box, Otto installs like any desktop app and runs on a regular office computer — no server, no IT call. If you do have IT, they can deploy or back it up however they prefer.",
-  },
-  {
-    q: "Where does our patient data live?",
-    a: "Entirely on your office computer. PHI — patient names, tray numbers, prescriptions, order details — never leaves your local network. Otto sends a daily license check and anonymous product usage signals, and nothing else. No patient information, no health data, no order content. Ever.",
-  },
-  {
-    q: "Does Otto work for multi-location practices?",
-    a: "Yes — as long as each location runs its optical independently. Each location installs its own Host and manages its own jobs. Otto isn't designed for shared queues across locations.",
-  },
-  {
-    q: "What happens if the Host computer is turned off?",
-    a: "Clients pause until the Host is back. Otto is built around one source of truth so two staff can't accidentally save conflicting changes — by design. We recommend leaving the Host machine on during business hours.",
-  },
-  {
-    q: "Can I import our existing orders from a spreadsheet?",
-    a: "Yes. Otto supports CSV import during setup or any time after, so you can migrate off Excel or an old system without re-keying everything.",
-  },
-  {
-    q: "Which platforms does Otto run on?",
-    a: "Desktop apps for macOS (Apple Silicon and Intel) and Windows. Both are code-signed — macOS is Apple-notarized — and they auto-update.",
-  },
-  {
-    q: "What happens after the 7-day trial?",
-    a: "Pick a plan or stop. No credit card on file means no surprise charge.",
-  },
-];
 
 export default function PortalLanding() {
   const [, setLocation] = useLocation();
@@ -231,9 +183,8 @@ export default function PortalLanding() {
                 again.
               </h1>
               <p className="mt-6 max-w-xl text-lg leading-relaxed text-otto-ink-muted dark:text-gray-400">
-                Otto replaces the whiteboards, tray notes, spreadsheets, and lab texts with
-                one live worklist your whole office shares — from intake to ready-for-pickup.
-                It runs locally, on your office network.
+                One live worklist your whole office shares, from intake to ready-for-pickup —
+                running on your network, patient data never leaving the office.
               </p>
 
               <div className="mt-9 flex flex-col gap-3 sm:flex-row">
@@ -260,6 +211,12 @@ export default function PortalLanding() {
                     Try the live demo
                   </Link>
                 </Button>
+                <BookDemoButton
+                  size="lg"
+                  variant="outline"
+                  label="Book a live demo"
+                  className="border-otto-hairline bg-white/70 px-8 text-otto-ink backdrop-blur transition-colors hover:bg-white dark:bg-white/5 dark:text-gray-100 dark:hover:bg-white/10"
+                />
               </div>
 
               <ul className="mt-7 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[12px] text-otto-ink-muted">
@@ -314,90 +271,17 @@ export default function PortalLanding() {
           </div>
         </section>
 
-        {/* ── 01 · The problem → the shift ─────────────────────── */}
-        <section className="border-b border-otto-hairline bg-white py-20 dark:bg-gray-950" data-testid="section-before-after">
-          <div className="mx-auto max-w-5xl px-6">
-            <Reveal className="mx-auto max-w-2xl text-center">
-              <div className="flex justify-center">
-                <SectionLabel n="01">The problem</SectionLabel>
-              </div>
-              <h2 className="mt-5 font-display text-3xl font-semibold tracking-tight text-otto-ink dark:text-gray-50 md:text-4xl">
-                Right now, your orders live in five places at once.
-              </h2>
-              <p className="mt-4 text-otto-ink-muted dark:text-gray-400">
-                Spreadsheets, paper lists, a whiteboard, texts to the lab, and whatever's in
-                someone's head. Things slip, context gets lost, and patients call to ask.
-              </p>
-            </Reveal>
 
-            <div className="mt-12 grid gap-6 md:grid-cols-2">
-              <Reveal>
-                <div className="h-full rounded-xl border border-otto-hairline bg-otto-paper p-7 shadow-otto-sm dark:bg-gray-900/60">
-                  <div className="mb-5 inline-flex items-center gap-2.5">
-                    <span className="flex h-7 w-7 items-center justify-center rounded-md bg-red-500/10">
-                      <X className="h-4 w-4 text-red-500" />
-                    </span>
-                    <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-red-600 dark:text-red-400">
-                      Before Otto
-                    </span>
-                  </div>
-                  <ul className="space-y-3.5 text-sm text-otto-ink-muted dark:text-gray-300">
-                    {[
-                      "Staff crowding the lab to read tray notes",
-                      "Patients on hold while you call the lab for an ETA",
-                      "Spreadsheets half the team can't open",
-                      "Orders sitting too long with nobody watching",
-                      "Notes scattered across people and devices",
-                    ].map((item, i) => (
-                      <li key={i} className="flex items-start gap-3">
-                        <X className="mt-0.5 h-4 w-4 shrink-0 text-red-500/70" />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </Reveal>
-
-              <Reveal delay={0.1}>
-                <div className="h-full rounded-xl border border-otto-emerald/30 bg-white p-7 shadow-otto dark:bg-gray-900">
-                  <div className="mb-5 inline-flex items-center gap-2.5">
-                    <span className="flex h-7 w-7 items-center justify-center rounded-md bg-otto-emerald/10">
-                      <CheckCircle2 className="h-4 w-4 text-otto-emerald" />
-                    </span>
-                    <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-otto-emerald">
-                      With Otto
-                    </span>
-                  </div>
-                  <ul className="space-y-3.5 text-sm text-otto-ink dark:text-gray-200">
-                    {[
-                      "Anyone looks up any order in seconds",
-                      "Patients check status themselves — no call",
-                      "One live worklist every station shares",
-                      "Overdue jobs flag themselves before anyone asks",
-                      "Shared notes with a full, timestamped history",
-                    ].map((item, i) => (
-                      <li key={i} className="flex items-start gap-3">
-                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-otto-emerald" />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </Reveal>
-            </div>
-          </div>
-        </section>
-
-        {/* ── 02 · See every job in one place ──────────────────── */}
+        {/* ── 01 · See every job in one place ──────────────────── */}
         <FeatureRow
-          n="02"
+          n="01"
           label="One worklist"
           title="See every job in one place."
-          body="Replace the whiteboard and the spreadsheet with a live, searchable worklist — every active job, its status, who touched it last, and when. Open it from any computer in the office and you're looking at the same truth."
+          body="Every active job, its status, and who touched it last — searchable, on every station, always the same truth."
           points={[
-            { icon: LayoutDashboard, text: "A personal “Today” dashboard of exactly what needs you now" },
-            { icon: Bell, text: "Color-coded overdue triage — see what's late before a patient does" },
-            { icon: Star, text: "Star, flag, and annotate jobs; restore anything from the archive" },
+            { icon: LayoutDashboard, text: "A personal “Today” view of what needs you now" },
+            { icon: Bell, text: "Color-coded overdue triage" },
+            { icon: Star, text: "Star, flag, and annotate any job" },
           ]}
           media={
             <BrowserMock label="otto — worklist">
@@ -406,28 +290,26 @@ export default function PortalLanding() {
           }
         />
 
-        {/* ── 03 · Patient tracking spotlight (phone) ──────────── */}
+        {/* ── 02 · Patient tracking spotlight (phone) ──────────── */}
         <section className="relative overflow-hidden border-y border-otto-hairline bg-otto-paper py-20 dark:bg-gray-900/50" data-testid="section-tracking">
           <div className="mx-auto grid max-w-6xl items-center gap-12 px-6 lg:grid-cols-[0.9fr_1.1fr]">
             <Reveal className="order-2 lg:order-1 flex justify-center">
               <PhoneTracking />
             </Reveal>
             <Reveal delay={0.1} className="order-1 lg:order-2">
-              <SectionLabel n="03">Patient tracking links</SectionLabel>
+              <SectionLabel n="02">Patient tracking links</SectionLabel>
               <h2 className="mt-5 font-display text-3xl font-semibold tracking-tight text-otto-ink dark:text-gray-50 md:text-4xl">
                 Stop the “is it ready?” calls.
               </h2>
               <p className="mt-4 max-w-xl text-otto-ink-muted dark:text-gray-400">
-                Every job can generate a public tracking link and a printable QR code.
-                Patients check their own status — no app, no login, and nothing that
-                identifies the patient or even which office it came from. You decide which
-                stages they see.
+                Every job gets a public link and QR code. Patients check their own status —
+                no app, no login, no PHI. You choose which stages they see.
               </p>
               <ul className="mt-6 space-y-3">
                 {[
-                  { icon: QrCode, text: "Printable / SMS-able QR code on every job" },
+                  { icon: QrCode, text: "Printable / textable QR on every job" },
                   { icon: ShieldCheck, text: "No login, no PHI — safe to hand to anyone" },
-                  { icon: MessageSquare, text: "Optional templated SMS at each status milestone" },
+                  { icon: MessageSquare, text: "Optional SMS at each status" },
                 ].map((p, i) => (
                   <li key={i} className="flex items-start gap-3 text-sm text-otto-ink dark:text-gray-200">
                     <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-otto-indigo/10">
@@ -441,17 +323,17 @@ export default function PortalLanding() {
           </div>
         </section>
 
-        {/* ── 04 · Automate the busywork ───────────────────────── */}
+        {/* ── 03 · Automate the busywork ───────────────────────── */}
         <FeatureRow
-          n="04"
+          n="03"
           label="Lab automation"
           title="Chase the lab automatically."
-          body="Drop a lab's order-sheet PDF into a watched folder and Otto reads it — OCR plus AI — and creates the job for you, fields filled in. The parser learns from your corrections, so it gets sharper on your labs over time."
+          body="Drop a lab's order-sheet PDF in a watched folder — Otto reads it with OCR + AI and creates the job, fields filled. It learns your labs from your corrections."
           reverse
           points={[
-            { icon: FolderInput, text: "Watched-folder intake: PDF in, job row out" },
-            { icon: Bell, text: "Overdue rules flag anything stuck too long in a status" },
-            { icon: BarChart3, text: "Turnaround analytics by status, job type, and lab" },
+            { icon: FolderInput, text: "Watched folder: PDF in, job row out" },
+            { icon: Bell, text: "Overdue rules flag anything stuck" },
+            { icon: BarChart3, text: "Turnaround analytics by status, type, and lab" },
           ]}
           media={
             <BrowserMock label="otto — order intake">
@@ -460,51 +342,10 @@ export default function PortalLanding() {
           }
         />
 
-        {/* ── Everything else grid ─────────────────────────────── */}
-        <section className="border-y border-otto-hairline bg-white py-20 dark:bg-gray-950" data-testid="section-features">
-          <div className="mx-auto max-w-6xl px-6">
-            <Reveal className="mx-auto max-w-2xl text-center">
-              <div className="flex justify-center">
-                <SectionLabel n="05">Made to fit your shop</SectionLabel>
-              </div>
-              <h2 className="mt-5 font-display text-3xl font-semibold tracking-tight text-otto-ink dark:text-gray-50 md:text-4xl">
-                Bend Otto around how your office already works.
-              </h2>
-              <p className="mt-4 text-otto-ink-muted dark:text-gray-400">
-                Not the other way around. Custom everything, on every station, with the
-                team controls and backups a busy practice needs.
-              </p>
-            </Reveal>
 
-            <div className="mt-12 grid gap-px overflow-hidden rounded-xl border border-otto-hairline bg-otto-hairline sm:grid-cols-2 lg:grid-cols-3">
-              {[
-                { icon: Settings2, title: "Custom statuses & job types", desc: "Name the stages and job types your shop actually uses — rush, warranty, redo, whatever fits." },
-                { icon: Columns3, title: "Custom columns", desc: "Track supplier, frame, lens, tray, or any field your office cares about." },
-                { icon: Tag, title: "Name or tray-number mode", desc: "Identify jobs by patient name (retail) or tray number (lab). Your call." },
-                { icon: FileSpreadsheet, title: "CSV / EHR import", desc: "Migrate off spreadsheets or an old system during a guided setup wizard." },
-                { icon: Users, title: "Roles & permissions", desc: "Owner, manager, staff, and view-only — plus invite codes for new devices." },
-                { icon: Wifi, title: "Real-time multi-station sync", desc: "Every workstation updates the moment a status changes. No refresh." },
-                { icon: Database, title: "Automatic backup & restore", desc: "Survive a hardware swap without losing a single job." },
-                { icon: BarChart3, title: "Turnaround analytics", desc: "Volume and timing by status, type, and lab — see where jobs stall." },
-                { icon: MessageSquare, title: "Shared notes & history", desc: "One place for order notes, with full status history per job." },
-              ].map((f, i) => (
-                <Reveal key={i} delay={(i % 3) * 0.05}>
-                  <div className="group h-full bg-white p-6 transition-colors hover:bg-otto-paper dark:bg-gray-950 dark:hover:bg-gray-900">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-otto-indigo/10 text-otto-indigo transition-colors group-hover:bg-otto-indigo group-hover:text-white">
-                      <f.icon className="h-[18px] w-[18px]" />
-                    </span>
-                    <h3 className="mt-4 font-semibold text-otto-ink dark:text-gray-100">{f.title}</h3>
-                    <p className="mt-1.5 text-sm leading-relaxed text-otto-ink-muted dark:text-gray-400">{f.desc}</p>
-                  </div>
-                </Reveal>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* ── 06 · Trust & security band (navy) ────────────────── */}
+        {/* ── 04 · Trust & security band (navy) ────────────────── */}
         <section
-          className="relative overflow-hidden bg-otto-navy py-20 text-white"
+          className="relative overflow-hidden bg-otto-navy py-16 text-white"
           data-testid="section-data-trust"
           style={{ backgroundColor: "var(--otto-navy)" }}
         >
@@ -516,10 +357,10 @@ export default function PortalLanding() {
             }}
             aria-hidden="true"
           />
-          <div className="relative mx-auto max-w-5xl px-6">
-            <Reveal className="max-w-2xl">
+          <div className="relative mx-auto max-w-4xl px-6 text-center">
+            <Reveal>
               <div className="inline-flex items-center gap-3">
-                <span className="font-mono text-xs font-medium text-otto-emerald">06</span>
+                <span className="font-mono text-xs font-medium text-otto-emerald">04</span>
                 <span className="h-px w-7 bg-white/30" />
                 <span className="font-mono text-[11px] font-medium uppercase tracking-[0.22em] text-white/60">
                   Trust &amp; security
@@ -528,118 +369,24 @@ export default function PortalLanding() {
               <h2 className="mt-5 font-display text-3xl font-semibold tracking-tight md:text-4xl">
                 Your patient data never leaves the office.
               </h2>
-              <p className="mt-4 text-white/70">
-                Otto isn't a cloud SaaS holding your patient records. Everything runs on your
-                local network. The only thing that touches the internet is a lightweight
-                licensing check-in — <strong className="font-semibold text-white">no PHI, no order content, ever.</strong>
+              <p className="mx-auto mt-4 max-w-2xl text-white/70">
+                Otto runs on your local network — not a cloud holding your records. The only
+                thing that touches the internet is a licensing check-in:
+                {" "}<strong className="font-semibold text-white">no PHI, ever.</strong>
               </p>
-            </Reveal>
-
-            <div className="mt-10 grid gap-px overflow-hidden rounded-xl border border-white/10 bg-white/10 sm:grid-cols-2 lg:grid-cols-3">
-              {[
-                { icon: Server, title: "PHI stays local", desc: "Patient data lives on your Host machine and nowhere else." },
-                { icon: Wifi, title: "LAN-only by default", desc: "Private-network enforcement with pinned TLS between stations." },
-                { icon: ShieldCheck, title: "Audit-logged", desc: "PHI access is logged; PHI is scrubbed from error reporting." },
-                { icon: Lock, title: "Encrypted offline queue", desc: "Strong password / PIN hashing; works read-only when disconnected." },
-                { icon: CheckCircle2, title: "Signed & notarized", desc: "Code-signed on Windows; Apple-notarized on macOS." },
-                { icon: Clock, title: "Auto-updates", desc: "Security and feature updates roll out without an IT visit." },
-              ].map((b, i) => (
-                <Reveal key={i} delay={(i % 3) * 0.05}>
-                  <div className="flex h-full gap-3.5 bg-otto-navy p-6" style={{ backgroundColor: "var(--otto-navy)" }}>
-                    <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-otto-emerald/15 text-otto-emerald">
-                      <b.icon className="h-[18px] w-[18px]" />
-                    </span>
-                    <div>
-                      <h3 className="font-semibold text-white">{b.title}</h3>
-                      <p className="mt-1 text-sm leading-relaxed text-white/60">{b.desc}</p>
-                    </div>
-                  </div>
-                </Reveal>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* ── 07 · How it works ────────────────────────────────── */}
-        <section className="border-b border-otto-hairline bg-white py-20 dark:bg-gray-950" data-testid="section-how-it-works" id="how-it-works">
-          <div className="mx-auto max-w-5xl px-6">
-            <Reveal className="mx-auto max-w-2xl text-center">
-              <div className="flex justify-center">
-                <SectionLabel n="07">How it works</SectionLabel>
-              </div>
-              <h2 className="mt-5 font-display text-3xl font-semibold tracking-tight text-otto-ink dark:text-gray-50 md:text-4xl">
-                Ten minutes to set up. Saves hours the same day.
-              </h2>
-              <p className="mt-4 text-otto-ink-muted dark:text-gray-400">
-                No server, no IT department, no cloud account. Three steps and you're running.
-              </p>
-            </Reveal>
-
-            <div className="relative mt-12 grid gap-6 md:grid-cols-3">
-              {[
-                {
-                  step: "1",
-                  title: "Install on your main computer",
-                  desc: "This becomes your Host — the always-on machine that holds all your data, locally. No PHI leaves the office.",
-                },
-                {
-                  step: "2",
-                  title: "Connect your other stations",
-                  desc: "Each device finds the Host on your network automatically and syncs in real time. No IT call required.",
-                },
-                {
-                  step: "3",
-                  title: "Customize and start tracking",
-                  desc: "A 5-minute wizard sets up your job types, statuses, overdue rules, and columns. Then you're live.",
-                },
-              ].map((s, i) => (
-                <Reveal key={s.step} delay={i * 0.08}>
-                  <div className="relative h-full rounded-xl border border-otto-hairline bg-otto-paper p-7 shadow-otto-sm dark:bg-gray-900/60">
-                    <span className="font-display text-5xl font-semibold text-otto-indigo/25">{s.step}</span>
-                    <h3 className="mt-3 font-semibold text-otto-ink dark:text-gray-100">{s.title}</h3>
-                    <p className="mt-2 text-sm leading-relaxed text-otto-ink-muted dark:text-gray-400">{s.desc}</p>
-                  </div>
-                </Reveal>
-              ))}
-            </div>
-            <Reveal className="mt-6 flex items-center justify-center gap-2 font-mono text-xs text-otto-ink-muted">
-              <Server className="h-3.5 w-3.5 text-otto-emerald" />
-              Local-first — your data stays on the Host, on your network.
+              <ul className="mt-8 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 font-mono text-[12px] text-white/70">
+                {["PHI stays local", "LAN-only, pinned TLS", "Audit-logged access", "Signed & notarized"].map((t) => (
+                  <li key={t} className="inline-flex items-center gap-1.5">
+                    <ShieldCheck className="h-3.5 w-3.5 text-otto-emerald" />
+                    {t}
+                  </li>
+                ))}
+              </ul>
             </Reveal>
           </div>
         </section>
 
-        {/* ── 08 · Who it's for ────────────────────────────────── */}
-        <section className="border-b border-otto-hairline bg-otto-paper py-20 dark:bg-gray-900/50" data-testid="section-personas">
-          <div className="mx-auto max-w-6xl px-6">
-            <Reveal className="mx-auto max-w-2xl text-center">
-              <div className="flex justify-center">
-                <SectionLabel n="08">Who it's for</SectionLabel>
-              </div>
-              <h2 className="mt-5 font-display text-3xl font-semibold tracking-tight text-otto-ink dark:text-gray-50 md:text-4xl">
-                Built for the people who feel the chaos.
-              </h2>
-            </Reveal>
-            <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-              {[
-                { icon: Store, title: "Single optical shop", desc: "One office, one source of truth — finally off the whiteboard." },
-                { icon: Building2, title: "Multi-location practice", desc: "Each location runs its own Host and its own jobs, independently." },
-                { icon: FlaskConical, title: "Optical labs", desc: "Track by tray number with big-touch lab boards on every bench." },
-                { icon: Stethoscope, title: "Optometry offices", desc: "Keep the front desk and the lab in sync without walking back and forth." },
-              ].map((p, i) => (
-                <Reveal key={i} delay={i * 0.06}>
-                  <div className="h-full rounded-xl border border-otto-hairline bg-white p-6 shadow-otto-sm dark:bg-gray-900">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-otto-indigo/10 text-otto-indigo">
-                      <p.icon className="h-5 w-5" />
-                    </span>
-                    <h3 className="mt-4 font-semibold text-otto-ink dark:text-gray-100">{p.title}</h3>
-                    <p className="mt-1.5 text-sm leading-relaxed text-otto-ink-muted dark:text-gray-400">{p.desc}</p>
-                  </div>
-                </Reveal>
-              ))}
-            </div>
-          </div>
-        </section>
+
 
         {/* ── Testimonial ──────────────────────────────────────── */}
         {/* TODO: replace / add more reviews as they come in. */}
@@ -664,12 +411,12 @@ export default function PortalLanding() {
           </div>
         </section>
 
-        {/* ── 09 · Pricing ─────────────────────────────────────── */}
+        {/* ── 05 · Pricing ─────────────────────────────────────── */}
         <section className="border-b border-otto-hairline bg-otto-paper py-20 dark:bg-gray-900/50" data-testid="section-pricing" id="pricing">
           <div className="mx-auto max-w-2xl px-6 text-center">
             <Reveal>
               <div className="flex justify-center">
-                <SectionLabel n="09">Pricing</SectionLabel>
+                <SectionLabel n="05">Pricing</SectionLabel>
               </div>
               <h2 className="mt-5 font-display text-3xl font-semibold tracking-tight text-otto-ink dark:text-gray-50 md:text-4xl">
                 Simple, per-location pricing.
@@ -719,33 +466,6 @@ export default function PortalLanding() {
           </div>
         </section>
 
-        {/* ── FAQ ──────────────────────────────────────────────── */}
-        <section className="border-b border-otto-hairline bg-white py-20 dark:bg-gray-950" data-testid="section-faq">
-          <div className="mx-auto max-w-3xl px-6">
-            <Reveal className="text-center">
-              <div className="flex justify-center">
-                <SectionLabel n="10">Questions</SectionLabel>
-              </div>
-              <h2 className="mt-5 font-display text-3xl font-semibold tracking-tight text-otto-ink dark:text-gray-50 md:text-4xl">
-                Common questions
-              </h2>
-            </Reveal>
-            <Reveal delay={0.08} className="mt-10">
-              <Accordion type="single" collapsible className="border-y border-otto-hairline">
-                {FAQ_ITEMS.map((item, i) => (
-                  <AccordionItem key={i} value={`faq-${i}`} className="border-otto-hairline">
-                    <AccordionTrigger className="py-5 text-left font-semibold text-otto-ink hover:no-underline dark:text-gray-100">
-                      {item.q}
-                    </AccordionTrigger>
-                    <AccordionContent className="text-sm leading-relaxed text-otto-ink-muted dark:text-gray-400">
-                      {item.a}
-                    </AccordionContent>
-                  </AccordionItem>
-                ))}
-              </Accordion>
-            </Reveal>
-          </div>
-        </section>
 
         {/* ── Final CTA ────────────────────────────────────────── */}
         <section
@@ -795,6 +515,12 @@ export default function PortalLanding() {
                     Try the live demo
                   </Link>
                 </Button>
+                <BookDemoButton
+                  size="lg"
+                  variant="outline"
+                  label="Book a live demo"
+                  className="border-white/40 bg-transparent px-8 text-white hover:bg-white/10 hover:text-white"
+                />
               </div>
             </Reveal>
           </div>

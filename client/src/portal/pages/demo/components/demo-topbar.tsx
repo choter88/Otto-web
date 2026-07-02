@@ -9,6 +9,9 @@ const TAB_LABELS: Record<string, string> = {
   overdue: "Overdue",
   past: "Past Jobs",
   tablet: "Tablet View",
+  "order-sheets": "Order Sheets",
+  analytics: "Analytics",
+  more: "More features",
   "notification-rules": "Overdue Rules",
   settings: "Settings",
 };

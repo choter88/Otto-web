@@ -389,16 +389,16 @@ export const DEMO_ARCHIVED_JOBS: DemoArchivedJob[] = [
 // ── Comments (~18) ───────────────────────────────────────
 export const DEMO_COMMENTS: DemoComment[] = [
   // job-03 (Rachel Thompson — overdue ordered)
-  { id: "c-01", jobId: "job-03", authorId: "user-2", content: "Called Vision Lab for ETA — they said 2 more business days.", isOverdueComment: false, createdAt: daysAgo(7) },
+  { id: "c-01", jobId: "job-03", authorId: "user-2", content: "Called Hoya for ETA — they said 2 more business days.", isOverdueComment: false, createdAt: daysAgo(7) },
   { id: "c-02", jobId: "job-03", authorId: "user-1", content: "Mom phoned asking about all three Thompson orders. Told her Rachel's glasses Thursday, David's contacts already arrived, Kevin's sunglasses ready for pickup.", isOverdueComment: false, createdAt: daysAgo(5) },
-  { id: "c-03", jobId: "job-03", authorId: "user-3", content: "Still no update from Vision Lab on Rachel's frames. Following up again tomorrow.", isOverdueComment: false, createdAt: daysAgo(2) },
+  { id: "c-03", jobId: "job-03", authorId: "user-3", content: "Still no update from Hoya on Rachel's frames. Following up again tomorrow.", isOverdueComment: false, createdAt: daysAgo(2) },
 
   // job-04 (David Thompson — ordered, linked)
-  { id: "c-thompson-david-1", jobId: "job-04", authorId: "user-3", content: "First contact lens trial for David — small order, single box. EyeTech says 3 business days.", isOverdueComment: false, createdAt: daysAgo(5) },
+  { id: "c-thompson-david-1", jobId: "job-04", authorId: "user-3", content: "First contact lens trial for David — small order, single box. Essilor says 3 business days.", isOverdueComment: false, createdAt: daysAgo(5) },
   { id: "c-thompson-david-2", jobId: "job-04", authorId: "user-1", content: "Mom asked about timing — confirmed she can pick up everything together with Kevin's sunglasses.", isOverdueComment: false, createdAt: daysAgo(3) },
 
   // job-05 (Kevin Thompson — ordered, linked)
-  { id: "c-thompson-kevin-1", jobId: "job-05", authorId: "user-3", content: "Kevin's polarized Maui Jims received from Premium Optics. Frames look great. Holding for family pickup per mom's request.", isOverdueComment: false, createdAt: daysAgo(2) },
+  { id: "c-thompson-kevin-1", jobId: "job-05", authorId: "user-3", content: "Kevin's polarized Maui Jims received from Zeiss. Frames look great. Holding for family pickup per mom's request.", isOverdueComment: false, createdAt: daysAgo(2) },
 
   // job-06 (Linda Garcia — overdue in_progress)
   { id: "c-04", jobId: "job-06", authorId: "user-2", content: "Progressive lenses taking longer than usual. Lab says complex Rx.", isOverdueComment: false, createdAt: daysAgo(14) },
@@ -406,7 +406,7 @@ export const DEMO_COMMENTS: DemoComment[] = [
   { id: "c-06", jobId: "job-06", authorId: "user-3", content: "Lab shipped today! Should arrive by end of week.", isOverdueComment: false, createdAt: daysAgo(3) },
 
   // job-07 (Jason Nguyen — in_progress)
-  { id: "c-07", jobId: "job-07", authorId: "user-3", content: "Safety glasses need ANSI Z87.1 certification sticker. Confirmed with EyeTech.", isOverdueComment: false, createdAt: daysAgo(6) },
+  { id: "c-07", jobId: "job-07", authorId: "user-3", content: "Safety glasses need ANSI Z87.1 certification sticker. Confirmed with Essilor.", isOverdueComment: false, createdAt: daysAgo(6) },
 
   // job-10 (Susan Baker — quality_check)
   { id: "c-08", jobId: "job-10", authorId: "user-4", content: "Lenses look good. Checking frame alignment before calling patient.", isOverdueComment: false, createdAt: daysAgo(1) },
@@ -427,7 +427,7 @@ export const DEMO_COMMENTS: DemoComment[] = [
   { id: "c-15", jobId: "job-18", authorId: "user-2", content: "Lab says 5 business days for the redo. Faster than usual.", isOverdueComment: false, createdAt: daysAgo(2) },
 
   // job-08 (Anika Patel — in_progress)
-  { id: "c-16", jobId: "job-08", authorId: "user-1", content: "Premium Optics confirmed the Tom Ford frame is in stock.", isOverdueComment: false, createdAt: daysAgo(5) },
+  { id: "c-16", jobId: "job-08", authorId: "user-1", content: "Zeiss confirmed the Tom Ford frame is in stock.", isOverdueComment: false, createdAt: daysAgo(5) },
 
   // job-01 (Emily Chen — just created)
   { id: "c-17", jobId: "job-01", authorId: "user-3", content: "Patient wants thinnest lens option. Entered 1.74 index on the lab order.", isOverdueComment: false, createdAt: hoursAgo(2) },
@@ -436,10 +436,10 @@ export const DEMO_COMMENTS: DemoComment[] = [
   { id: "c-18", jobId: "job-15", authorId: "user-4", content: "Patient picked up and was happy with the fit. No adjustments needed.", isOverdueComment: false, createdAt: hoursAgo(8) },
 
   // Comments on critical overdue jobs
-  { id: "c-19", jobId: "job-19", authorId: "user-2", content: "Called Vision Lab 3 times. They keep saying 'next week.'", isOverdueComment: false, createdAt: daysAgo(8) },
+  { id: "c-19", jobId: "job-19", authorId: "user-2", content: "Called Hoya 3 times. They keep saying 'next week.'", isOverdueComment: false, createdAt: daysAgo(8) },
   { id: "c-20", jobId: "job-19", authorId: "user-1", content: "Escalating to lab manager. This is unacceptable.", isOverdueComment: false, createdAt: daysAgo(4) },
-  { id: "c-21", jobId: "job-20", authorId: "user-3", content: "Patient needs these for work. Called EyeTech — they're backed up.", isOverdueComment: false, createdAt: daysAgo(10) },
-  { id: "c-22", jobId: "job-21", authorId: "user-1", content: "Premium Optics says the bifocal grind is taking extra time on this Rx.", isOverdueComment: false, createdAt: daysAgo(15) },
+  { id: "c-21", jobId: "job-20", authorId: "user-3", content: "Patient needs these for work. Called Essilor — they're backed up.", isOverdueComment: false, createdAt: daysAgo(10) },
+  { id: "c-22", jobId: "job-21", authorId: "user-1", content: "Zeiss says the bifocal grind is taking extra time on this Rx.", isOverdueComment: false, createdAt: daysAgo(15) },
   { id: "c-23", jobId: "job-23", authorId: "user-2", content: "Patient called twice this week. Getting frustrated.", isOverdueComment: false, createdAt: daysAgo(5) },
 ];
 

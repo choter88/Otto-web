@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { ColorPill, AddItemModal } from "./demo-settings-viewer";
 import type { DemoCustomItem } from "../demo-types";
+import BookDemoButton from "./demo-book-demo-button";
 
 interface Props {
   onComplete: () => void;
@@ -296,6 +297,9 @@ function DoneBody() {
       <p className="m-0 text-sm text-otto-ink-muted leading-relaxed">
         Open the demo to see the full picture — worklist, job details, comments, tracking links, reporting. You can keep customizing from <em>Settings</em> in the demo whenever you want.
       </p>
+      <div className="mt-6">
+        <BookDemoButton label="Book a live demo with us" />
+      </div>
     </div>
   );
 }

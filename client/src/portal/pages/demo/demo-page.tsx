@@ -16,6 +16,7 @@ import DemoJobDetailModal from "./components/demo-job-detail-modal";
 import { DemoScenariosTopBar } from "./components/demo-scenarios-panel";
 import DemoChooser from "./components/demo-chooser";
 import DemoSetupWalkthrough from "./components/demo-setup-walkthrough";
+import DemoFeatureTeaser from "./components/demo-feature-teaser";
 
 function DemoContent() {
   const { activeTab } = useDemoContext();
@@ -45,6 +46,43 @@ function DemoContent() {
               {activeTab === "tablet" && <DemoTabletView />}
               {activeTab === "notification-rules" && <DemoNotificationRules />}
               {activeTab === "settings" && <DemoSettingsViewer />}
+              {activeTab === "order-sheets" && (
+                <DemoFeatureTeaser
+                  title="Order-sheet automation"
+                  pitch="Point Otto at the folder your scanner or EHR drops order sheets into. It reads each one, creates the job automatically, and routes anything it's unsure about to a Needs-attention queue — correct it once and Otto remembers next time."
+                  clipKey="order_sheets"
+                  bullets={[
+                    "Watch a folder — no manual re-typing",
+                    "Low-confidence scans land in Needs attention",
+                    "Learns your corrections over time",
+                  ]}
+                />
+              )}
+              {activeTab === "analytics" && (
+                <DemoFeatureTeaser
+                  title="Analytics & reporting"
+                  pitch="See backlog health, throughput, and how long jobs really take — filtered by date range, job type, and lab."
+                  clipKey="analytics"
+                  bullets={[
+                    "Median & 90th-percentile completion time",
+                    "Redo and cancellation rates",
+                    "Overdue and starred watchlists",
+                  ]}
+                />
+              )}
+              {activeTab === "more" && (
+                <DemoFeatureTeaser
+                  title="More in the full app"
+                  pitch="The desktop app also includes:"
+                  bullets={[
+                    "Team & seat management",
+                    "EHR / CSV import with saved column mappings",
+                    "Attachments — insurance cards, Rx scans, lab receipts",
+                    "Per-status patient SMS templates",
+                    "Tray-number mode for name-free privacy",
+                  ]}
+                />
+              )}
             </div>
           </main>
         </div>

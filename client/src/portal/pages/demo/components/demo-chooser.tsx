@@ -10,6 +10,7 @@
 
 import { Button } from "@/components/ui/button";
 import { ArrowRight, Sparkles, FastForward } from "lucide-react";
+import BookDemoButton from "./demo-book-demo-button";
 
 interface Props {
   onWalkthrough: () => void;
@@ -105,7 +106,7 @@ export default function DemoChooser({ onWalkthrough, onSkip }: Props) {
         </div>
       </main>
 
-      <footer className="px-6 py-4 text-center border-t border-otto-hairline bg-white">
+      <footer className="px-6 py-4 flex items-center justify-center gap-2 border-t border-otto-hairline bg-white">
         <Button
           variant="ghost"
           size="sm"
@@ -115,6 +116,8 @@ export default function DemoChooser({ onWalkthrough, onSkip }: Props) {
         >
           ← Back to home
         </Button>
+        <span className="text-otto-hairline" aria-hidden="true">·</span>
+        <BookDemoButton variant="ghost" size="sm" label="Book a live demo" />
       </footer>
     </div>
   );
