@@ -24,5 +24,20 @@ async function makePool() {
   return new Pool({ connectionString: src.connectionString });
 }
 
-export const pool = await makePool();
+export const pool = await makePool().catch((err): never => {
+  // A rejected top-level await here would otherwise die as an opaque
+  // unhandled rejection before the server ever logs anything.
+  console.error("[db] failed to create pool (check DATABASE_URL / Cloud SQL connector env):", err);
+  process.exit(1);
+});
+
+// node-postgres emits 'error' on the Pool when an idle client's backend
+// connection dies (Cloud SQL maintenance, failovers, recycling). Without a
+// listener that event crashes the process.
+pool.on("error", (err) => {
+  console.error("[db] idle client error (connection will be replaced):", err.message);
+});
+// ponytail: pool init stays top-level-await (runs before listen()); lazy-init
+// it behind a promise if Cloud Run startup-probe timeouts ever show up.
+
 export const db = drizzle(pool, { schema });
