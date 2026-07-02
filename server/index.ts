@@ -50,6 +50,9 @@ app.get("/health", (_req, res) => {
 // req.url.slice(1) preserves any query string (e.g. marketing UTMs).
 app.get("/", (req, res) => res.redirect("/portal" + req.url.slice(1)));
 
+// /portal/demo was removed (PR #17) — 301 old indexed links to the landing.
+app.get("/portal/demo", (_req, res) => res.redirect(301, "/portal"));
+
 declare module 'http' {
   interface IncomingMessage {
     rawBody: unknown
