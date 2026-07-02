@@ -106,7 +106,9 @@ app.use((req, res, next) => {
         logLine = `${req.method} ${bucket} ${res.statusCode} in ${duration}ms`;
       } else {
         logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-        if (capturedJsonResponse) {
+        // Response bodies never reach production logs: stdout is persisted to
+        // Cloud Logging, and API payloads carry PHI once real data lands.
+        if (capturedJsonResponse && process.env.NODE_ENV !== "production") {
           logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
         }
         if (logLine.length > 80) {
@@ -168,8 +170,10 @@ function sanitizeBody(body: any, depth = 0): any {
 const port = parseInt(process.env.PORT || '5000', 10);
 const host = process.env.HOST || "0.0.0.0";
 
-// Create the HTTP server and start listening immediately so deployment health
-// checks pass before the full async initialization completes.
+// Create the HTTP server and start listening before route mounting completes so
+// deployment health checks pass early. Note: the module-level DB pool in
+// server/db.ts (top-level await, reached via the routes import) resolves before
+// any of this file runs — a bad DB config fails fast, before we ever listen.
 const httpServer = createServer(app);
 httpServer.listen(port, host, () => {
   log(`serving on port ${port}`);
