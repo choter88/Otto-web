@@ -1,12 +1,6 @@
 import express, { type Express } from "express";
 import fs from "fs";
 import path from "path";
-import { createServer as createViteServer, createLogger } from "vite";
-import { type Server } from "http";
-import viteConfig from "../vite.config";
-import { nanoid } from "nanoid";
-
-const viteLogger = createLogger();
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
@@ -31,7 +25,7 @@ const KNOWN_SPA_ROUTES: RegExp[] = [
   /^\/office-setup$/,
 ];
 
-function isKnownSpaRoute(pathname: string): boolean {
+export function isKnownSpaRoute(pathname: string): boolean {
   return KNOWN_SPA_ROUTES.some((pattern) => pattern.test(pathname));
 }
 
@@ -287,65 +281,10 @@ function escHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function injectMeta(template: string, pathname: string): string {
+export function injectMeta(template: string, pathname: string): string {
   const meta = getRouteMeta(pathname);
   const metaHtml = buildMetaHtml(meta);
   return template.replace("<!-- ROUTE_META_PLACEHOLDER -->", metaHtml);
-}
-
-export async function setupVite(app: Express, server: Server) {
-  const serverOptions = {
-    middlewareMode: true,
-    hmr: { server },
-    allowedHosts: true as const,
-  };
-
-  const vite = await createViteServer({
-    ...viteConfig,
-    configFile: false,
-    customLogger: {
-      ...viteLogger,
-      error: (msg, options) => {
-        viteLogger.error(msg, options);
-        process.exit(1);
-      },
-    },
-    server: serverOptions,
-    appType: "custom",
-  });
-
-  app.use(vite.middlewares);
-  app.use("*", async (req, res, next) => {
-    const url = req.originalUrl;
-    const pathname = url.split("?")[0];
-
-    if (!isKnownSpaRoute(pathname)) {
-      res.status(404).set({ "Content-Type": "text/html" }).end("<!DOCTYPE html><html><body><h1>404 Not Found</h1></body></html>");
-      return;
-    }
-
-    try {
-      const clientTemplate = path.resolve(
-        import.meta.dirname,
-        "..",
-        "client",
-        "index.html",
-      );
-
-      // always reload the index.html file from disk incase it changes
-      let template = await fs.promises.readFile(clientTemplate, "utf-8");
-      template = template.replace(
-        `src="/src/main.tsx"`,
-        `src="/src/main.tsx?v=${nanoid()}"`,
-      );
-      template = injectMeta(template, pathname);
-      const page = await vite.transformIndexHtml(url, template);
-      res.status(200).set({ "Content-Type": "text/html" }).end(page);
-    } catch (e) {
-      vite.ssrFixStacktrace(e as Error);
-      next(e);
-    }
-  });
 }
 
 export function serveStatic(app: Express) {

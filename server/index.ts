@@ -1,7 +1,7 @@
 import express, { type Request, Response, NextFunction } from "express";
 import { createServer } from "http";
 import { registerRoutes } from "./routes";
-import { setupVite, serveStatic, log } from "./vite";
+import { serveStatic, log } from "./vite";
 import { logError } from "./error-logger";
 import { mountPortalRoutes } from "./portal";
 import { mountDownloadRoutes } from "./downloads";
@@ -218,6 +218,7 @@ startupTimer.unref();
     // setting up all the other routes so the catch-all route
     // doesn't interfere with the other routes
     if (app.get("env") === "development") {
+      const { setupVite } = await import("./vite-dev");
       await setupVite(app, httpServer);
     } else {
       serveStatic(app);
