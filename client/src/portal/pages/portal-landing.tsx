@@ -127,6 +127,7 @@ function SectionLabel({ n, children }: { n: string; children: ReactNode }) {
 export default function PortalLanding() {
   const [, setLocation] = useLocation();
   const { user, isLoading } = usePortalAuth();
+  const reduce = useReducedMotion();
 
   useEffect(() => {
     if (!isLoading && user) setLocation("/dashboard");
@@ -234,23 +235,28 @@ export default function PortalLanding() {
                     <span className="h-2.5 w-2.5 rounded-full bg-otto-emerald" />
                     <span className="ml-2 font-mono text-[11px] text-otto-ink-muted">otto — worklist</span>
                   </div>
-                  <video
-                    autoPlay
-                    loop
-                    muted
-                    playsInline
-                    preload="metadata"
-                    poster={worklistPreview}
-                    className="w-full"
-                    data-testid="video-app-preview"
-                  >
-                    <source src="/demo-video.mp4" type="video/mp4" />
+                  {reduce ? (
                     <img
                       src={worklistPreview}
-                      alt="Otto's shared optical worklist showing job statuses, tray numbers, and notes across an optometry practice"
+                      alt="Otto's shared optical worklist showing job statuses, tray numbers, and notes"
                       className="w-full"
+                      data-testid="video-app-preview"
                     />
-                  </video>
+                  ) : (
+                    <video
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      preload="metadata"
+                      poster={worklistPreview}
+                      className="w-full"
+                      aria-label="Otto's shared optical worklist showing job statuses, tray numbers, and notes"
+                      data-testid="video-app-preview"
+                    >
+                      <source src="/demo-video.mp4" type="video/mp4" />
+                    </video>
+                  )}
                 </div>
               </div>
             </Reveal>
