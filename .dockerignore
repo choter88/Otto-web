@@ -1,0 +1,9 @@
+node_modules
+dist
+.git
+.env*
+attached_assets
+*.md
+*.png
+*.mov
+tmp
