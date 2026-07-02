@@ -263,7 +263,7 @@ export default function PortalLanding() {
           n="01"
           label="One worklist"
           title="See every job in one place."
-          body="Every active job, its status, and who touched it last — searchable, on every station, always the same truth."
+          body="Every active job, its status, and who touched it last — searchable from every station, updated the moment anyone touches it."
           points={[
             { icon: LayoutDashboard, text: "A personal “Today” view of what needs you now" },
             { icon: Bell, text: "Color-coded overdue triage" },
@@ -343,12 +343,7 @@ export default function PortalLanding() {
                 never placed, or that's been sitting too long with no one looking into it.
                 Otto really helps eliminate those.”
               </blockquote>
-              <div className="mt-6 flex items-center justify-center gap-1">
-                {[...Array(5)].map((_, j) => (
-                  <Star key={j} className="h-4 w-4 fill-[#e6b03a] text-[#e6b03a]" />
-                ))}
-              </div>
-              <p className="mt-4 font-mono text-xs uppercase tracking-wider text-otto-ink-muted">
+              <p className="mt-6 font-mono text-xs uppercase tracking-wider text-otto-ink-muted">
                 Optical Manager · Vibe Optometry, Austin TX
               </p>
             </Reveal>
@@ -366,7 +361,7 @@ export default function PortalLanding() {
                 Simple, per-location pricing.
               </h2>
               <p className="mt-3 text-otto-ink-muted dark:text-gray-400">
-                Pay for the workstations you use. Every feature included, on every plan.
+                Pay for the workstations you use — no tiers, no add-on gates.
               </p>
             </Reveal>
 
@@ -443,7 +438,7 @@ export default function PortalLanding() {
                 See Otto running in your office this afternoon.
               </h2>
               <p className="mx-auto mt-4 max-w-xl text-white/80">
-                Install on one computer, open it on the rest, customize in five minutes.
+                Install on your main computer, connect the rest, customize in five minutes.
                 Free for 7 days — no credit card, no risk.
               </p>
               <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
