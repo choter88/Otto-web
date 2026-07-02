@@ -367,7 +367,7 @@ export default function PortalLanding() {
                 Simple, per-location pricing.
               </h2>
               <p className="mt-3 text-otto-ink-muted dark:text-gray-400">
-                Pay for the workstations you use — no tiers, no add-on gates.
+                Pay for the workstations you use — no add-on gates.
               </p>
             </Reveal>
 
