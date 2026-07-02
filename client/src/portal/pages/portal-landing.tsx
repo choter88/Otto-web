@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { useLocation, Link } from "wouter";
 import { motion, useReducedMotion } from "framer-motion";
 import { Button } from "@/components/ui/button";
-import BookDemoButton from "../components/book-demo-button";
+import BookDemoButton, { BOOK_DEMO_URL } from "../components/book-demo-button";
 import PortalHeader from "../components/portal-header";
 import { usePortalAuth } from "../hooks/use-portal-auth";
 import {
@@ -355,7 +355,7 @@ export default function PortalLanding() {
           </div>
         </section>
 
-        {/* ── 05 · Pricing ─────────────────────────────────────── */}
+        {/* ── 04 · Pricing ─────────────────────────────────────── */}
         <section className="border-b border-otto-hairline bg-otto-paper py-20 dark:bg-gray-900/50" data-testid="section-pricing" id="pricing">
           <div className="mx-auto max-w-2xl px-6 text-center">
             <Reveal>
@@ -405,6 +405,17 @@ export default function PortalLanding() {
                     <ArrowRight className="ml-2 h-4 w-4" />
                   </Link>
                 </Button>
+                <p className="mt-4 text-xs text-otto-ink-muted">
+                  Prefer a walkthrough first?{" "}
+                  <a
+                    href={BOOK_DEMO_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-otto-indigo hover:underline"
+                  >
+                    Book a 30-minute live demo
+                  </a>
+                </p>
               </div>
             </Reveal>
           </div>
@@ -449,9 +460,8 @@ export default function PortalLanding() {
                 </Button>
                 <BookDemoButton
                   size="lg"
-                  variant="outline"
                   label="Book a live demo"
-                  className="border-white/40 bg-transparent px-8 text-white hover:bg-white/10 hover:text-white"
+                  className="bg-white px-10 font-semibold text-otto-indigo shadow-otto hover:bg-white/90"
                 />
               </div>
             </Reveal>
