@@ -18,9 +18,14 @@ FROM build AS migrate
 ENV NODE_ENV=production
 CMD ["npx", "drizzle-kit", "push", "--force"]
 
-# --- runtime (last stage = default target): prod deps only, smaller attack surface.
-FROM build AS runtime
-RUN npm prune --omit=dev
+# --- runtime (last stage = default target): fresh stage so devDep layers don't
+# ship as image bytes (a prune in a derived stage only whiteouts the files).
+# package.json must ride along: "type": "module" is what makes dist/index.js ESM.
+FROM node:22-slim AS runtime
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --omit=dev
+COPY --from=build /app/dist ./dist
 ENV NODE_ENV=production
 # Cloud Run sets PORT (default 8080); server/index.ts reads process.env.PORT.
 CMD ["node", "dist/index.js"]

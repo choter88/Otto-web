@@ -7,7 +7,10 @@ import { Resend } from "resend";
 const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || "Otto <noreply@ottojobtracker.com>";
 
 async function getResendClient(): Promise<{ client: Resend; from: string }> {
-  const apiKey = process.env.RESEND_API_KEY;
+  // trim(): the deploy seeds unused feature secrets with a whitespace
+  // placeholder (Secret Manager versions can't be truly empty), which must
+  // read as not-configured.
+  const apiKey = process.env.RESEND_API_KEY?.trim();
   if (!apiKey) throw new Error("RESEND_API_KEY is not configured");
   return { client: new Resend(apiKey), from: FROM_EMAIL };
 }

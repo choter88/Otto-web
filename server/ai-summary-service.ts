@@ -8,10 +8,14 @@ import { eq, and, or, desc } from "drizzle-orm";
 let _openai: OpenAI | null = null;
 function getOpenAI(): OpenAI {
   if (!_openai) {
-    if (!process.env.OPENAI_API_KEY) {
+    // trim(): the deploy seeds unused feature secrets with a whitespace
+    // placeholder (Secret Manager versions can't be truly empty), which must
+    // read as not-configured.
+    const apiKey = process.env.OPENAI_API_KEY?.trim();
+    if (!apiKey) {
       throw new Error("OPENAI_API_KEY is not configured");
     }
-    _openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    _openai = new OpenAI({ apiKey });
   }
   return _openai;
 }
