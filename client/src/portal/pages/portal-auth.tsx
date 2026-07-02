@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation, Link } from "wouter";
-import { CheckCircle2, Shield } from "lucide-react";
+import { Shield } from "lucide-react";
 import PortalHeader from "../components/portal-header";
 
 const US_STATES = [
@@ -345,13 +345,6 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
             <p className="text-sm text-gray-700 dark:text-gray-300">
               Otto Portal handles licensing and billing only.
             </p>
-            <p className="text-sm text-gray-700 dark:text-gray-300 mt-2">
-              Patient data is stored locally in your office systems. Otto does not store PHI in the cloud.
-            </p>
-            <div className="mt-3 flex items-center gap-2 text-xs text-green-700 dark:text-green-300">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Local data storage only
-            </div>
           </div>
         </div>
       </div>
