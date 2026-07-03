@@ -6,6 +6,7 @@ import { logError } from "./error-logger";
 import { mountPortalRoutes } from "./portal";
 import { mountDownloadRoutes } from "./downloads";
 import { cleanupRateLimitLog } from "./rate-limit";
+import { pool } from "./db";
 // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
 // import { setupWebSocket } from "./websocket";
 // import { startBackgroundJobs } from "./background-jobs";
@@ -109,7 +110,9 @@ app.use((req, res, next) => {
         logLine = `${req.method} ${bucket} ${res.statusCode} in ${duration}ms`;
       } else {
         logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-        if (capturedJsonResponse) {
+        // Response bodies never reach production logs: stdout is persisted to
+        // Cloud Logging, and API payloads carry PHI once real data lands.
+        if (capturedJsonResponse && process.env.NODE_ENV !== "production") {
           logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
         }
         if (logLine.length > 80) {
@@ -171,12 +174,26 @@ function sanitizeBody(body: any, depth = 0): any {
 const port = parseInt(process.env.PORT || '5000', 10);
 const host = process.env.HOST || "0.0.0.0";
 
-// Create the HTTP server and start listening immediately so deployment health
-// checks pass before the full async initialization completes.
+// Create the HTTP server and start listening before route mounting completes so
+// deployment health checks pass early. Note: the module-level DB pool in
+// server/db.ts (top-level await, reached via the routes import) resolves before
+// any of this file runs — a bad DB config fails fast, before we ever listen.
 const httpServer = createServer(app);
 httpServer.listen(port, host, () => {
   log(`serving on port ${port}`);
   console.log(`[startup] Server listening on ${host}:${port} — initializing routes...`);
+});
+
+// Cloud Run sends SIGTERM with a ~10s grace period on every deploy and
+// scale-down. Default Node disposition is immediate exit, which aborts
+// in-flight requests and abandons pooled Cloud SQL connections.
+process.on("SIGTERM", () => {
+  console.log("[shutdown] SIGTERM received — draining");
+  httpServer.close(() => {
+    pool.end().catch(() => {}).finally(() => process.exit(0));
+  });
+  // ponytail: force-exit before Cloud Run's 10s hard kill if a connection hangs
+  setTimeout(() => process.exit(0), 8000).unref();
 });
 
 // Kill the process if full initialization takes too long (prevents silent hangs)
