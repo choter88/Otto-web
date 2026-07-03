@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { useLocation, Link } from "wouter";
 import { motion, useReducedMotion } from "framer-motion";
 import { Button } from "@/components/ui/button";
-import BookDemoButton from "./demo/components/demo-book-demo-button";
+import BookDemoButton, { BOOK_DEMO_URL } from "../components/book-demo-button";
 import PortalHeader from "../components/portal-header";
 import { usePortalAuth } from "../hooks/use-portal-auth";
 import {
@@ -15,10 +15,8 @@ import {
   LayoutDashboard,
   Lock,
   MessageSquare,
-  Play,
   QrCode,
   ScanLine,
-  Server,
   ShieldCheck,
   Star,
 } from "lucide-react";
@@ -129,6 +127,7 @@ function SectionLabel({ n, children }: { n: string; children: ReactNode }) {
 export default function PortalLanding() {
   const [, setLocation] = useLocation();
   const { user, isLoading } = usePortalAuth();
+  const reduce = useReducedMotion();
 
   useEffect(() => {
     if (!isLoading && user) setLocation("/dashboard");
@@ -183,8 +182,8 @@ export default function PortalLanding() {
                 again.
               </h1>
               <p className="mt-6 max-w-xl text-lg leading-relaxed text-otto-ink-muted dark:text-gray-400">
-                One live worklist your whole office shares, from intake to ready-for-pickup —
-                running on your network, patient data never leaving the office.
+                One live worklist your whole office shares — from intake to ready-for-pickup,
+                every station always looking at the same truth.
               </p>
 
               <div className="mt-9 flex flex-col gap-3 sm:flex-row">
@@ -199,18 +198,6 @@ export default function PortalLanding() {
                     <ArrowRight className="ml-2 h-4 w-4" />
                   </Link>
                 </Button>
-                <Button
-                  variant="outline"
-                  size="lg"
-                  className="border-otto-hairline bg-white/70 px-8 text-otto-ink backdrop-blur transition-colors hover:bg-white dark:bg-white/5 dark:text-gray-100 dark:hover:bg-white/10"
-                  asChild
-                  data-testid="button-hero-try-demo"
-                >
-                  <Link href="/demo">
-                    <Play className="mr-2 h-4 w-4 text-otto-indigo" />
-                    Try the live demo
-                  </Link>
-                </Button>
                 <BookDemoButton
                   size="lg"
                   variant="outline"
@@ -220,7 +207,7 @@ export default function PortalLanding() {
               </div>
 
               <ul className="mt-7 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[12px] text-otto-ink-muted">
-                {["7-day free trial", "No credit card", "Data stays in your office"].map((t) => (
+                {["7-day free trial", "No credit card", "Set up in minutes"].map((t) => (
                   <li key={t} className="inline-flex items-center gap-1.5">
                     <Check className="h-3.5 w-3.5 text-otto-emerald" />
                     {t}
@@ -248,23 +235,28 @@ export default function PortalLanding() {
                     <span className="h-2.5 w-2.5 rounded-full bg-otto-emerald" />
                     <span className="ml-2 font-mono text-[11px] text-otto-ink-muted">otto — worklist</span>
                   </div>
-                  <video
-                    autoPlay
-                    loop
-                    muted
-                    playsInline
-                    preload="metadata"
-                    poster={worklistPreview}
-                    className="w-full"
-                    data-testid="video-app-preview"
-                  >
-                    <source src="/demo-video.mp4" type="video/mp4" />
+                  {reduce ? (
                     <img
                       src={worklistPreview}
-                      alt="Otto's shared optical worklist showing job statuses, tray numbers, and notes across an optometry practice"
+                      alt="Otto's shared optical worklist showing job statuses, tray numbers, and notes"
                       className="w-full"
+                      data-testid="video-app-preview"
                     />
-                  </video>
+                  ) : (
+                    <video
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      preload="metadata"
+                      poster={worklistPreview}
+                      className="w-full"
+                      aria-label="Otto's shared optical worklist showing job statuses, tray numbers, and notes"
+                      data-testid="video-app-preview"
+                    >
+                      <source src="/demo-video.mp4" type="video/mp4" />
+                    </video>
+                  )}
                 </div>
               </div>
             </Reveal>
@@ -277,7 +269,7 @@ export default function PortalLanding() {
           n="01"
           label="One worklist"
           title="See every job in one place."
-          body="Every active job, its status, and who touched it last — searchable, on every station, always the same truth."
+          body="Every active job, its status, and who touched it last — searchable from every station, updated the moment anyone touches it."
           points={[
             { icon: LayoutDashboard, text: "A personal “Today” view of what needs you now" },
             { icon: Bell, text: "Color-coded overdue triage" },
@@ -343,48 +335,6 @@ export default function PortalLanding() {
         />
 
 
-        {/* ── 04 · Trust & security band (navy) ────────────────── */}
-        <section
-          className="relative overflow-hidden bg-otto-navy py-16 text-white"
-          data-testid="section-data-trust"
-          style={{ backgroundColor: "var(--otto-navy)" }}
-        >
-          <div
-            className="pointer-events-none absolute inset-0 opacity-[0.12]"
-            style={{
-              backgroundImage: "radial-gradient(circle at 1px 1px, #ffffff 1px, transparent 0)",
-              backgroundSize: "26px 26px",
-            }}
-            aria-hidden="true"
-          />
-          <div className="relative mx-auto max-w-4xl px-6 text-center">
-            <Reveal>
-              <div className="inline-flex items-center gap-3">
-                <span className="font-mono text-xs font-medium text-otto-emerald">04</span>
-                <span className="h-px w-7 bg-white/30" />
-                <span className="font-mono text-[11px] font-medium uppercase tracking-[0.22em] text-white/60">
-                  Trust &amp; security
-                </span>
-              </div>
-              <h2 className="mt-5 font-display text-3xl font-semibold tracking-tight md:text-4xl">
-                Your patient data never leaves the office.
-              </h2>
-              <p className="mx-auto mt-4 max-w-2xl text-white/70">
-                Otto runs on your local network — not a cloud holding your records. The only
-                thing that touches the internet is a licensing check-in:
-                {" "}<strong className="font-semibold text-white">no PHI, ever.</strong>
-              </p>
-              <ul className="mt-8 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 font-mono text-[12px] text-white/70">
-                {["PHI stays local", "LAN-only, pinned TLS", "Audit-logged access", "Signed & notarized"].map((t) => (
-                  <li key={t} className="inline-flex items-center gap-1.5">
-                    <ShieldCheck className="h-3.5 w-3.5 text-otto-emerald" />
-                    {t}
-                  </li>
-                ))}
-              </ul>
-            </Reveal>
-          </div>
-        </section>
 
 
 
@@ -399,30 +349,25 @@ export default function PortalLanding() {
                 never placed, or that's been sitting too long with no one looking into it.
                 Otto really helps eliminate those.”
               </blockquote>
-              <div className="mt-6 flex items-center justify-center gap-1">
-                {[...Array(5)].map((_, j) => (
-                  <Star key={j} className="h-4 w-4 fill-[#e6b03a] text-[#e6b03a]" />
-                ))}
-              </div>
-              <p className="mt-4 font-mono text-xs uppercase tracking-wider text-otto-ink-muted">
+              <p className="mt-6 font-mono text-xs uppercase tracking-wider text-otto-ink-muted">
                 Optical Manager · Vibe Optometry, Austin TX
               </p>
             </Reveal>
           </div>
         </section>
 
-        {/* ── 05 · Pricing ─────────────────────────────────────── */}
+        {/* ── 04 · Pricing ─────────────────────────────────────── */}
         <section className="border-b border-otto-hairline bg-otto-paper py-20 dark:bg-gray-900/50" data-testid="section-pricing" id="pricing">
           <div className="mx-auto max-w-2xl px-6 text-center">
             <Reveal>
               <div className="flex justify-center">
-                <SectionLabel n="05">Pricing</SectionLabel>
+                <SectionLabel n="04">Pricing</SectionLabel>
               </div>
               <h2 className="mt-5 font-display text-3xl font-semibold tracking-tight text-otto-ink dark:text-gray-50 md:text-4xl">
                 Simple, per-location pricing.
               </h2>
               <p className="mt-3 text-otto-ink-muted dark:text-gray-400">
-                Pay for the workstations you use. Every feature included, on every plan.
+                Pay for the workstations you use — no add-on gates.
               </p>
             </Reveal>
 
@@ -441,7 +386,7 @@ export default function PortalLanding() {
                     "Tablet lab boards — $10/mo each",
                     "Every feature included, no tiers",
                     "7-day free trial, no credit card",
-                    "Your data stays on your local network",
+                    "Cancel anytime — no contract",
                   ].map((f, i) => (
                     <li key={i} className="flex items-center gap-2.5">
                       <Check className="h-4 w-4 shrink-0 text-otto-emerald" />
@@ -461,6 +406,17 @@ export default function PortalLanding() {
                     <ArrowRight className="ml-2 h-4 w-4" />
                   </Link>
                 </Button>
+                <p className="mt-4 text-xs text-otto-ink-muted">
+                  Prefer a walkthrough first?{" "}
+                  <a
+                    href={BOOK_DEMO_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-otto-indigo hover:underline"
+                  >
+                    Book a 30-minute live demo
+                  </a>
+                </p>
               </div>
             </Reveal>
           </div>
@@ -488,7 +444,7 @@ export default function PortalLanding() {
                 See Otto running in your office this afternoon.
               </h2>
               <p className="mx-auto mt-4 max-w-xl text-white/80">
-                Install on one computer, open it on the rest, customize in five minutes.
+                Install on your main computer, connect the rest, customize in five minutes.
                 Free for 7 days — no credit card, no risk.
               </p>
               <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
@@ -503,23 +459,10 @@ export default function PortalLanding() {
                     <ArrowRight className="ml-2 h-4 w-4" />
                   </Link>
                 </Button>
-                <Button
-                  size="lg"
-                  variant="outline"
-                  className="border-white/40 bg-transparent px-8 text-white hover:bg-white/10 hover:text-white"
-                  asChild
-                  data-testid="button-final-demo"
-                >
-                  <Link href="/demo">
-                    <Play className="mr-2 h-4 w-4" />
-                    Try the live demo
-                  </Link>
-                </Button>
                 <BookDemoButton
                   size="lg"
-                  variant="outline"
                   label="Book a live demo"
-                  className="border-white/40 bg-transparent px-8 text-white hover:bg-white/10 hover:text-white"
+                  className="bg-white px-10 font-semibold text-otto-indigo shadow-otto hover:bg-white/90"
                 />
               </div>
             </Reveal>
@@ -533,8 +476,8 @@ export default function PortalLanding() {
               <div className="max-w-xs">
                 <img src={logoWithText} alt="Otto Job Tracker" className="h-9 w-auto object-contain" />
                 <p className="mt-4 text-sm leading-relaxed text-otto-ink-muted">
-                  Optical order tracking that runs on your office network — from intake to
-                  ready-for-pickup. Your patient data stays with you.
+                  Optical order tracking from intake to ready-for-pickup — one shared worklist
+                  for your whole team.
                 </p>
               </div>
 
@@ -557,8 +500,6 @@ export default function PortalLanding() {
                 </div>
                 <nav className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm text-otto-ink-muted">
                   <a href="#pricing" className="hover:text-otto-ink dark:hover:text-gray-200">Pricing</a>
-                  <a href="#how-it-works" className="hover:text-otto-ink dark:hover:text-gray-200">How it works</a>
-                  <Link href="/demo" className="hover:text-otto-ink dark:hover:text-gray-200">Live demo</Link>
                   <Link href="/login" className="hover:text-otto-ink dark:hover:text-gray-200">Sign in</Link>
                 </nav>
               </div>
@@ -566,10 +507,6 @@ export default function PortalLanding() {
 
             <div className="mt-12 flex flex-col items-center justify-between gap-3 border-t border-otto-hairline pt-6 sm:flex-row">
               <p className="font-mono text-xs text-otto-ink-muted">© {new Date().getFullYear()} Otto Job Tracker</p>
-              <p className="inline-flex items-center gap-1.5 font-mono text-xs text-otto-ink-muted">
-                <Server className="h-3.5 w-3.5 text-otto-emerald" />
-                Patient data stays on your network.
-              </p>
             </div>
           </div>
         </footer>
@@ -644,11 +581,11 @@ function BrowserMock({ label, children }: { label: string; children: ReactNode }
 /* Illustrative worklist (CSS mock — TODO: swap for a real screenshot). */
 function WorklistMock() {
   const rows = [
-    { id: "A-2207", who: "Tray 4821", type: "Rush", status: "In the lab", tone: "indigo", days: "2d" },
-    { id: "A-2206", who: "Tray 4820", type: "Standard", status: "Ready", tone: "emerald", days: "—" },
-    { id: "A-2204", who: "Tray 4815", type: "Warranty", status: "Overdue", tone: "danger", days: "7d" },
-    { id: "A-2201", who: "Tray 4809", type: "Standard", status: "At lab", tone: "indigo", days: "3d" },
-    { id: "A-2198", who: "Tray 4802", type: "Rush", status: "Ready", tone: "emerald", days: "—" },
+    { id: "A-2207", who: "Tray 4821", type: "Rush", status: "Lab Processing", tone: "indigo", days: "2d" },
+    { id: "A-2206", who: "Tray 4820", type: "Standard", status: "Ready for Pickup", tone: "emerald", days: "—" },
+    { id: "A-2204", who: "Tray 4815", type: "Warranty", status: "Delayed", tone: "danger", days: "7d" },
+    { id: "A-2201", who: "Tray 4809", type: "Standard", status: "Lab Processing", tone: "indigo", days: "3d" },
+    { id: "A-2198", who: "Tray 4802", type: "Rush", status: "Ready for Pickup", tone: "emerald", days: "—" },
   ];
   const tone: Record<string, string> = {
     indigo: "bg-otto-indigo/10 text-otto-indigo",
@@ -688,7 +625,7 @@ function LabAutomationMock() {
           <FolderInput className="h-[18px] w-[18px]" />
         </span>
         <div className="min-w-0">
-          <p className="truncate font-mono text-xs">labcorp_order_4821.pdf</p>
+          <p className="truncate font-mono text-xs">essilor_order_4821.pdf</p>
           <p className="font-mono text-[10px] text-otto-ink-muted">dropped in /watched</p>
         </div>
         <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-otto-indigo/10 px-2 py-0.5 font-mono text-[10px] text-otto-indigo">
@@ -707,8 +644,8 @@ function LabAutomationMock() {
         <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 font-mono text-[11px]">
           {[
             ["Job", "A-2207"], ["Tray", "4821"],
-            ["Type", "Rush"], ["Lab", "LabCorp Optical"],
-            ["Status", "At lab"], ["Due", "Apr 18"],
+            ["Type", "Rush"], ["Lab", "Essilor"],
+            ["Status", "Lab Processing"], ["Due", "Apr 18"],
           ].map(([k, v]) => (
             <div key={k} className="flex justify-between border-b border-otto-hairline pb-1">
               <span className="text-otto-ink-muted">{k}</span>
@@ -725,7 +662,7 @@ function LabAutomationMock() {
 function PhoneTracking() {
   const stages = [
     { label: "Order received", done: true },
-    { label: "In the lab", done: true },
+    { label: "Lab Processing", done: true },
     { label: "Quality check", done: false, current: true },
     { label: "Ready for pickup", done: false },
   ];

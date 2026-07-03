@@ -3,7 +3,6 @@
 ## In scope
 - Public marketing pages under `/portal`:
   - `/portal`
-  - `/portal/demo`
   - `/portal/get-desktop`
   - `/portal/get-desktop/install-setup`
   - `/portal/get-desktop/update-recover`
