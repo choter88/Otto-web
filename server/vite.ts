@@ -45,69 +45,6 @@ interface RouteMeta {
   jsonLd?: object[];
 }
 
-const FAQ_JSON_LD = {
-  "@context": "https://schema.org",
-  "@type": "FAQPage",
-  mainEntity: [
-    {
-      "@type": "Question",
-      name: "Do I need IT or a server to set this up?",
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: "No, but Otto works fine if you have either. Out of the box, Otto installs like any desktop app and runs on a regular office computer — no server, no IT call. If you do have IT, they can deploy or back it up however they prefer.",
-      },
-    },
-    {
-      "@type": "Question",
-      name: "Does Otto work for multi-location practices?",
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: "Yes — as long as each location runs its optical independently. Each location installs its own Host and manages its own jobs. Otto isn't designed for shared queues across locations.",
-      },
-    },
-    {
-      "@type": "Question",
-      name: "What happens if the Host computer is turned off?",
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: "Clients pause until the Host is back. Otto is built around one source of truth so two staff can't accidentally save conflicting changes — by design. We recommend leaving the Host machine on during business hours.",
-      },
-    },
-    {
-      "@type": "Question",
-      name: "Can I import our existing orders from Excel?",
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: "Yes. Otto supports CSV import during setup or any time after.",
-      },
-    },
-    {
-      "@type": "Question",
-      name: "What data does Otto send to your servers?",
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: "No patient information, ever. PHI lives entirely on your office computer. Otto sends a daily license check and anonymous product usage signals so we know which features get used and where to invest. Nothing personal, nothing about your patients, nothing about your orders.",
-      },
-    },
-    {
-      "@type": "Question",
-      name: "Can I use Otto from home?",
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: "Otto runs on your office's local network. Remote viewing is possible if your IT sets up a VPN, but Otto itself is in-office by design.",
-      },
-    },
-    {
-      "@type": "Question",
-      name: "What happens after the 7-day trial?",
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: "Pick a plan or stop. No credit card on file means no surprise charge.",
-      },
-    },
-  ],
-};
-
 const SOFTWARE_APP_JSON_LD = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
@@ -139,21 +76,6 @@ function getRouteMeta(pathname: string): RouteMeta {
       ogTitle: "Otto — Optical Order Tracking for Optometry Practices",
       ogDescription:
         "Shared worklist software for private optometry practices. Real-time order tracking. 7-day free trial.",
-      ogImage: DEFAULT_OG_IMAGE,
-      jsonLd: [SOFTWARE_APP_JSON_LD, FAQ_JSON_LD],
-    };
-  }
-
-  if (pathname === "/portal/demo") {
-    return {
-      title: "Interactive Demo — Otto Job Tracker",
-      description:
-        "Try Otto in your browser before you install. Explore the shared worklist, overdue alerts, and job notes in a live simulation — no download required.",
-      canonical: `${BASE_URL}/portal/demo`,
-      robots: "index, follow",
-      ogTitle: "Try Otto — Interactive Optical Order Tracking Demo",
-      ogDescription:
-        "See how Otto works before committing. Live browser demo of the shared worklist for optometry practices.",
       ogImage: DEFAULT_OG_IMAGE,
       jsonLd: [SOFTWARE_APP_JSON_LD],
     };

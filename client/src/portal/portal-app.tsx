@@ -13,7 +13,6 @@ import DesktopUpdateRecoverPage from "./pages/desktop-update-recover";
 import PortalBilling from "./pages/portal-billing";
 import PortalVerifyEmail from "./pages/portal-verify-email";
 import PortalSuperAdmin from "./pages/portal-super-admin";
-import DemoPage from "./pages/demo/demo-page";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = usePortalAuth();
@@ -175,8 +174,6 @@ export default function PortalApp() {
           <Route path="/dashboard">
             <ProtectedRoute><LicenseGate><PortalDashboard /></LicenseGate></ProtectedRoute>
           </Route>
-          {/* /demo is public — interactive product demo with sample data */}
-          <Route path="/demo" component={DemoPage} />
           {/* /get-desktop is public — the installer has no credentials; auth happens inside the app */}
           <Route path="/get-desktop" component={GetOttoDesktop} />
           <Route path="/get-desktop/install-setup" component={DesktopInstallSetupPage} />
