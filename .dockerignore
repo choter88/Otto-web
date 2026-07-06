@@ -2,7 +2,7 @@ node_modules
 dist
 .git
 .env*
-attached_assets
+# attached_assets: kept in context — the SPA build imports attached_assets/image_1760236403902.png (portal-landing.tsx). ponytail: whole 2.1M dir enters the build stage only; multi-stage runtime copies just dist/.
 *.md
 *.png
 *.mov
