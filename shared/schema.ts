@@ -187,7 +187,10 @@ export const notifications = pgTable("notifications", {
   readAt: timestamp("read_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (table) => ({
-  userIdReadAtIdx: sql`CREATE INDEX IF NOT EXISTS notifications_user_id_read_at_idx ON notifications (user_id, read_at)`,
+  // Backs the unread-count + list-by-user queries (server/storage.ts). Previously a raw
+  // sql`CREATE INDEX` string here, which drizzle-kit push does NOT execute — so the index
+  // never actually existed. Real builder now (user_id is the leading col, serves userId-only too).
+  userIdReadAtIdx: index("notifications_user_id_read_at_idx").on(table.userId, table.readAt),
 }));
 
 // SMS opt-ins table
@@ -405,7 +408,13 @@ export const portalHosts = pgTable("portal_hosts", {
   tlsFingerprint256: varchar("tls_fingerprint256", { length: 255 }),
   connectionInfoUpdatedAt: timestamp("connection_info_updated_at"),
   metrics: jsonb("metrics"), // { activeJobs, archivedJobs, totalUsers, clientCount, platform }
-});
+}, (table) => ({
+  // Correctness backstop: at most one ACTIVE host per office — the invariant ~20 call sites assume.
+  // Enforced app-side via SELECT ... FOR UPDATE; this partial unique index is the DB-level guard.
+  officeActiveUnique: uniqueIndex("portal_hosts_office_active_unique")
+    .on(table.officeId)
+    .where(sql`deactivated_at is null`),
+}));
 
 export const portalDesktopClaims = pgTable("portal_desktop_claims", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -419,7 +428,11 @@ export const portalDesktopClaims = pgTable("portal_desktop_claims", {
   consumedByHostFingerprint: varchar("consumed_by_host_fingerprint", { length: 255 }),
   createdByUserId: uuid("created_by_user_id").references(() => portalUsers.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (table) => ({
+  // Backs office+status claim lookups (server/portal/desktop.ts, offices.ts). Postgres scans the
+  // btree backwards for ORDER BY created_at DESC, so no explicit DESC on the index is needed.
+  officeStatusIdx: index("portal_desktop_claims_office_status_idx").on(table.officeId, table.status, table.createdAt),
+}));
 
 export const portalAuditEvents = pgTable("portal_audit_events", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -428,7 +441,10 @@ export const portalAuditEvents = pgTable("portal_audit_events", {
   actorUserId: uuid("actor_user_id").references(() => portalUsers.id, { onDelete: "set null" }),
   metadata: jsonb("metadata").default({}).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (table) => ({
+  // Backs office audit-log views (desktop.ts, super-admin.ts): WHERE office_id=? ORDER BY created_at DESC.
+  officeCreatedIdx: index("portal_audit_events_office_created_idx").on(table.officeId, table.createdAt),
+}));
 
 // Invite codes for Client computers joining an office
 export const portalInviteCodes = pgTable("portal_invite_codes", {
@@ -443,7 +459,10 @@ export const portalInviteCodes = pgTable("portal_invite_codes", {
   maxUses: integer("max_uses").default(999).notNull(),
   revokedAt: timestamp("revoked_at"),
   status: text("status").default("active").notNull(),
-});
+}, (table) => ({
+  // Backs office+status invite-code lookups (server/portal/licensing.ts, invite-codes.ts).
+  officeStatusIdx: index("portal_invite_codes_office_status_idx").on(table.officeId, table.status),
+}));
 
 // Rate limiting table (replaces in-memory Maps)
 export const rateLimitLog = pgTable("rate_limit_log", {
@@ -452,7 +471,11 @@ export const rateLimitLog = pgTable("rate_limit_log", {
   endpoint: text("endpoint").notNull(),
   windowStart: timestamp("window_start").notNull(),
   requestCount: integer("request_count").default(1).notNull(),
-});
+}, (table) => ({
+  // Hot path: every rate-limited request runs UPDATE ... WHERE ip=? AND endpoint=? AND window_start=?
+  // (server/rate-limit.ts). Pruning cron is disabled, so this table can grow — the index matters.
+  ipEndpointIdx: index("rate_limit_log_ip_endpoint_idx").on(table.ip, table.endpoint, table.windowStart),
+}));
 
 // =============================================
 // PATIENT TRACKING LINKS (minimized — opaque token + status events only)
