@@ -13,7 +13,8 @@
     "test:db-source": "tsx --test server/db-source.test.ts",
     "test:marketing-claims": "tsx --test server/marketing-claims.test.ts",
     "test:sanitize-user": "tsx --test server/sanitize-user.test.ts",
-    "test": "tsx --test server/db-source.test.ts server/sanitize-user.test.ts server/marketing-claims.test.ts"
+    "test:require-office-member": "tsx --test server/require-office-member.test.ts",
+    "test": "tsx --test server/db-source.test.ts server/sanitize-user.test.ts server/marketing-claims.test.ts server/require-office-member.test.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

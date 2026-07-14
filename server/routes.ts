@@ -5,6 +5,7 @@ import { storage } from "./storage";
 import { insertJobSchema, insertJobCommentSchema, insertNotificationRuleSchema, insertInvitationSchema, insertSmsOptInSchema, insertAdminAuditLogSchema } from "@shared/schema";
 import { sendSMS } from "./twilioClient";
 import { requireAdmin } from "./middleware";
+import { requireOfficeMember } from "./require-office-member";
 import { notifyJobStatusChange, notifyNewComment, notifyOverdueJob } from "./notification-service";
 import { generateJobSummary, checkAndRegenerateSummary } from "./ai-summary-service";
 import { getRecentErrors, getErrorStats, clearErrors } from "./error-logger";
@@ -561,9 +562,7 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
     }
   });
 
-  app.put("/api/offices/:id", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
-    
+  app.put("/api/offices/:id", requireOfficeMember(), async (req, res) => {
     try {
       const office = await storage.updateOffice(req.params.id, req.body);
       res.json(office);
@@ -573,9 +572,7 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
   });
 
   // Team management routes
-  app.get("/api/offices/:id/members", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
-    
+  app.get("/api/offices/:id/members", requireOfficeMember(), async (req, res) => {
     try {
       const members = await storage.getUsersInOffice(req.params.id);
       res.json(members);
@@ -584,9 +581,7 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
     }
   });
 
-  app.get("/api/offices/:id/join-requests", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
-    
+  app.get("/api/offices/:id/join-requests", requireOfficeMember(), async (req, res) => {
     try {
       const requests = await storage.getJoinRequestsByOffice(req.params.id);
       res.json(requests);
