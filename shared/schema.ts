@@ -20,6 +20,7 @@ export const portalAuditEventTypeEnum = pgEnum("portal_audit_event_type", [
   "host_replaced_completed",
   "host_activated",
   "trial_extended",
+  "office_deleted",
 ]);
 
 // Users table
@@ -436,7 +437,8 @@ export const portalDesktopClaims = pgTable("portal_desktop_claims", {
 
 export const portalAuditEvents = pgTable("portal_audit_events", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
-  officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: "cascade" }).notNull(),
+  // No FK: append-only audit log must survive office deletion (retains the deleted office's id).
+  officeId: uuid("office_id").notNull(),
   eventType: portalAuditEventTypeEnum("event_type").notNull(),
   actorUserId: uuid("actor_user_id").references(() => portalUsers.id, { onDelete: "set null" }),
   metadata: jsonb("metadata").default({}).notNull(),
