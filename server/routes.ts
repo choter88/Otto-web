@@ -11,6 +11,7 @@ import { generateJobSummary, checkAndRegenerateSummary } from "./ai-summary-serv
 import { getRecentErrors, getErrorStats, clearErrors } from "./error-logger";
 import { createExportSnapshotRouter } from "./migration/export-snapshot";
 import { sanitizeUser } from "./sanitize-user";
+import { redactInvitation } from "./redact-invitation";
 
 // PHI access logging helper for HIPAA compliance
 async function logPhiAccess(
@@ -670,10 +671,11 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
   app.get("/api/invitations", async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
     if (!req.user.officeId) return res.status(400).json({ error: "No office associated" });
-    
+    if (!["owner","manager"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
+
     try {
       const invitations = await storage.getInvitationsByOffice(req.user.officeId);
-      res.json(invitations);
+      res.json(invitations.map(redactInvitation));
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
