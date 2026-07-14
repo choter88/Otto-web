@@ -10,6 +10,7 @@ import { notifyJobStatusChange, notifyNewComment, notifyOverdueJob } from "./not
 import { generateJobSummary, checkAndRegenerateSummary } from "./ai-summary-service";
 import { getRecentErrors, getErrorStats, clearErrors } from "./error-logger";
 import { createExportSnapshotRouter } from "./migration/export-snapshot";
+import { sanitizeUser } from "./sanitize-user";
 
 // PHI access logging helper for HIPAA compliance
 async function logPhiAccess(
@@ -575,7 +576,7 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
   app.get("/api/offices/:id/members", requireOfficeMember(), async (req, res) => {
     try {
       const members = await storage.getUsersInOffice(req.params.id);
-      res.json(members);
+      res.json(members.map(sanitizeUser));
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }

@@ -22,3 +22,9 @@ test("sanitizeUser also removes pinHash if present", () => {
   assert.equal((out as Record<string, unknown>).pinHash, undefined);
   assert.equal(out.role, "staff");
 });
+
+test("member list carries no password or pinHash", () => {
+  const rows = [{ id: "u1", email: "a@b.co", role: "staff", password: "x.y", pinHash: "z" }];
+  const out = rows.map(sanitizeUser);
+  assert.ok(!("password" in out[0]) && !("pinHash" in out[0]));
+});
