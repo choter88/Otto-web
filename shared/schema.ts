@@ -452,7 +452,9 @@ export const portalDesktopClaims = pgTable("portal_desktop_claims", {
 export const portalAuditEvents = pgTable("portal_audit_events", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
   // No FK: append-only audit log must survive office deletion (retains the deleted office's id).
-  officeId: uuid("office_id").notNull(),
+  // Nullable: platform-wide super_admin_access events (e.g. GET /overview) have no target office —
+  // forcing those onto a fake sentinel office id would be a footgun, so null means "no office".
+  officeId: uuid("office_id"),
   eventType: portalAuditEventTypeEnum("event_type").notNull(),
   actorUserId: uuid("actor_user_id").references(() => portalUsers.id, { onDelete: "set null" }),
   metadata: jsonb("metadata").default({}).notNull(),

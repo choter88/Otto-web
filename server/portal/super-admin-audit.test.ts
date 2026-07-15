@@ -4,7 +4,7 @@
 // helper is what turns that request into the audit-event row.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildSuperAdminAuditEvent } from "./super-admin-audit";
+import { buildSuperAdminAuditEvent, buildAdminAuditLogArgs, officeIdFromPath } from "./super-admin-audit";
 
 test("derives officeId, actorUserId, and entity metadata from an office-scoped route", () => {
   const result = buildSuperAdminAuditEvent({
@@ -105,6 +105,10 @@ test("falls back to the officeId query filter for analytics routes like /usage/t
     session: { portalUserId: "admin1" },
   });
   assert.equal(result.officeId, "zzz9");
+  // metadata.entityId must fall back to the same query-param officeId as
+  // the top-level officeId field — previously this stayed null while
+  // officeId resolved to "zzz9".
+  assert.equal(result.metadata.entityId, "zzz9");
 });
 
 test("eventType is always the literal super_admin_access", () => {
@@ -116,4 +120,71 @@ test("eventType is always the literal super_admin_access", () => {
     session: { portalUserId: "admin1" },
   });
   assert.equal(result.eventType, "super_admin_access");
+});
+
+// ── officeIdFromPath (shared with the v1 admin audit logger) ─────────────
+
+test("officeIdFromPath extracts the id from an /offices/:id path", () => {
+  assert.equal(officeIdFromPath("/offices/o5"), "o5");
+});
+
+test("officeIdFromPath extracts the id from a nested /offices/:id/... path", () => {
+  assert.equal(officeIdFromPath("/offices/abc-123/extend-trial"), "abc-123");
+});
+
+test("officeIdFromPath decodes URI-encoded ids", () => {
+  assert.equal(officeIdFromPath("/offices/o%205"), "o 5");
+});
+
+test("officeIdFromPath returns null for platform-wide paths", () => {
+  assert.equal(officeIdFromPath("/overview"), null);
+  assert.equal(officeIdFromPath("/stats"), null);
+});
+
+// ── buildAdminAuditLogArgs (v1 `/api/admin/*` equivalent) ────────────────
+// Mirrors the buildSuperAdminAuditEvent tests above, since both builders
+// share officeIdFromPath and the same "path, then query officeId" resolution
+// order — the difference is buildAdminAuditLogArgs targets admin_audit_logs
+// (targetType/targetId), not portalAuditEvents (officeId/metadata.entityId).
+
+test("buildAdminAuditLogArgs: office-scoped path extracts the target id", () => {
+  const result = buildAdminAuditLogArgs({
+    method: "PATCH",
+    path: "/offices/o5/status",
+    query: {},
+  });
+  assert.deepEqual(result, {
+    action: "super_admin_access",
+    targetType: "office",
+    targetId: "o5",
+    metadata: { method: "PATCH", path: "/offices/o5/status" },
+  });
+});
+
+test("buildAdminAuditLogArgs: a platform-wide path like /stats has a null targetId", () => {
+  const result = buildAdminAuditLogArgs({
+    method: "GET",
+    path: "/stats",
+    query: {},
+  });
+  assert.equal(result.targetId, null);
+  assert.equal(result.targetType, "platform");
+});
+
+test("buildAdminAuditLogArgs: falls back to the officeId query param when the path doesn't carry one", () => {
+  const result = buildAdminAuditLogArgs({
+    method: "GET",
+    path: "/activity",
+    query: { officeId: "zzz9" },
+  });
+  assert.equal(result.targetId, "zzz9");
+  assert.equal(result.targetType, "office");
+});
+
+test("buildAdminAuditLogArgs: missing query entirely doesn't throw and yields a null targetId", () => {
+  assert.doesNotThrow(() => {
+    const result = buildAdminAuditLogArgs({ method: "GET", path: "/errors" } as any);
+    assert.equal(result.targetId, null);
+    assert.equal(result.targetType, "platform");
+  });
 });

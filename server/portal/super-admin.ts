@@ -84,14 +84,6 @@ function pacificOffsetMinutes(at: Date): number {
   return hours * 60 + Math.sign(hours) * minutes;
 }
 
-// portal_audit_events.office_id is NOT NULL (it's an office-scoped audit
-// log), but some super-admin routes are platform-wide with no target
-// office (e.g. GET /overview). buildSuperAdminAuditEvent correctly models
-// that as officeId: null; this sentinel is substituted only at the DB-write
-// boundary so the column constraint is satisfied without lying about
-// there being a real office involved.
-const PLATFORM_WIDE_AUDIT_OFFICE_ID = "00000000-0000-0000-0000-000000000000";
-
 export function createSuperAdminRouter(): Router {
   const router = Router();
   router.use(requireSuperAdmin);
@@ -101,13 +93,16 @@ export function createSuperAdminRouter(): Router {
   // request that reaches here. Fire-and-forget with a catch: audit logging
   // must never break super-admin functionality, so a DB hiccup here is
   // logged to the console and swallowed rather than surfaced to the client.
+  //
+  // portal_audit_events.office_id is nullable specifically for this case:
+  // some super-admin routes are platform-wide with no target office (e.g.
+  // GET /overview), and buildSuperAdminAuditEvent already models that as
+  // officeId: null, so the built event is inserted as-is — no sentinel
+  // office id needed to satisfy a NOT NULL constraint.
   router.use((req, res, next) => {
     const event = buildSuperAdminAuditEvent(req);
     db.insert(portalAuditEvents)
-      .values({
-        ...event,
-        officeId: event.officeId ?? PLATFORM_WIDE_AUDIT_OFFICE_ID,
-      })
+      .values(event)
       .catch((error: any) => {
         console.error("[super-admin] failed to log super_admin_access audit event:", error?.message);
       });
@@ -447,10 +442,12 @@ export function createSuperAdminRouter(): Router {
     }
   });
 
-  // DEPLOY ORDER: the office_deleted enum value + the portal_audit_events.office_id FK drop must be
-  // applied to the prod DB (ALTER TYPE ... ADD VALUE; ALTER TABLE ... DROP CONSTRAINT) BEFORE this
-  // code deploys — else this insert throws / the cascade still fires. Apply via explicit ALTER, NOT
-  // drizzle-kit push.
+  // DEPLOY ORDER: the office_deleted enum value + the portal_audit_events.office_id FK drop +
+  // `ALTER TABLE portal_audit_events ALTER COLUMN office_id DROP NOT NULL;` must all be applied to
+  // the prod DB (ALTER TYPE ... ADD VALUE; ALTER TABLE ... DROP CONSTRAINT; the ALTER COLUMN above)
+  // BEFORE this code deploys — else this insert throws / the cascade still fires / platform-wide
+  // super_admin_access audit inserts violate the (old) NOT NULL constraint. Apply via explicit
+  // ALTER, NOT drizzle-kit push.
   // DELETE /portal/api/super-admin/offices/:officeId
   // Permanently delete an office and all related data
   router.delete("/offices/:officeId", async (req, res) => {
