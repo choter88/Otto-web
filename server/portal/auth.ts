@@ -1,6 +1,5 @@
 import { Router } from "express";
-import { scrypt, randomBytes, timingSafeEqual, createHmac, createHash } from "crypto";
-import { promisify } from "util";
+import { randomBytes, createHmac, createHash } from "crypto";
 import { z } from "zod";
 import { db } from "../db";
 import { portalAccessRequests, portalHosts, portalOfficeAdmins, portalOffices, portalUsers } from "@shared/schema";
@@ -8,20 +7,29 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { checkRateLimit } from "../rate-limit";
 import { sendVerificationEmail, sendPasswordResetEmail } from "./email";
 import { calculateMonthlyPrice } from "./pricing";
-
-const scryptAsync = promisify(scrypt);
+import { hashSecret, verifySecret } from "../secret-hash";
 
 async function hashPassword(password: string) {
-  const salt = randomBytes(16).toString("hex");
-  const buf = (await scryptAsync(password, salt, 64)) as Buffer;
-  return `${buf.toString("hex")}.${salt}`;
+  return hashSecret(password);
 }
 
 async function comparePasswords(supplied: string, stored: string) {
-  const [hashed, salt] = stored.split(".");
-  const hashedBuf = Buffer.from(hashed, "hex");
-  const suppliedBuf = (await scryptAsync(supplied, salt, 64)) as Buffer;
-  return timingSafeEqual(hashedBuf, suppliedBuf);
+  return verifySecret(supplied, stored);
+}
+
+/**
+ * Upgrade-on-verify: if the stored password hash predates the v2 scrypt
+ * scheme, rehash the just-verified plaintext and persist it. Failures are
+ * logged but never break the login flow.
+ */
+async function upgradePasswordHashIfLegacy(userId: string, currentHash: string, plaintext: string): Promise<void> {
+  if (currentHash.startsWith("v2:")) return;
+  try {
+    const upgraded = await hashSecret(plaintext);
+    await db.update(portalUsers).set({ passwordHash: upgraded }).where(eq(portalUsers.id, userId));
+  } catch (err) {
+    console.error(`Failed to upgrade password hash for portal user ${userId}:`, err);
+  }
 }
 
 const signupSchema = z.object({
@@ -219,6 +227,7 @@ export function createPortalAuthRouter(): Router {
       if (!user || !(await comparePasswords(data.password, user.passwordHash))) {
         return res.status(401).json({ error: "Invalid email or password" });
       }
+      await upgradePasswordHashIfLegacy(user.id, user.passwordHash, data.password);
 
       const canApproveAccess = await canManagePortalAccess(user.id, user.email);
       // Regenerate session to prevent session fixation (F-04)
@@ -407,6 +416,7 @@ export function createPortalAuthRouter(): Router {
       if (!user || !(await comparePasswords(data.password, user.passwordHash))) {
         return res.status(401).json({ error: "Invalid email or password" });
       }
+      await upgradePasswordHashIfLegacy(user.id, user.passwordHash, data.password);
 
       const secret = process.env.SESSION_SECRET || "portal-fallback-secret";
       const { token, expiresAt } = createDesktopToken(user.id, secret);
