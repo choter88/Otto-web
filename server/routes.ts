@@ -1,4 +1,4 @@
-import type { Express } from "express";
+import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { setupAuth } from "./auth";
 import { storage } from "./storage";
@@ -13,6 +13,33 @@ import { createExportSnapshotRouter } from "./migration/export-snapshot";
 import { sanitizeUser } from "./sanitize-user";
 import { redactInvitation } from "./redact-invitation";
 import { logPhiAccess } from "./phi-read-audit";
+
+// HIPAA 164.312(b) — audit controls. Everything under /api/admin/* is a
+// super_admin reading or writing data that spans offices (cross-tenant
+// access), so log every request that reaches this surface. Mounted via
+// `app.use("/api/admin", requireAdmin, auditSuperAdminAccess)` below, which
+// runs BEFORE Express resolves the specific route's params (e.g. `:id` on
+// `/offices/:id/status` isn't on req.params yet at this point) — so the
+// target office id is parsed straight out of req.path instead of trusting
+// req.params here. Fire-and-forget with a catch: audit logging must never
+// break a legitimate admin request.
+const ADMIN_AUDIT_PLATFORM_TARGET_ID = "00000000-0000-0000-0000-000000000000";
+function auditSuperAdminAccess(req: Request, res: Response, next: NextFunction) {
+  const officeMatch = req.path.match(/^\/offices\/([^/]+)/);
+  const targetId = officeMatch ? decodeURIComponent(officeMatch[1]) : ADMIN_AUDIT_PLATFORM_TARGET_ID;
+  storage
+    .createAuditLog({
+      adminId: req.user!.id,
+      action: "super_admin_access",
+      targetType: officeMatch ? "office" : "platform",
+      targetId,
+      metadata: { method: req.method, path: req.path },
+    })
+    .catch((error: any) => {
+      console.error("[admin-audit] failed to log super_admin_access:", error?.message);
+    });
+  next();
+}
 
 export function registerRoutes(app: Express, existingServer?: Server): { server: Server; sessionMiddleware: any } {
   // Setup authentication
@@ -868,6 +895,13 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
   });
 
   // Admin routes
+  // HIPAA 164.312(b): audit every super_admin access to this cross-tenant
+  // surface. requireAdmin here blocks non-admins before the audit log
+  // insert fires; each route below also carries its own requireAdmin
+  // (harmless — requireAdmin is idempotent), left in place since removing
+  // it would widen this middleware's blast radius unnecessarily.
+  app.use("/api/admin", requireAdmin, auditSuperAdminAccess);
+
   app.get("/api/admin/stats", requireAdmin, async (req, res) => {
     try {
       const stats = await storage.getPlatformStats();

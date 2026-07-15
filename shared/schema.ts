@@ -10,6 +10,8 @@ export const jobTypeEnum = pgEnum("job_type", ["contacts", "glasses", "sunglasse
 export const notificationTypeEnum = pgEnum("notification_type", ["status_change", "comment", "overdue_alert", "team_update"]);
 export const portalClaimStatusEnum = pgEnum("portal_claim_status", ["issued", "consumed", "expired", "revoked"]);
 export const portalClaimPurposeEnum = pgEnum("portal_claim_purpose", ["host_setup", "host_replace"]);
+// DEPLOY ORDER: ALTER TYPE portal_audit_event_type ADD VALUE 'super_admin_access';
+// applied to prod before this deploys (not drizzle-kit push).
 export const portalAuditEventTypeEnum = pgEnum("portal_audit_event_type", [
   "claim_code_created",
   "claim_code_verified",
@@ -21,6 +23,7 @@ export const portalAuditEventTypeEnum = pgEnum("portal_audit_event_type", [
   "host_activated",
   "trial_extended",
   "office_deleted",
+  "super_admin_access",
 ]);
 
 // Users table

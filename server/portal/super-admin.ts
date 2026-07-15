@@ -13,6 +13,7 @@ import {
 } from "@shared/schema";
 import { and, count, desc, asc, eq, gte, lte, like, isNull, isNotNull, sql } from "drizzle-orm";
 import { requireSuperAdmin } from "./auth";
+import { buildSuperAdminAuditEvent } from "./super-admin-audit";
 
 // Analytics dashboard is keyed off Pacific Time so that "today" in the UI
 // matches the operator's wall clock (Otto HQ + most customers are PST/PDT)
@@ -83,9 +84,35 @@ function pacificOffsetMinutes(at: Date): number {
   return hours * 60 + Math.sign(hours) * minutes;
 }
 
+// portal_audit_events.office_id is NOT NULL (it's an office-scoped audit
+// log), but some super-admin routes are platform-wide with no target
+// office (e.g. GET /overview). buildSuperAdminAuditEvent correctly models
+// that as officeId: null; this sentinel is substituted only at the DB-write
+// boundary so the column constraint is satisfied without lying about
+// there being a real office involved.
+const PLATFORM_WIDE_AUDIT_OFFICE_ID = "00000000-0000-0000-0000-000000000000";
+
 export function createSuperAdminRouter(): Router {
   const router = Router();
   router.use(requireSuperAdmin);
+
+  // HIPAA 164.312(b) — audit controls. Everything past requireSuperAdmin is
+  // a super_admin reading or writing another office's data, so log every
+  // request that reaches here. Fire-and-forget with a catch: audit logging
+  // must never break super-admin functionality, so a DB hiccup here is
+  // logged to the console and swallowed rather than surfaced to the client.
+  router.use((req, res, next) => {
+    const event = buildSuperAdminAuditEvent(req);
+    db.insert(portalAuditEvents)
+      .values({
+        ...event,
+        officeId: event.officeId ?? PLATFORM_WIDE_AUDIT_OFFICE_ID,
+      })
+      .catch((error: any) => {
+        console.error("[super-admin] failed to log super_admin_access audit event:", error?.message);
+      });
+    next();
+  });
 
   // GET /portal/api/super-admin/overview
   // SaaS metrics dashboard — no PHI

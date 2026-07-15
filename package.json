@@ -17,6 +17,7 @@
     "test:require-office-member": "tsx --test server/require-office-member.test.ts",
     "test:redact-invitation": "tsx --test server/redact-invitation.test.ts",
     "test:super-admin-audit": "tsx --test server/super-admin-audit.test.ts",
+    "test:super-admin-audit-events": "tsx --test server/portal/super-admin-audit.test.ts",
     "test:phi-read-audit": "tsx --test server/phi-read-audit.test.ts",
     "test:csrf": "tsx --test server/csrf.test.ts",
     "test:session-config": "tsx --test server/session-config.test.ts",
@@ -24,7 +25,7 @@
     "test:password-policy": "tsx --test server/password-policy.test.ts",
     "test:mfa": "tsx --test server/portal/mfa.test.ts",
     "test:require-super-admin-mfa": "DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:5432/postgres} tsx --test server/portal/require-super-admin-mfa.test.ts",
-    "test": "DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:5432/postgres} tsx --test server/db-source.test.ts server/db-ssl.test.ts server/sanitize-user.test.ts server/marketing-claims.test.ts server/require-office-member.test.ts server/redact-invitation.test.ts server/super-admin-audit.test.ts server/csrf.test.ts server/session-config.test.ts server/secret-hash.test.ts server/password-policy.test.ts server/phi-read-audit.test.ts server/portal/mfa.test.ts server/portal/require-super-admin-mfa.test.ts"
+    "test": "DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:5432/postgres} tsx --test server/db-source.test.ts server/db-ssl.test.ts server/sanitize-user.test.ts server/marketing-claims.test.ts server/require-office-member.test.ts server/redact-invitation.test.ts server/super-admin-audit.test.ts server/portal/super-admin-audit.test.ts server/csrf.test.ts server/session-config.test.ts server/secret-hash.test.ts server/password-policy.test.ts server/phi-read-audit.test.ts server/portal/mfa.test.ts server/portal/require-super-admin-mfa.test.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
