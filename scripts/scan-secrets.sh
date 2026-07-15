@@ -62,10 +62,10 @@ else
   # Default: scan exactly what's tracked by git (what could be committed),
   # excluding this script itself (its source embeds the patterns below).
   cd "$REPO_ROOT"
-  while IFS= read -r f; do
+  while IFS= read -r -d '' f; do
     [[ "$f" == "$SELF_PATH" ]] && continue
     FILES+=("$f")
-  done < <(git ls-files)
+  done < <(git ls-files -z)
 fi
 
 hit_count=0
