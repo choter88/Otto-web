@@ -108,19 +108,40 @@ export function isSuperAdmin(email: string): boolean {
   return getSuperAdminEmails().has(normalizeEmail(email));
 }
 
-/** Middleware: requires authenticated portal user with super-admin email. */
+/**
+ * Pure predicate (A6, 164.312(d)): a super_admin who has not completed MFA
+ * enrollment must be blocked from privileged super-admin routes. Non-super
+ * admins are never blocked here — they're covered by the isSuperAdmin check
+ * upstream, not this rule. Extracted so it's unit-testable without a DB.
+ */
+export function superAdminMfaBlocked(isSuper: boolean, mfaEnabledAt: Date | null | undefined): boolean {
+  return isSuper && !mfaEnabledAt;
+}
+
+/**
+ * Middleware: requires authenticated portal user with super-admin email AND
+ * (A6, 164.312(d)) completed MFA enrollment — MFA is mandatory, not
+ * advisory, for the privileged super-admin router. An un-enrolled
+ * super_admin still reaches this far with a valid password session, but is
+ * 403'd here until they enroll via POST /portal/api/mfa/enroll +
+ * /verify-enroll, which are gated by portalAuthMiddleware (not this
+ * middleware) precisely so enrollment itself is never blocked.
+ */
 export function requireSuperAdmin(req: any, res: any, next: any) {
   if (!req.session?.portalUserId) {
     return res.status(401).json({ error: "Not authenticated" });
   }
   // portalUserEmail is set after session lookup — we need to do it inline
-  db.select({ email: portalUsers.email })
+  db.select({ email: portalUsers.email, mfaEnabledAt: portalUsers.mfaEnabledAt })
     .from(portalUsers)
     .where(eq(portalUsers.id, req.session.portalUserId))
     .limit(1)
     .then(([user]) => {
       if (!user || !isSuperAdmin(user.email)) {
         return res.status(403).json({ error: "Forbidden" });
+      }
+      if (superAdminMfaBlocked(true, user.mfaEnabledAt)) {
+        return res.status(403).json({ error: "MFA enrollment required", mfaEnrollmentRequired: true });
       }
       next();
     })
