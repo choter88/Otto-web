@@ -168,6 +168,36 @@ test("CSRF_EXEMPT_PATHS contains the three A4 desktop machine endpoints", () => 
   assert.ok(CSRF_EXEMPT_PATHS.includes("/portal/api/invite-codes/validate"));
 });
 
+// ── A4 follow-up: legacy claim-code endpoints for old field-deployed
+// Desktop builds. Each is authenticated by a body claim code or
+// Authorization: Bearer <desktop-token>, never the portal session cookie —
+// see server/csrf.ts CSRF_EXEMPT_PATHS comment for the per-endpoint
+// verification. A POST with no csrf cookie/header must pass through.
+
+test("exempt /portal/api/desktop/claims/verify bypasses CSRF check with no token", () => {
+  const { nexted, status } = run({ method: "POST", path: "/portal/api/desktop/claims/verify" });
+  assert.equal(nexted, true);
+  assert.equal(status, 0);
+});
+
+test("exempt /portal/api/desktop/claims/consume bypasses CSRF check with no token", () => {
+  const { nexted, status } = run({ method: "POST", path: "/portal/api/desktop/claims/consume" });
+  assert.equal(nexted, true);
+  assert.equal(status, 0);
+});
+
+test("exempt /portal/api/desktop/claims/issue-and-consume bypasses CSRF check with no token", () => {
+  const { nexted, status } = run({ method: "POST", path: "/portal/api/desktop/claims/issue-and-consume" });
+  assert.equal(nexted, true);
+  assert.equal(status, 0);
+});
+
+test("CSRF_EXEMPT_PATHS contains the three A4 follow-up claim sub-paths", () => {
+  assert.ok(CSRF_EXEMPT_PATHS.includes("/portal/api/desktop/claims/verify"));
+  assert.ok(CSRF_EXEMPT_PATHS.includes("/portal/api/desktop/claims/consume"));
+  assert.ok(CSRF_EXEMPT_PATHS.includes("/portal/api/desktop/claims/issue-and-consume"));
+});
+
 // Still-protected cookie-authenticated browser endpoints must NOT be
 // over-exempted by this change — a POST with no csrf cookie/header must
 // still 403.

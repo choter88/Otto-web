@@ -35,6 +35,21 @@ export const CSRF_HEADER_NAME = "x-csrf-token";
 //  - /portal/api/auth/desktop-token   — email+password in body (server/portal/auth.ts)
 //  - /portal/api/desktop/activate     — Authorization: Bearer <desktop-token> (server/portal/desktop.ts)
 //  - /portal/api/invite-codes/validate — invite code in body, public+rate-limited (server/portal/invite-codes.ts)
+//
+// A4 follow-up (backward compat) — old field-deployed Desktop builds may
+// still call the legacy claim-code flow instead of /activate. Verified in
+// server/portal/desktop.ts that none of these three handlers read
+// req.session/req.cookies or run behind portalAuthMiddleware; each is
+// authenticated by a body claim code or an Authorization: Bearer
+// <desktop-token>, never the portal session cookie:
+//  - /portal/api/desktop/claims/verify         — claimCode in body (public, rate-limited)
+//  - /portal/api/desktop/claims/consume        — claimCode in body (public, rate-limited)
+//  - /portal/api/desktop/claims/issue-and-consume — Authorization: Bearer <desktop-token>
+// These are exact-path (not prefix) exemptions so the sibling
+// cookie-session-authed routes on the same router — the bare
+// POST /portal/api/desktop/claims (browser dashboard issues claim codes)
+// and POST /portal/api/desktop/host-replace — are NOT matched and stay
+// CSRF-protected.
 export const CSRF_EXEMPT_PATHS: string[] = [
   "/license/v1/",
   "/api/track",
@@ -42,6 +57,9 @@ export const CSRF_EXEMPT_PATHS: string[] = [
   "/portal/api/auth/desktop-token",
   "/portal/api/desktop/activate",
   "/portal/api/invite-codes/validate",
+  "/portal/api/desktop/claims/verify",
+  "/portal/api/desktop/claims/consume",
+  "/portal/api/desktop/claims/issue-and-consume",
 ];
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
