@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { usePortalAuth } from "../hooks/use-portal-auth";
 import { useQueryClient } from "@tanstack/react-query";
+import { getCsrfHeader } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -81,7 +82,7 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
         const res = await fetch("/portal/api/auth/signup-and-checkout", {
           method: "POST",
           credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...getCsrfHeader(document.cookie) },
           body: JSON.stringify({
             email,
             password,

@@ -7,14 +7,40 @@ async function throwIfResNotOk(res: Response) {
   }
 }
 
+// A4.1 — double-submit CSRF token. The server (server/csrf.ts) hands the
+// browser a random `csrf` cookie (not httpOnly, so we can read it here) and
+// requires every state-changing request to echo it back in the
+// x-csrf-token header. Takes the cookie string as a param (rather than
+// reading document.cookie itself) so it's unit-testable from Node.
+export function getCsrfHeader(cookieString: string): Record<string, string> {
+  for (const part of cookieString.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    if (key !== "csrf") continue;
+    const rawValue = part.slice(idx + 1).trim();
+    if (!rawValue) return {};
+    try {
+      return { "x-csrf-token": decodeURIComponent(rawValue) };
+    } catch {
+      return { "x-csrf-token": rawValue };
+    }
+  }
+  return {};
+}
+
 export async function apiRequest(
   method: string,
   url: string,
   data?: unknown | undefined,
 ): Promise<Response> {
+  const isMutating = method !== "GET" && method !== "HEAD";
   const res = await fetch(url, {
     method,
-    headers: data ? { "Content-Type": "application/json" } : {},
+    headers: {
+      ...(data ? { "Content-Type": "application/json" } : {}),
+      ...(isMutating ? getCsrfHeader(document.cookie) : {}),
+    },
     body: data ? JSON.stringify(data) : undefined,
     credentials: "include",
   });

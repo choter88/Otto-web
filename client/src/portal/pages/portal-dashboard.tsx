@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { queryClient } from "@/lib/queryClient";
+import { queryClient, getCsrfHeader } from "@/lib/queryClient";
 import { usePortalAuth } from "../hooks/use-portal-auth";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -98,10 +98,16 @@ type ActivationAuditEvent = {
 };
 
 async function portalFetch(url: string, options?: RequestInit) {
+  const method = (options?.method || "GET").toString().toUpperCase();
+  const isMutating = method !== "GET" && method !== "HEAD";
   const res = await fetch(url, {
     ...options,
     credentials: "include",
-    headers: { "Content-Type": "application/json", ...options?.headers },
+    headers: {
+      "Content-Type": "application/json",
+      ...(isMutating ? getCsrfHeader(document.cookie) : {}),
+      ...options?.headers,
+    },
   });
   return res;
 }

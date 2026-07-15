@@ -7,6 +7,7 @@ import { mountPortalRoutes } from "./portal";
 import { mountDownloadRoutes } from "./downloads";
 import { cleanupRateLimitLog } from "./rate-limit";
 import { pool } from "./db";
+import { csrfMiddleware } from "./csrf";
 // NOTIFICATION SYSTEM DISABLED TO REDUCE COSTS
 // import { setupWebSocket } from "./websocket";
 // import { startBackgroundJobs } from "./background-jobs";
@@ -72,6 +73,15 @@ app.use(express.json({
   }
 }));
 app.use(express.urlencoded({ extended: false }));
+
+// A4.1 — double-submit CSRF protection (server/csrf.ts). Mounted globally,
+// after body parsing (so req.rawBody is already captured for the exempt
+// Stripe webhook route) and before route registration (which happens async
+// below). It exempts /license/v1/*, /api/track, and the Stripe webhook by
+// path, so ordering relative to the v1/portal session middleware doesn't
+// matter — this middleware never reads session state, only its own `csrf`
+// cookie.
+app.use(csrfMiddleware);
 
 // Tracking-link paths are excluded from access-log content capture and
 // from error-log request-body capture. The public /api/track/:token URL

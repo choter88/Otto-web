@@ -5,6 +5,7 @@ import { CreditCard, ExternalLink, AlertTriangle, Clock, Minus, Plus, Monitor, T
 import { loadStripe, type Stripe } from "@stripe/stripe-js";
 import { EmbeddedCheckoutProvider, EmbeddedCheckout } from "@stripe/react-stripe-js";
 import PortalHeader from "../components/portal-header";
+import { getCsrfHeader } from "@/lib/queryClient";
 
 // Cache the Stripe instance by publishable key so we only call loadStripe once per key.
 const stripePromiseCache = new Map<string, Promise<Stripe | null>>();
@@ -33,10 +34,16 @@ type PortalOffice = {
 };
 
 async function portalFetch(url: string, options?: RequestInit) {
+  const method = (options?.method || "GET").toString().toUpperCase();
+  const isMutating = method !== "GET" && method !== "HEAD";
   return fetch(url, {
     ...options,
     credentials: "include",
-    headers: { "Content-Type": "application/json", ...options?.headers },
+    headers: {
+      "Content-Type": "application/json",
+      ...(isMutating ? getCsrfHeader(document.cookie) : {}),
+      ...options?.headers,
+    },
   });
 }
 

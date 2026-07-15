@@ -2,6 +2,7 @@ import { useState } from "react";
 import { PortalAuthProvider, usePortalAuth } from "./hooks/use-portal-auth";
 import { Router, Switch, Route, Redirect } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { getCsrfHeader } from "@/lib/queryClient";
 import { AlertTriangle, Mail, X } from "lucide-react";
 import { Link } from "wouter";
 import PortalLanding from "./pages/portal-landing";
@@ -47,6 +48,7 @@ function EmailVerificationBanner() {
       const res = await fetch("/portal/api/auth/resend-verification", {
         method: "POST",
         credentials: "include",
+        headers: getCsrfHeader(document.cookie),
       });
       return res.json();
     },
