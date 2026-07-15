@@ -666,6 +666,24 @@ export function createTrackingLinksRouter(): Router {
 }
 
 /**
+ * Shapes the public track-link response. Pure function: takes
+ * already-safe primitives and returns EXACTLY the minimal object the
+ * public endpoint is allowed to emit — no office id, no job id, no
+ * jobType, no order copy, no notes, no ETA, no patient identity. Any
+ * future field must be added here deliberately (and mirrored in
+ * server/track-payload.test.ts) rather than leaking in via a spread.
+ */
+export function buildTrackResponse(
+  events: Array<{ status: PatientStatus; label: string; at: string }>,
+  updatedAt: string,
+): { events: { status: PatientStatus; label: string; at: string }[]; updatedAt: string } {
+  return {
+    events: events.map((e) => ({ status: e.status, label: e.label, at: e.at })),
+    updatedAt,
+  };
+}
+
+/**
  * Public, unauthenticated lookup. Returns ONLY:
  *   - events: [{ status, label, at }]
  *   - updatedAt: ISO timestamp
@@ -732,10 +750,7 @@ export function createPublicTrackRouter(): Router {
           at: e.occurredAt.toISOString(),
         }));
 
-      res.json({
-        events: filtered,
-        updatedAt: link.updatedAt.toISOString(),
-      });
+      res.json(buildTrackResponse(filtered, link.updatedAt.toISOString()));
     } catch (error: any) {
       // Bare error — never log request body or token. The middleware
       // exclusion in server/index.ts skips body capture for this path,
