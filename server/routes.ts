@@ -3,7 +3,6 @@ import { createServer, type Server } from "http";
 import { setupAuth } from "./auth";
 import { storage } from "./storage";
 import { insertJobSchema, insertJobCommentSchema, insertNotificationRuleSchema, insertInvitationSchema, insertSmsOptInSchema, insertAdminAuditLogSchema } from "@shared/schema";
-import { sendSMS } from "./twilioClient";
 import { requireAdmin } from "./middleware";
 import { requireOfficeMember } from "./require-office-member";
 import { notifyJobStatusChange, notifyNewComment, notifyOverdueJob } from "./notification-service";
@@ -1117,42 +1116,6 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
       res.status(201).json(optIn);
     } catch (error: any) {
       res.status(400).json({ error: error.message });
-    }
-  });
-
-  app.post("/api/sms/send", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
-    
-    try {
-      const { phone, message, jobId } = req.body;
-      
-      // Check if patient has opted in
-      const optIn = await storage.getSmsOptIn(phone, req.user.officeId!);
-      if (!optIn) {
-        return res.status(400).json({ error: "Patient has not opted in to SMS notifications" });
-      }
-      
-      // Send SMS
-      const result = await sendSMS(phone, message);
-      
-      // Log the attempt
-      await storage.logSms({
-        jobId: jobId || null,
-        phone,
-        message,
-        status: result.success ? 'sent' : 'failed',
-        messageSid: result.messageSid,
-        errorCode: result.errorCode,
-        errorMessage: result.error
-      });
-      
-      if (result.success) {
-        res.json({ success: true, messageSid: result.messageSid });
-      } else {
-        res.status(400).json({ error: result.error });
-      }
-    } catch (error: any) {
-      res.status(500).json({ error: error.message });
     }
   });
 
