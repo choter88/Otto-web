@@ -7,7 +7,7 @@ import { User as SelectUser } from "@shared/schema";
 import { sanitizeUser } from "./sanitize-user";
 import { sessionCookieOpts } from "./session-config";
 import { hashSecret, verifySecret } from "./secret-hash";
-import { checkRateLimit } from "./rate-limit";
+import { checkRateLimit, hashIpForRateLimit } from "./rate-limit";
 
 declare global {
   namespace Express {
@@ -28,8 +28,14 @@ export { validatePasswordComplexity };
  * Mirrors the portal's login rate limit (server/portal/auth.ts).
  */
 async function loginRateLimit(req: Request, res: Response, next: NextFunction) {
-  if (await checkRateLimit(req.ip || "unknown", "v1-login", 10, 900)) {
-    return res.status(429).json({ error: "Too many login attempts. Please try again later." });
+  try {
+    if (await checkRateLimit(hashIpForRateLimit(req.ip), "v1-login", 10, 900)) {
+      return res.status(429).json({ error: "Too many login attempts. Please try again later." });
+    }
+  } catch (err) {
+    // Fail open: a rate-limit-store hiccup must not lock out all logins.
+    // The credential check + lockout downstream still protect this endpoint.
+    console.error("checkRateLimit failed for v1-login:", err);
   }
   next();
 }
@@ -99,8 +105,13 @@ export function setupAuth(app: Express) {
 
   app.post("/api/register", async (req, res, next) => {
     // Rate limit: 5 registration attempts per IP per hour.
-    if (await checkRateLimit(req.ip || "unknown", "v1-register", 5, 3600)) {
-      return res.status(429).json({ error: "Too many registration attempts. Please try again later." });
+    try {
+      if (await checkRateLimit(hashIpForRateLimit(req.ip), "v1-register", 5, 3600)) {
+        return res.status(429).json({ error: "Too many registration attempts. Please try again later." });
+      }
+    } catch (err) {
+      // Fail open: a rate-limit-store hiccup must not block registration.
+      console.error("checkRateLimit failed for v1-register:", err);
     }
 
     const { inviteToken, ...userData } = req.body;
