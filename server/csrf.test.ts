@@ -139,6 +139,57 @@ test("CSRF_EXEMPT_PATHS contains the expected exempt prefixes", () => {
   assert.ok(CSRF_EXEMPT_PATHS.includes("/portal/api/webhooks/stripe"));
 });
 
+// ── A4 regression: cookieless desktop machine endpoints ─────────────────
+// The otto-job-tracker Desktop app has no cookie jar and authenticates these
+// three routes by body credential or Authorization: Bearer, never the portal
+// session cookie. A POST with no csrf cookie/header must pass through.
+
+test("exempt /portal/api/auth/desktop-token bypasses CSRF check with no token", () => {
+  const { nexted, status } = run({ method: "POST", path: "/portal/api/auth/desktop-token" });
+  assert.equal(nexted, true);
+  assert.equal(status, 0);
+});
+
+test("exempt /portal/api/desktop/activate bypasses CSRF check with no token", () => {
+  const { nexted, status } = run({ method: "POST", path: "/portal/api/desktop/activate" });
+  assert.equal(nexted, true);
+  assert.equal(status, 0);
+});
+
+test("exempt /portal/api/invite-codes/validate bypasses CSRF check with no token", () => {
+  const { nexted, status } = run({ method: "POST", path: "/portal/api/invite-codes/validate" });
+  assert.equal(nexted, true);
+  assert.equal(status, 0);
+});
+
+test("CSRF_EXEMPT_PATHS contains the three A4 desktop machine endpoints", () => {
+  assert.ok(CSRF_EXEMPT_PATHS.includes("/portal/api/auth/desktop-token"));
+  assert.ok(CSRF_EXEMPT_PATHS.includes("/portal/api/desktop/activate"));
+  assert.ok(CSRF_EXEMPT_PATHS.includes("/portal/api/invite-codes/validate"));
+});
+
+// Still-protected cookie-authenticated browser endpoints must NOT be
+// over-exempted by this change — a POST with no csrf cookie/header must
+// still 403.
+
+test("/portal/api/offices remains CSRF-protected (browser, cookie-authed)", () => {
+  const { nexted, status } = run({ method: "POST", path: "/portal/api/offices" });
+  assert.equal(nexted, false);
+  assert.equal(status, 403);
+});
+
+test("/portal/api/desktop/host-replace remains CSRF-protected (browser dashboard, portalAuthMiddleware/cookie-authed)", () => {
+  const { nexted, status } = run({ method: "POST", path: "/portal/api/desktop/host-replace" });
+  assert.equal(nexted, false);
+  assert.equal(status, 403);
+});
+
+test("/portal/api/desktop/claims remains CSRF-protected (browser dashboard, portalAuthMiddleware/cookie-authed)", () => {
+  const { nexted, status } = run({ method: "POST", path: "/portal/api/desktop/claims" });
+  assert.equal(nexted, false);
+  assert.equal(status, 403);
+});
+
 test("isCsrfExemptPath / parseCookieHeader helpers behave as expected", () => {
   assert.equal(isCsrfExemptPath("/portal/api/offices"), false);
   assert.equal(isCsrfExemptPath("/license/v1/anything"), true);

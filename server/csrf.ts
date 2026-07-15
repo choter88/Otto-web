@@ -19,10 +19,29 @@ export const CSRF_HEADER_NAME = "x-csrf-token";
 //  - /license/v1/*            — host-token-authenticated (token in body)
 //  - /api/track (+ /api/track/*) — public, unauthenticated patient lookup
 //  - /portal/api/webhooks/stripe — Stripe-signature-authenticated over a raw body
+//
+// A4 regression fix — the otto-job-tracker Desktop app (Electron, Node
+// `http.request`/`fetch` with no cookie jar) calls these three endpoints
+// machine-to-machine, authenticating via a body credential (email/password,
+// invite code) or an `Authorization: Bearer <desktop-token>` header — never
+// the portal session cookie. The double-submit CSRF cookie is never present
+// on these requests, so without this exemption every desktop Host
+// activation, portal sign-in, and invite validation 403s. CSRF protects
+// cookie-authenticated browser requests; it protects these zero, so
+// exempting them costs nothing. Cookie-session-authenticated desktop-facing
+// routes (e.g. /portal/api/desktop/claims, /portal/api/desktop/host-replace
+// — browser dashboard flows gated by portalAuthMiddleware) intentionally
+// stay CSRF-protected and are NOT in this list.
+//  - /portal/api/auth/desktop-token   — email+password in body (server/portal/auth.ts)
+//  - /portal/api/desktop/activate     — Authorization: Bearer <desktop-token> (server/portal/desktop.ts)
+//  - /portal/api/invite-codes/validate — invite code in body, public+rate-limited (server/portal/invite-codes.ts)
 export const CSRF_EXEMPT_PATHS: string[] = [
   "/license/v1/",
   "/api/track",
   "/portal/api/webhooks/stripe",
+  "/portal/api/auth/desktop-token",
+  "/portal/api/desktop/activate",
+  "/portal/api/invite-codes/validate",
 ];
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
