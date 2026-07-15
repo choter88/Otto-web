@@ -22,7 +22,8 @@
     "test:session-config": "tsx --test server/session-config.test.ts",
     "test:secret-hash": "tsx --test server/secret-hash.test.ts",
     "test:password-policy": "tsx --test server/password-policy.test.ts",
-    "test": "tsx --test server/db-source.test.ts server/db-ssl.test.ts server/sanitize-user.test.ts server/marketing-claims.test.ts server/require-office-member.test.ts server/redact-invitation.test.ts server/super-admin-audit.test.ts server/csrf.test.ts server/session-config.test.ts server/secret-hash.test.ts server/password-policy.test.ts server/phi-read-audit.test.ts"
+    "test:mfa": "tsx --test server/portal/mfa.test.ts",
+    "test": "tsx --test server/db-source.test.ts server/db-ssl.test.ts server/sanitize-user.test.ts server/marketing-claims.test.ts server/require-office-member.test.ts server/redact-invitation.test.ts server/super-admin-audit.test.ts server/csrf.test.ts server/session-config.test.ts server/secret-hash.test.ts server/password-policy.test.ts server/phi-read-audit.test.ts server/portal/mfa.test.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import session from "express-session";
 import { createPortalAuthRouter } from "./auth";
+import { createPortalMfaRouter } from "./mfa-routes";
 import { createPortalOfficesRouter } from "./offices";
 import { createDesktopConsumeRouter, createPortalDesktopRouter } from "./desktop";
 import { createLicensingRouter } from "./licensing";
@@ -44,6 +45,7 @@ export function mountPortalRoutes(app: any) {
   const portalApiRouter = Router();
   portalApiRouter.use(portalSession);
   portalApiRouter.use("/auth", createPortalAuthRouter());
+  portalApiRouter.use("/mfa", createPortalMfaRouter());
   portalApiRouter.use("/offices", createPortalOfficesRouter());
   portalApiRouter.use("/desktop", createPortalDesktopRouter());
   portalApiRouter.use("/billing", createBillingRouter());

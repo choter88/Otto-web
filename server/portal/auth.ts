@@ -9,6 +9,7 @@ import { sendVerificationEmail, sendPasswordResetEmail } from "./email";
 import { calculateMonthlyPrice } from "./pricing";
 import { hashSecret, verifySecret } from "../secret-hash";
 import { validatePasswordComplexity } from "../password-policy";
+import { verifyTotp, verifyRecoveryCode } from "./mfa";
 
 async function hashPassword(password: string) {
   return hashSecret(password);
@@ -44,10 +45,44 @@ const signupSchema = z.object({
 const loginSchema = z.object({
   email: z.string().email(),
   password: z.string(),
+  // MFA challenge (A6, 164.312(d)). Only required when the resolved user
+  // has MFA enabled; see verifyMfaChallenge / the /login and /desktop-token
+  // handlers below. At most one of the two is expected per attempt.
+  token: z.string().optional(),
+  recoveryCode: z.string().optional(),
 });
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
+}
+
+/**
+ * Second factor check for a password-verified login (A6, 164.312(d)).
+ * Accepts a live TOTP code OR a single-use recovery code (which is consumed
+ * — removed from the stored hash list — on success so it can't be reused).
+ * Caller is responsible for checking `user.mfaEnabledAt` first — this
+ * function just validates whichever credential was supplied.
+ */
+async function verifyMfaChallenge(
+  user: typeof portalUsers.$inferSelect,
+  token: string | undefined,
+  recoveryCode: string | undefined,
+): Promise<boolean> {
+  if (token && user.mfaSecret && verifyTotp(user.mfaSecret, token)) {
+    return true;
+  }
+  if (recoveryCode && user.mfaRecoveryHashes && user.mfaRecoveryHashes.length > 0) {
+    const matchIndex = user.mfaRecoveryHashes.findIndex((hash) => verifyRecoveryCode(recoveryCode, hash));
+    if (matchIndex !== -1) {
+      const remaining = [
+        ...user.mfaRecoveryHashes.slice(0, matchIndex),
+        ...user.mfaRecoveryHashes.slice(matchIndex + 1),
+      ];
+      await db.update(portalUsers).set({ mfaRecoveryHashes: remaining }).where(eq(portalUsers.id, user.id));
+      return true;
+    }
+  }
+  return false;
 }
 
 function getConfiguredApproverEmails(): Set<string> {
@@ -140,6 +175,10 @@ async function isDesktopTokenRateLimited(email: string): Promise<boolean> {
 declare module "express-session" {
   interface SessionData {
     portalUserId?: string;
+    // Set true only after a successful MFA step at login (or immediately
+    // after enrollment completes — see mfa-routes.ts verify-enroll). A6,
+    // 164.312(d).
+    mfaOk?: boolean;
   }
 }
 
@@ -153,6 +192,13 @@ export async function portalAuthMiddleware(req: any, res: any, next: any) {
     if (!user) {
       req.session.portalUserId = undefined;
       return res.status(401).json({ error: "User not found" });
+    }
+
+    // MFA-enabled users must have cleared the second factor for THIS
+    // session — a session established before MFA was enabled doesn't get
+    // grandfathered in.
+    if (user.mfaEnabledAt && !req.session.mfaOk) {
+      return res.status(401).json({ error: "MFA verification required", mfaRequired: true });
     }
 
     req.portalUser = user;
@@ -241,16 +287,39 @@ export function createPortalAuthRouter(): Router {
       }
       await upgradePasswordHashIfLegacy(user.id, user.passwordHash, data.password);
 
+      // MFA gate (A6, 164.312(d)) — must pass BEFORE the session is
+      // established. Do not set req.session.portalUserId until this clears.
+      let mfaJustVerified = false;
+      if (user.mfaEnabledAt) {
+        if (!data.token && !data.recoveryCode) {
+          return res.json({ mfaRequired: true });
+        }
+        if (!(await verifyMfaChallenge(user, data.token, data.recoveryCode))) {
+          return res.status(401).json({ error: "Invalid verification code" });
+        }
+        mfaJustVerified = true;
+      }
+
       const canApproveAccess = await canManagePortalAccess(user.id, user.email);
       // Regenerate session to prevent session fixation (F-04)
       await new Promise<void>((resolve, reject) => {
         req.session.regenerate((err: any) => err ? reject(err) : resolve());
       });
       req.session.portalUserId = user.id;
+      if (mfaJustVerified) {
+        req.session.mfaOk = true;
+      }
       await new Promise<void>((resolve, reject) => {
         req.session.save((err: any) => err ? reject(err) : resolve());
       });
-      res.json({ id: user.id, email: user.email, canApproveAccess });
+      res.json({
+        id: user.id,
+        email: user.email,
+        canApproveAccess,
+        // super_admins must enroll MFA — nudge (not block) so they can still
+        // reach the portal to complete enrollment via POST /mfa/enroll.
+        mfaEnrollmentRequired: !user.mfaEnabledAt && isSuperAdmin(user.email),
+      });
     } catch (error: any) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message });
@@ -430,6 +499,19 @@ export function createPortalAuthRouter(): Router {
       }
       await upgradePasswordHashIfLegacy(user.id, user.passwordHash, data.password);
 
+      // MFA gate (A6, 164.312(d)) — this is a second, parallel password path
+      // (the Otto Desktop app's own login screen, entered interactively by
+      // an office admin/owner — NOT a headless/unattended client), so it
+      // gets the same challenge as /login before a token is issued.
+      if (user.mfaEnabledAt) {
+        if (!data.token && !data.recoveryCode) {
+          return res.json({ mfaRequired: true });
+        }
+        if (!(await verifyMfaChallenge(user, data.token, data.recoveryCode))) {
+          return res.status(401).json({ error: "Invalid verification code" });
+        }
+      }
+
       const secret = process.env.SESSION_SECRET || "portal-fallback-secret";
       const { token, expiresAt } = createDesktopToken(user.id, secret);
 
@@ -490,6 +572,9 @@ export function createPortalAuthRouter(): Router {
         expiresAt: expiresAt.toISOString(),
         user: { id: user.id, email: user.email, firstName: user.firstName ?? null, lastName: user.lastName ?? null },
         offices,
+        // super_admins must enroll MFA — nudge (not block) so the desktop
+        // client can prompt them, mirroring /login's flag.
+        mfaEnrollmentRequired: !user.mfaEnabledAt && isSuperAdmin(user.email),
         // First-run kill switch for the preselect-role onboarding. The host-token
         // feature-flag relay can't reach a machine before activation, so first-run
         // behavior is gated here instead. Default OFF ⇒ desktop shows today's manual

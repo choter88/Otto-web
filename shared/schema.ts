@@ -287,6 +287,17 @@ export const portalUsers = pgTable("portal_users", {
   emailVerificationExpiresAt: timestamp("email_verification_expires_at"),
   firstTrialAt: timestamp("first_trial_at"), // set once when user's first trial is initialized — prevents trial reset exploit
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  // TOTP MFA (A6, 164.312(d)). mfaSecret is set on enrollment but MFA isn't
+  // active until mfaEnabledAt is set (after the user proves possession via
+  // verify-enroll). mfaRecoveryHashes stores sha256 hashes only — never
+  // plaintext; codes are shown once at verify-enroll time.
+  // DEPLOY ORDER: ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS mfa_secret text,
+  // ADD COLUMN IF NOT EXISTS mfa_enabled_at timestamp,
+  // ADD COLUMN IF NOT EXISTS mfa_recovery_hashes text[]
+  // applied to prod before this deploys (not drizzle-kit push).
+  mfaSecret: text("mfa_secret"),
+  mfaEnabledAt: timestamp("mfa_enabled_at"),
+  mfaRecoveryHashes: text("mfa_recovery_hashes").array(),
 });
 
 export const portalAccessRequests = pgTable("portal_access_requests", {
