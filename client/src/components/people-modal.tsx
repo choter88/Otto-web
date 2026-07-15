@@ -10,6 +10,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Users, Clock, Check, X, Trash2, UserPlus } from "lucide-react";
 import { format } from "date-fns";
+import type { User, JoinRequestWithRequester } from "@shared/schema";
 
 interface PeopleModalProps {
   open: boolean;
@@ -22,12 +23,12 @@ export default function PeopleModal({ open, onOpenChange }: PeopleModalProps) {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState("members");
 
-  const { data: members = [] } = useQuery({
+  const { data: members = [] } = useQuery<User[]>({
     queryKey: ["/api/offices", user?.officeId, "members"],
     enabled: !!user?.officeId && open,
   });
 
-  const { data: joinRequests = [] } = useQuery({
+  const { data: joinRequests = [] } = useQuery<JoinRequestWithRequester[]>({
     queryKey: ["/api/offices", user?.officeId, "join-requests"],
     enabled: !!user?.officeId && open,
   });
