@@ -1,4 +1,4 @@
-import type { Express, Request } from "express";
+import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { setupAuth } from "./auth";
 import { storage } from "./storage";
@@ -12,38 +12,7 @@ import { getRecentErrors, getErrorStats, clearErrors } from "./error-logger";
 import { createExportSnapshotRouter } from "./migration/export-snapshot";
 import { sanitizeUser } from "./sanitize-user";
 import { redactInvitation } from "./redact-invitation";
-
-// PHI access logging helper for HIPAA compliance
-async function logPhiAccess(
-  req: Request,
-  action: 'view' | 'create' | 'update' | 'delete' | 'export',
-  entityType: 'job' | 'comment' | 'archived_job' | 'patient_list',
-  entityId: string,
-  orderId?: string,
-  details?: Record<string, any>
-) {
-  if (!req.user) return;
-  
-  try {
-    const ipAddress = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
-    const userAgent = req.headers['user-agent'] || 'unknown';
-    
-    await storage.createPhiAccessLog({
-      userId: req.user.id,
-      officeId: req.user.officeId || null,
-      action,
-      entityType,
-      entityId,
-      orderId: orderId || null,
-      ipAddress,
-      userAgent,
-      details: details || null,
-    });
-  } catch (error) {
-    console.error('Failed to log PHI access:', error);
-    // Don't throw - logging failure shouldn't break the request
-  }
-}
+import { logPhiAccess } from "./phi-read-audit";
 
 export function registerRoutes(app: Express, existingServer?: Server): { server: Server; sessionMiddleware: any } {
   // Setup authentication
@@ -81,11 +50,14 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
       }
       
       const existingJob = await storage.getJobByTrayNumber(
-        req.user.officeId, 
+        req.user.officeId,
         trayNumber,
         typeof excludeJobId === 'string' ? excludeJobId : undefined
       );
-      
+
+      // Log PHI access for checking tray number against patient records
+      await logPhiAccess(req, 'view', 'patient_list', req.user.officeId);
+
       res.json({ exists: !!existingJob, jobId: existingJob?.id });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -309,6 +281,10 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
 
     try {
       const overdueJobs = await storage.getOverdueJobs(req.user.officeId);
+
+      // Log PHI access for viewing overdue patient jobs
+      await logPhiAccess(req, 'view', 'patient_list', req.user.officeId, undefined, { jobCount: overdueJobs.length });
+
       res.json(overdueJobs);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -399,6 +375,10 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
 
     try {
       const unreadJobIds = await storage.getUnreadCommentJobIds(req.user.id, req.user.officeId);
+
+      // Log PHI access for viewing which patient jobs have unread comments
+      await logPhiAccess(req, 'view', 'patient_list', req.user.officeId, undefined, { jobCount: unreadJobIds.length });
+
       res.json(unreadJobIds);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -411,6 +391,10 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
 
     try {
       const commentCounts = await storage.getJobCommentCounts(req.user.officeId);
+
+      // Log PHI access for viewing patient job comment counts
+      await logPhiAccess(req, 'view', 'patient_list', req.user.officeId);
+
       res.json(commentCounts);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -490,6 +474,10 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
 
     try {
       const flaggedJobs = await storage.getFlaggedJobsByOffice(req.user.officeId);
+
+      // Log PHI access for viewing flagged patient jobs
+      await logPhiAccess(req, 'view', 'patient_list', req.user.officeId, undefined, { jobCount: flaggedJobs.length });
+
       res.json(flaggedJobs);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -506,6 +494,10 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
       }
 
       const flaggedBy = await storage.getJobFlaggedBy(req.params.jobId);
+
+      // Log PHI access for viewing who flagged this patient job
+      await logPhiAccess(req, 'view', 'job', req.params.jobId, job.orderId);
+
       res.json(flaggedBy);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -524,7 +516,10 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
 
       const office = await storage.getOffice(job.officeId);
       const summary = await generateJobSummary(req.params.jobId, office?.settings || {});
-      
+
+      // Log PHI access — AI summary is generated from the full job/comment PHI
+      await logPhiAccess(req, 'view', 'job', req.params.jobId, job.orderId, { reason: 'ai_summary' });
+
       res.json({ summary });
     } catch (error: any) {
       console.error("Error generating summary:", error);
@@ -931,6 +926,10 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
     try {
       const limit = req.query.limit ? parseInt(req.query.limit as string) : 50;
       const activity = await storage.getAdminActivity(limit);
+
+      // Log PHI access for viewing cross-office admin activity (job/comment history)
+      await logPhiAccess(req, 'view', 'patient_list', 'list', undefined, { limit, resultCount: activity.length });
+
       res.json(activity);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -994,6 +993,9 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
         limit,
         offset
       });
+
+      // Log PHI access for viewing notifications (may reference patient job details)
+      await logPhiAccess(req, 'view', 'patient_list', 'list', undefined, { resultCount: notifications.length });
 
       res.json(notifications);
     } catch (error: any) {

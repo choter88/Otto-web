@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db } from "../db";
 import { offices, jobs, archivedJobs, users, jobComments, jobStatusHistory, notificationRules, adminAuditLogs } from "@shared/schema";
 import { eq, inArray } from "drizzle-orm";
+import { logPhiAccess } from "../phi-read-audit";
 
 function sanitizeForEmail(id: string): string {
   return id.replace(/[^a-zA-Z0-9-]/g, "-");
@@ -322,6 +323,16 @@ export function createExportSnapshotRouter(): Router {
           statusHistory: snapshotHistory.length,
           notificationRules: snapshotRules.length,
         },
+      });
+
+      // Log PHI access (HIPAA 164.312(b)) — this route exports an entire
+      // office's PHI (patients, jobs, comments) as a downloadable file, so
+      // it must be recorded in phi_access_logs, not just admin_audit_logs.
+      await logPhiAccess(req, "export", "office_snapshot", officeId, undefined, {
+        users: snapshotUsers.length,
+        jobs: snapshotJobs.length,
+        archivedJobs: snapshotArchivedJobs.length,
+        comments: snapshotComments.length,
       });
 
       const slug = office.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
