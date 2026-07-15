@@ -50,6 +50,21 @@ export const CSRF_HEADER_NAME = "x-csrf-token";
 // POST /portal/api/desktop/claims (browser dashboard issues claim codes)
 // and POST /portal/api/desktop/host-replace — are NOT matched and stay
 // CSRF-protected.
+//
+// A4 follow-up 2 — the /portal/api/desktop/claims/consume exemption above
+// only covers the alias router (createPortalDesktopRouter, mounted at
+// /portal/api/desktop). The CANONICAL machine endpoints live on a second,
+// separately-mounted router — createDesktopConsumeRouter(), mounted at
+// app.use("/api/desktop", ...) in server/portal/index.ts — which the
+// desktop-claims integration test (server/portal/desktop-claims.integration.test.ts)
+// treats as canonical and the alias as back-compat. Verified in
+// server/portal/desktop.ts that both handlers on that router read only
+// req.body (zod-parsed claim code), never req.session/req.cookies, and are
+// registered with no portalAuthMiddleware:
+//  - /api/desktop/claims/consume  — consumeClaimHandler (same handler the
+//    alias above already exempts; claimCode in body, public+rate-limited)
+//  - /api/desktop/claims/validate — validateClaimHandler (claimCode in
+//    body, public+rate-limited; distinct from /portal/api/desktop/claims/verify)
 export const CSRF_EXEMPT_PATHS: string[] = [
   "/license/v1/",
   "/api/track",
@@ -60,6 +75,8 @@ export const CSRF_EXEMPT_PATHS: string[] = [
   "/portal/api/desktop/claims/verify",
   "/portal/api/desktop/claims/consume",
   "/portal/api/desktop/claims/issue-and-consume",
+  "/api/desktop/claims/consume",
+  "/api/desktop/claims/validate",
 ];
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);

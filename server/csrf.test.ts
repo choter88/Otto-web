@@ -198,6 +198,29 @@ test("CSRF_EXEMPT_PATHS contains the three A4 follow-up claim sub-paths", () => 
   assert.ok(CSRF_EXEMPT_PATHS.includes("/portal/api/desktop/claims/issue-and-consume"));
 });
 
+// ── A4 follow-up 2: canonical /api/desktop claim routes ─────────────────
+// createDesktopConsumeRouter() is mounted separately at app.use("/api/desktop", ...)
+// (server/portal/index.ts) and is the CANONICAL path for these machine
+// endpoints — /portal/api/desktop/claims/consume is the back-compat alias.
+// Both handlers read only a body claim code, never the session cookie.
+
+test("exempt /api/desktop/claims/consume bypasses CSRF check with no token", () => {
+  const { nexted, status } = run({ method: "POST", path: "/api/desktop/claims/consume" });
+  assert.equal(nexted, true);
+  assert.equal(status, 0);
+});
+
+test("exempt /api/desktop/claims/validate bypasses CSRF check with no token", () => {
+  const { nexted, status } = run({ method: "POST", path: "/api/desktop/claims/validate" });
+  assert.equal(nexted, true);
+  assert.equal(status, 0);
+});
+
+test("CSRF_EXEMPT_PATHS contains the two canonical /api/desktop claim routes", () => {
+  assert.ok(CSRF_EXEMPT_PATHS.includes("/api/desktop/claims/consume"));
+  assert.ok(CSRF_EXEMPT_PATHS.includes("/api/desktop/claims/validate"));
+});
+
 // Still-protected cookie-authenticated browser endpoints must NOT be
 // over-exempted by this change — a POST with no csrf cookie/header must
 // still 403.
