@@ -3,6 +3,7 @@ const { Pool } = pkg;
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "@shared/schema";
 import { chooseDbSource } from "./db-source";
+import { poolSsl, stripSslParams } from "./db-ssl";
 
 async function makePool() {
   const src = chooseDbSource(process.env);
@@ -31,7 +32,13 @@ async function makePool() {
       throw err;
     }
   }
-  return new Pool({ connectionString: src.connectionString });
+  // Verified TLS by default; see server/db-ssl.ts for why the connection string's own
+  // ssl-related params must be stripped for the explicit `ssl` option below to actually
+  // govern (pg otherwise lets a `sslmode=no-verify` in the string silently win).
+  return new Pool({
+    connectionString: stripSslParams(src.connectionString),
+    ssl: poolSsl(src.connectionString),
+  });
 }
 
 export const pool = await makePool();
