@@ -7,6 +7,7 @@ import { promisify } from "util";
 import { storage } from "./storage";
 import { User as SelectUser } from "@shared/schema";
 import { sanitizeUser } from "./sanitize-user";
+import { sessionCookieOpts } from "./session-config";
 
 declare global {
   namespace Express {
@@ -55,19 +56,14 @@ async function comparePasswords(supplied: string, stored: string) {
 export function setupAuth(app: Express) {
   // HIPAA-compliant session timeout: 15 minutes of inactivity
   const SESSION_TIMEOUT_MS = 1000 * 60 * 15; // 15 minutes
-  
+
   const sessionSettings: session.SessionOptions = {
     secret: process.env.SESSION_SECRET!,
-    resave: true, // Required for rolling sessions
+    resave: false, // Rolling sessions handle expiry extension
     saveUninitialized: false,
     store: storage.sessionStore,
     rolling: true, // Reset session expiry on every request (activity extends session)
-    cookie: {
-      httpOnly: true,
-      maxAge: SESSION_TIMEOUT_MS,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-    },
+    cookie: sessionCookieOpts(SESSION_TIMEOUT_MS),
   };
 
   const sessionMiddleware = session(sessionSettings);

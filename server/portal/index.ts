@@ -12,6 +12,7 @@ import { createTrackingLinksRouter, createPublicTrackRouter } from "./tracking-l
 import { createFeatureFlagsRouter } from "./feature-flags";
 import { createClientRecoveryRouter } from "./client-recovery";
 import { storage } from "../storage";
+import { sessionCookieOpts } from "../session-config";
 
 export function mountPortalRoutes(app: any) {
   // Stripe webhook must be mounted BEFORE body parsing — it needs raw body for signature verification
@@ -25,6 +26,8 @@ export function mountPortalRoutes(app: any) {
     console.warn("WARNING: SESSION_SECRET not set — using insecure fallback for development only");
   }
 
+  const PORTAL_SESSION_TIMEOUT_MS = 1000 * 60 * 15; // 15 minutes
+
   const portalSession = session({
     secret: sessionSecret || "portal-dev-fallback-not-for-production",
     resave: false,
@@ -33,10 +36,7 @@ export function mountPortalRoutes(app: any) {
     name: "portal.sid",
     rolling: true,
     cookie: {
-      httpOnly: true,
-      maxAge: 1000 * 60 * 60,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      ...sessionCookieOpts(PORTAL_SESSION_TIMEOUT_MS),
       path: "/portal",
     },
   });
