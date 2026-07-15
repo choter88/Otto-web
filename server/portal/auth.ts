@@ -8,6 +8,7 @@ import { checkRateLimit } from "../rate-limit";
 import { sendVerificationEmail, sendPasswordResetEmail } from "./email";
 import { calculateMonthlyPrice } from "./pricing";
 import { hashSecret, verifySecret } from "../secret-hash";
+import { validatePasswordComplexity } from "../password-policy";
 
 async function hashPassword(password: string) {
   return hashSecret(password);
@@ -34,7 +35,10 @@ async function upgradePasswordHashIfLegacy(userId: string, currentHash: string, 
 
 const signupSchema = z.object({
   email: z.string().email("Invalid email"),
-  password: z.string().min(8, "Password must be at least 8 characters"),
+  // Complexity (length, upper/lower/digit/special) is enforced separately
+  // via validatePasswordComplexity — see the /signup handler — to match
+  // v1's HIPAA-compliant password policy.
+  password: z.string(),
 });
 
 const loginSchema = z.object({
@@ -169,6 +173,14 @@ export function createPortalAuthRouter(): Router {
       }
       const data = signupSchema.parse(req.body);
       const normalizedEmail = normalizeEmail(data.email);
+
+      const passwordValidation = validatePasswordComplexity(data.password);
+      if (!passwordValidation.valid) {
+        return res.status(400).json({
+          error: "Password does not meet complexity requirements",
+          details: passwordValidation.errors,
+        });
+      }
 
       const existing = await db.select().from(portalUsers).where(eq(portalUsers.email, normalizedEmail)).limit(1);
       if (existing.length > 0) {
@@ -497,7 +509,9 @@ export function createPortalAuthRouter(): Router {
   // POST /portal/api/auth/signup-and-checkout
   const signupAndCheckoutSchema = z.object({
     email: z.string().email("Invalid email"),
-    password: z.string().min(8, "Password must be at least 8 characters"),
+    // Complexity is enforced separately via validatePasswordComplexity —
+    // see the /signup-and-checkout handler — to match v1's password policy.
+    password: z.string(),
     firstName: z.string().min(1, "First name is required"),
     lastName: z.string().min(1, "Last name is required"),
     practiceName: z.string().min(1, "Practice name is required"),
@@ -509,6 +523,14 @@ export function createPortalAuthRouter(): Router {
     try {
       const data = signupAndCheckoutSchema.parse(req.body);
       const normalizedEmail = normalizeEmail(data.email);
+
+      const passwordValidation = validatePasswordComplexity(data.password);
+      if (!passwordValidation.valid) {
+        return res.status(400).json({
+          error: "Password does not meet complexity requirements",
+          details: passwordValidation.errors,
+        });
+      }
 
       const existing = await db.select().from(portalUsers).where(eq(portalUsers.email, normalizedEmail)).limit(1);
       if (existing.length > 0) {
@@ -661,12 +683,23 @@ export function createPortalAuthRouter(): Router {
   // POST /portal/api/auth/reset-password
   const resetPasswordSchema = z.object({
     token: z.string().min(1, "Token is required"),
-    newPassword: z.string().min(8, "Password must be at least 8 characters"),
+    // Complexity is enforced separately via validatePasswordComplexity —
+    // see below — to match v1's password policy.
+    newPassword: z.string(),
   });
 
   router.post("/reset-password", async (req, res) => {
     try {
       const data = resetPasswordSchema.parse(req.body);
+
+      const passwordValidation = validatePasswordComplexity(data.newPassword);
+      if (!passwordValidation.valid) {
+        return res.status(400).json({
+          error: "Password does not meet complexity requirements",
+          details: passwordValidation.errors,
+        });
+      }
+
       const tokenHash = createHash("sha256").update(data.token).digest("hex");
 
       const [user] = await db

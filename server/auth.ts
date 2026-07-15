@@ -1,12 +1,13 @@
 import passport from "passport";
 import { Strategy as LocalStrategy } from "passport-local";
-import { Express } from "express";
+import { Express, Request, Response, NextFunction } from "express";
 import session from "express-session";
 import { storage } from "./storage";
 import { User as SelectUser } from "@shared/schema";
 import { sanitizeUser } from "./sanitize-user";
 import { sessionCookieOpts } from "./session-config";
 import { hashSecret, verifySecret } from "./secret-hash";
+import { checkRateLimit } from "./rate-limit";
 
 declare global {
   namespace Express {
@@ -14,27 +15,23 @@ declare global {
   }
 }
 
-// HIPAA-compliant password complexity requirements
-export function validatePasswordComplexity(password: string): { valid: boolean; errors: string[] } {
-  const errors: string[] = [];
-  
-  if (password.length < 12) {
-    errors.push("Password must be at least 12 characters long");
+// HIPAA-compliant password complexity requirements — moved to
+// server/password-policy.ts so it can be shared without importing this
+// whole auth module (which wires up passport/session setup as a
+// side-effect-heavy `setupAuth` call). Re-exported here so existing v1
+// imports of `validatePasswordComplexity` from "./auth" keep working.
+import { validatePasswordComplexity } from "./password-policy";
+export { validatePasswordComplexity };
+
+/**
+ * Rate limit for POST /api/login: 10 attempts per IP per 15 minutes.
+ * Mirrors the portal's login rate limit (server/portal/auth.ts).
+ */
+async function loginRateLimit(req: Request, res: Response, next: NextFunction) {
+  if (await checkRateLimit(req.ip || "unknown", "v1-login", 10, 900)) {
+    return res.status(429).json({ error: "Too many login attempts. Please try again later." });
   }
-  if (!/[A-Z]/.test(password)) {
-    errors.push("Password must contain at least one uppercase letter");
-  }
-  if (!/[a-z]/.test(password)) {
-    errors.push("Password must contain at least one lowercase letter");
-  }
-  if (!/[0-9]/.test(password)) {
-    errors.push("Password must contain at least one number");
-  }
-  if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password)) {
-    errors.push("Password must contain at least one special character (!@#$%^&*()_+-=[]{}|;':\",./<>?)");
-  }
-  
-  return { valid: errors.length === 0, errors };
+  next();
 }
 
 async function hashPassword(password: string) {
@@ -101,8 +98,13 @@ export function setupAuth(app: Express) {
   });
 
   app.post("/api/register", async (req, res, next) => {
+    // Rate limit: 5 registration attempts per IP per hour.
+    if (await checkRateLimit(req.ip || "unknown", "v1-register", 5, 3600)) {
+      return res.status(429).json({ error: "Too many registration attempts. Please try again later." });
+    }
+
     const { inviteToken, ...userData } = req.body;
-    
+
     // Validate password complexity
     const passwordValidation = validatePasswordComplexity(userData.password);
     if (!passwordValidation.valid) {
@@ -163,7 +165,7 @@ export function setupAuth(app: Express) {
     });
   });
 
-  app.post("/api/login", passport.authenticate("local"), (req, res) => {
+  app.post("/api/login", loginRateLimit, passport.authenticate("local"), (req, res) => {
     res.status(200).json(sanitizeUser(req.user!));
   });
 
