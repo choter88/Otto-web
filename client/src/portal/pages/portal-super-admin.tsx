@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { getCsrfHeader } from "@/lib/queryClient";
 import { usePortalAuth } from "../hooks/use-portal-auth";
 import { useToast } from "@/hooks/use-toast";
 import PortalHeader from "../components/portal-header";
@@ -338,7 +339,7 @@ function OfficeDetailPanel({ officeId, onDelete }: { officeId: string; onDelete:
       const res = await fetch(`/portal/api/super-admin/offices/${officeId}/extend-trial`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getCsrfHeader(document.cookie) },
         body: JSON.stringify({ days }),
       });
       const body = await res.json().catch(() => ({}));
@@ -1219,6 +1220,7 @@ export default function PortalSuperAdmin() {
       const res = await fetch(`/portal/api/super-admin/offices/${officeId}`, {
         method: "DELETE",
         credentials: "include",
+        headers: getCsrfHeader(document.cookie),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));

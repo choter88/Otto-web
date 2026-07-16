@@ -10,6 +10,8 @@ export const jobTypeEnum = pgEnum("job_type", ["contacts", "glasses", "sunglasse
 export const notificationTypeEnum = pgEnum("notification_type", ["status_change", "comment", "overdue_alert", "team_update"]);
 export const portalClaimStatusEnum = pgEnum("portal_claim_status", ["issued", "consumed", "expired", "revoked"]);
 export const portalClaimPurposeEnum = pgEnum("portal_claim_purpose", ["host_setup", "host_replace"]);
+// DEPLOY ORDER: ALTER TYPE portal_audit_event_type ADD VALUE 'super_admin_access';
+// applied to prod before this deploys (not drizzle-kit push).
 export const portalAuditEventTypeEnum = pgEnum("portal_audit_event_type", [
   "claim_code_created",
   "claim_code_verified",
@@ -20,6 +22,8 @@ export const portalAuditEventTypeEnum = pgEnum("portal_audit_event_type", [
   "host_replaced_completed",
   "host_activated",
   "trial_extended",
+  "office_deleted",
+  "super_admin_access",
 ]);
 
 // Users table
@@ -286,6 +290,17 @@ export const portalUsers = pgTable("portal_users", {
   emailVerificationExpiresAt: timestamp("email_verification_expires_at"),
   firstTrialAt: timestamp("first_trial_at"), // set once when user's first trial is initialized — prevents trial reset exploit
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  // TOTP MFA (A6, 164.312(d)). mfaSecret is set on enrollment but MFA isn't
+  // active until mfaEnabledAt is set (after the user proves possession via
+  // verify-enroll). mfaRecoveryHashes stores sha256 hashes only — never
+  // plaintext; codes are shown once at verify-enroll time.
+  // DEPLOY ORDER: ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS mfa_secret text,
+  // ADD COLUMN IF NOT EXISTS mfa_enabled_at timestamp,
+  // ADD COLUMN IF NOT EXISTS mfa_recovery_hashes text[]
+  // applied to prod before this deploys (not drizzle-kit push).
+  mfaSecret: text("mfa_secret"),
+  mfaEnabledAt: timestamp("mfa_enabled_at"),
+  mfaRecoveryHashes: text("mfa_recovery_hashes").array(),
 });
 
 export const portalAccessRequests = pgTable("portal_access_requests", {
@@ -436,7 +451,10 @@ export const portalDesktopClaims = pgTable("portal_desktop_claims", {
 
 export const portalAuditEvents = pgTable("portal_audit_events", {
   id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
-  officeId: uuid("office_id").references(() => portalOffices.id, { onDelete: "cascade" }).notNull(),
+  // No FK: append-only audit log must survive office deletion (retains the deleted office's id).
+  // Nullable: platform-wide super_admin_access events (e.g. GET /overview) have no target office —
+  // forcing those onto a fake sentinel office id would be a footgun, so null means "no office".
+  officeId: uuid("office_id"),
   eventType: portalAuditEventTypeEnum("event_type").notNull(),
   actorUserId: uuid("actor_user_id").references(() => portalUsers.id, { onDelete: "set null" }),
   metadata: jsonb("metadata").default({}).notNull(),

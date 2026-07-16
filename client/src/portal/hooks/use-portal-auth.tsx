@@ -1,6 +1,6 @@
 import { createContext, useContext, ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { queryClient } from "@/lib/queryClient";
+import { queryClient, getCsrfHeader } from "@/lib/queryClient";
 
 type PortalUser = { id: string; email: string; canApproveAccess: boolean; emailVerified: boolean; isSuperAdmin?: boolean } | null;
 type PortalAuthResult = { pendingApproval?: boolean; message?: string };
@@ -18,11 +18,14 @@ type PortalAuthContextType = {
 const PortalAuthContext = createContext<PortalAuthContextType | null>(null);
 
 async function portalFetch(url: string, options?: RequestInit) {
+  const method = (options?.method || "GET").toString().toUpperCase();
+  const isMutating = method !== "GET" && method !== "HEAD";
   const res = await fetch(url, {
     ...options,
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
+      ...(isMutating ? getCsrfHeader(document.cookie) : {}),
       ...options?.headers,
     },
   });

@@ -1,6 +1,5 @@
 import { Router } from "express";
-import { scrypt, randomBytes, timingSafeEqual, createHmac, createHash } from "crypto";
-import { promisify } from "util";
+import { randomBytes, createHmac, createHash } from "crypto";
 import { z } from "zod";
 import { db } from "../db";
 import { portalAccessRequests, portalHosts, portalOfficeAdmins, portalOffices, portalUsers } from "@shared/schema";
@@ -8,34 +7,82 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { checkRateLimit } from "../rate-limit";
 import { sendVerificationEmail, sendPasswordResetEmail } from "./email";
 import { calculateMonthlyPrice } from "./pricing";
-
-const scryptAsync = promisify(scrypt);
+import { hashSecret, verifySecret } from "../secret-hash";
+import { validatePasswordComplexity } from "../password-policy";
+import { verifyTotp, verifyRecoveryCode } from "./mfa";
 
 async function hashPassword(password: string) {
-  const salt = randomBytes(16).toString("hex");
-  const buf = (await scryptAsync(password, salt, 64)) as Buffer;
-  return `${buf.toString("hex")}.${salt}`;
+  return hashSecret(password);
 }
 
 async function comparePasswords(supplied: string, stored: string) {
-  const [hashed, salt] = stored.split(".");
-  const hashedBuf = Buffer.from(hashed, "hex");
-  const suppliedBuf = (await scryptAsync(supplied, salt, 64)) as Buffer;
-  return timingSafeEqual(hashedBuf, suppliedBuf);
+  return verifySecret(supplied, stored);
+}
+
+/**
+ * Upgrade-on-verify: if the stored password hash predates the v2 scrypt
+ * scheme, rehash the just-verified plaintext and persist it. Failures are
+ * logged but never break the login flow.
+ */
+async function upgradePasswordHashIfLegacy(userId: string, currentHash: string, plaintext: string): Promise<void> {
+  if (currentHash.startsWith("v2:")) return;
+  try {
+    const upgraded = await hashSecret(plaintext);
+    await db.update(portalUsers).set({ passwordHash: upgraded }).where(eq(portalUsers.id, userId));
+  } catch (err) {
+    console.error(`Failed to upgrade password hash for portal user ${userId}:`, err);
+  }
 }
 
 const signupSchema = z.object({
   email: z.string().email("Invalid email"),
-  password: z.string().min(8, "Password must be at least 8 characters"),
+  // Complexity (length, upper/lower/digit/special) is enforced separately
+  // via validatePasswordComplexity — see the /signup handler — to match
+  // v1's HIPAA-compliant password policy.
+  password: z.string(),
 });
 
 const loginSchema = z.object({
   email: z.string().email(),
   password: z.string(),
+  // MFA challenge (A6, 164.312(d)). Only required when the resolved user
+  // has MFA enabled; see verifyMfaChallenge / the /login and /desktop-token
+  // handlers below. At most one of the two is expected per attempt.
+  token: z.string().optional(),
+  recoveryCode: z.string().optional(),
 });
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
+}
+
+/**
+ * Second factor check for a password-verified login (A6, 164.312(d)).
+ * Accepts a live TOTP code OR a single-use recovery code (which is consumed
+ * — removed from the stored hash list — on success so it can't be reused).
+ * Caller is responsible for checking `user.mfaEnabledAt` first — this
+ * function just validates whichever credential was supplied.
+ */
+async function verifyMfaChallenge(
+  user: typeof portalUsers.$inferSelect,
+  token: string | undefined,
+  recoveryCode: string | undefined,
+): Promise<boolean> {
+  if (token && user.mfaSecret && verifyTotp(user.mfaSecret, token)) {
+    return true;
+  }
+  if (recoveryCode && user.mfaRecoveryHashes && user.mfaRecoveryHashes.length > 0) {
+    const matchIndex = user.mfaRecoveryHashes.findIndex((hash) => verifyRecoveryCode(recoveryCode, hash));
+    if (matchIndex !== -1) {
+      const remaining = [
+        ...user.mfaRecoveryHashes.slice(0, matchIndex),
+        ...user.mfaRecoveryHashes.slice(matchIndex + 1),
+      ];
+      await db.update(portalUsers).set({ mfaRecoveryHashes: remaining }).where(eq(portalUsers.id, user.id));
+      return true;
+    }
+  }
+  return false;
 }
 
 function getConfiguredApproverEmails(): Set<string> {
@@ -61,19 +108,40 @@ export function isSuperAdmin(email: string): boolean {
   return getSuperAdminEmails().has(normalizeEmail(email));
 }
 
-/** Middleware: requires authenticated portal user with super-admin email. */
+/**
+ * Pure predicate (A6, 164.312(d)): a super_admin who has not completed MFA
+ * enrollment must be blocked from privileged super-admin routes. Non-super
+ * admins are never blocked here — they're covered by the isSuperAdmin check
+ * upstream, not this rule. Extracted so it's unit-testable without a DB.
+ */
+export function superAdminMfaBlocked(isSuper: boolean, mfaEnabledAt: Date | null | undefined): boolean {
+  return isSuper && !mfaEnabledAt;
+}
+
+/**
+ * Middleware: requires authenticated portal user with super-admin email AND
+ * (A6, 164.312(d)) completed MFA enrollment — MFA is mandatory, not
+ * advisory, for the privileged super-admin router. An un-enrolled
+ * super_admin still reaches this far with a valid password session, but is
+ * 403'd here until they enroll via POST /portal/api/mfa/enroll +
+ * /verify-enroll, which are gated by portalAuthMiddleware (not this
+ * middleware) precisely so enrollment itself is never blocked.
+ */
 export function requireSuperAdmin(req: any, res: any, next: any) {
   if (!req.session?.portalUserId) {
     return res.status(401).json({ error: "Not authenticated" });
   }
   // portalUserEmail is set after session lookup — we need to do it inline
-  db.select({ email: portalUsers.email })
+  db.select({ email: portalUsers.email, mfaEnabledAt: portalUsers.mfaEnabledAt })
     .from(portalUsers)
     .where(eq(portalUsers.id, req.session.portalUserId))
     .limit(1)
     .then(([user]) => {
       if (!user || !isSuperAdmin(user.email)) {
         return res.status(403).json({ error: "Forbidden" });
+      }
+      if (superAdminMfaBlocked(true, user.mfaEnabledAt)) {
+        return res.status(403).json({ error: "MFA enrollment required", mfaEnrollmentRequired: true });
       }
       next();
     })
@@ -128,6 +196,10 @@ async function isDesktopTokenRateLimited(email: string): Promise<boolean> {
 declare module "express-session" {
   interface SessionData {
     portalUserId?: string;
+    // Set true only after a successful MFA step at login (or immediately
+    // after enrollment completes — see mfa-routes.ts verify-enroll). A6,
+    // 164.312(d).
+    mfaOk?: boolean;
   }
 }
 
@@ -141,6 +213,13 @@ export async function portalAuthMiddleware(req: any, res: any, next: any) {
     if (!user) {
       req.session.portalUserId = undefined;
       return res.status(401).json({ error: "User not found" });
+    }
+
+    // MFA-enabled users must have cleared the second factor for THIS
+    // session — a session established before MFA was enabled doesn't get
+    // grandfathered in.
+    if (user.mfaEnabledAt && !req.session.mfaOk) {
+      return res.status(401).json({ error: "MFA verification required", mfaRequired: true });
     }
 
     req.portalUser = user;
@@ -161,6 +240,14 @@ export function createPortalAuthRouter(): Router {
       }
       const data = signupSchema.parse(req.body);
       const normalizedEmail = normalizeEmail(data.email);
+
+      const passwordValidation = validatePasswordComplexity(data.password);
+      if (!passwordValidation.valid) {
+        return res.status(400).json({
+          error: "Password does not meet complexity requirements",
+          details: passwordValidation.errors,
+        });
+      }
 
       const existing = await db.select().from(portalUsers).where(eq(portalUsers.email, normalizedEmail)).limit(1);
       if (existing.length > 0) {
@@ -219,6 +306,20 @@ export function createPortalAuthRouter(): Router {
       if (!user || !(await comparePasswords(data.password, user.passwordHash))) {
         return res.status(401).json({ error: "Invalid email or password" });
       }
+      await upgradePasswordHashIfLegacy(user.id, user.passwordHash, data.password);
+
+      // MFA gate (A6, 164.312(d)) — must pass BEFORE the session is
+      // established. Do not set req.session.portalUserId until this clears.
+      let mfaJustVerified = false;
+      if (user.mfaEnabledAt) {
+        if (!data.token && !data.recoveryCode) {
+          return res.json({ mfaRequired: true });
+        }
+        if (!(await verifyMfaChallenge(user, data.token, data.recoveryCode))) {
+          return res.status(401).json({ error: "Invalid verification code" });
+        }
+        mfaJustVerified = true;
+      }
 
       const canApproveAccess = await canManagePortalAccess(user.id, user.email);
       // Regenerate session to prevent session fixation (F-04)
@@ -226,10 +327,20 @@ export function createPortalAuthRouter(): Router {
         req.session.regenerate((err: any) => err ? reject(err) : resolve());
       });
       req.session.portalUserId = user.id;
+      if (mfaJustVerified) {
+        req.session.mfaOk = true;
+      }
       await new Promise<void>((resolve, reject) => {
         req.session.save((err: any) => err ? reject(err) : resolve());
       });
-      res.json({ id: user.id, email: user.email, canApproveAccess });
+      res.json({
+        id: user.id,
+        email: user.email,
+        canApproveAccess,
+        // super_admins must enroll MFA — nudge (not block) so they can still
+        // reach the portal to complete enrollment via POST /mfa/enroll.
+        mfaEnrollmentRequired: !user.mfaEnabledAt && isSuperAdmin(user.email),
+      });
     } catch (error: any) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: error.errors[0].message });
@@ -407,6 +518,20 @@ export function createPortalAuthRouter(): Router {
       if (!user || !(await comparePasswords(data.password, user.passwordHash))) {
         return res.status(401).json({ error: "Invalid email or password" });
       }
+      await upgradePasswordHashIfLegacy(user.id, user.passwordHash, data.password);
+
+      // MFA gate (A6, 164.312(d)) — this is a second, parallel password path
+      // (the Otto Desktop app's own login screen, entered interactively by
+      // an office admin/owner — NOT a headless/unattended client), so it
+      // gets the same challenge as /login before a token is issued.
+      if (user.mfaEnabledAt) {
+        if (!data.token && !data.recoveryCode) {
+          return res.json({ mfaRequired: true });
+        }
+        if (!(await verifyMfaChallenge(user, data.token, data.recoveryCode))) {
+          return res.status(401).json({ error: "Invalid verification code" });
+        }
+      }
 
       const secret = process.env.SESSION_SECRET || "portal-fallback-secret";
       const { token, expiresAt } = createDesktopToken(user.id, secret);
@@ -468,6 +593,9 @@ export function createPortalAuthRouter(): Router {
         expiresAt: expiresAt.toISOString(),
         user: { id: user.id, email: user.email, firstName: user.firstName ?? null, lastName: user.lastName ?? null },
         offices,
+        // super_admins must enroll MFA — nudge (not block) so the desktop
+        // client can prompt them, mirroring /login's flag.
+        mfaEnrollmentRequired: !user.mfaEnabledAt && isSuperAdmin(user.email),
         // First-run kill switch for the preselect-role onboarding. The host-token
         // feature-flag relay can't reach a machine before activation, so first-run
         // behavior is gated here instead. Default OFF ⇒ desktop shows today's manual
@@ -487,7 +615,9 @@ export function createPortalAuthRouter(): Router {
   // POST /portal/api/auth/signup-and-checkout
   const signupAndCheckoutSchema = z.object({
     email: z.string().email("Invalid email"),
-    password: z.string().min(8, "Password must be at least 8 characters"),
+    // Complexity is enforced separately via validatePasswordComplexity —
+    // see the /signup-and-checkout handler — to match v1's password policy.
+    password: z.string(),
     firstName: z.string().min(1, "First name is required"),
     lastName: z.string().min(1, "Last name is required"),
     practiceName: z.string().min(1, "Practice name is required"),
@@ -499,6 +629,14 @@ export function createPortalAuthRouter(): Router {
     try {
       const data = signupAndCheckoutSchema.parse(req.body);
       const normalizedEmail = normalizeEmail(data.email);
+
+      const passwordValidation = validatePasswordComplexity(data.password);
+      if (!passwordValidation.valid) {
+        return res.status(400).json({
+          error: "Password does not meet complexity requirements",
+          details: passwordValidation.errors,
+        });
+      }
 
       const existing = await db.select().from(portalUsers).where(eq(portalUsers.email, normalizedEmail)).limit(1);
       if (existing.length > 0) {
@@ -651,12 +789,23 @@ export function createPortalAuthRouter(): Router {
   // POST /portal/api/auth/reset-password
   const resetPasswordSchema = z.object({
     token: z.string().min(1, "Token is required"),
-    newPassword: z.string().min(8, "Password must be at least 8 characters"),
+    // Complexity is enforced separately via validatePasswordComplexity —
+    // see below — to match v1's password policy.
+    newPassword: z.string(),
   });
 
   router.post("/reset-password", async (req, res) => {
     try {
       const data = resetPasswordSchema.parse(req.body);
+
+      const passwordValidation = validatePasswordComplexity(data.newPassword);
+      if (!passwordValidation.valid) {
+        return res.status(400).json({
+          error: "Password does not meet complexity requirements",
+          details: passwordValidation.errors,
+        });
+      }
+
       const tokenHash = createHash("sha256").update(data.token).digest("hex");
 
       const [user] = await db

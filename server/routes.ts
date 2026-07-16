@@ -1,45 +1,49 @@
-import type { Express, Request } from "express";
+import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { setupAuth } from "./auth";
 import { storage } from "./storage";
 import { insertJobSchema, insertJobCommentSchema, insertNotificationRuleSchema, insertInvitationSchema, insertSmsOptInSchema, insertAdminAuditLogSchema } from "@shared/schema";
-import { sendSMS } from "./twilioClient";
 import { requireAdmin } from "./middleware";
+import { requireOfficeMember } from "./require-office-member";
 import { notifyJobStatusChange, notifyNewComment, notifyOverdueJob } from "./notification-service";
 import { generateJobSummary, checkAndRegenerateSummary } from "./ai-summary-service";
 import { getRecentErrors, getErrorStats, clearErrors } from "./error-logger";
 import { createExportSnapshotRouter } from "./migration/export-snapshot";
+import { sanitizeUser } from "./sanitize-user";
+import { redactInvitation } from "./redact-invitation";
+import { logPhiAccess } from "./phi-read-audit";
+import { buildAdminAuditLogArgs } from "./portal/super-admin-audit";
 
-// PHI access logging helper for HIPAA compliance
-async function logPhiAccess(
-  req: Request,
-  action: 'view' | 'create' | 'update' | 'delete' | 'export',
-  entityType: 'job' | 'comment' | 'archived_job' | 'patient_list',
-  entityId: string,
-  orderId?: string,
-  details?: Record<string, any>
-) {
-  if (!req.user) return;
-  
-  try {
-    const ipAddress = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
-    const userAgent = req.headers['user-agent'] || 'unknown';
-    
-    await storage.createPhiAccessLog({
-      userId: req.user.id,
-      officeId: req.user.officeId || null,
-      action,
-      entityType,
-      entityId,
-      orderId: orderId || null,
-      ipAddress,
-      userAgent,
-      details: details || null,
+// HIPAA 164.312(b) — audit controls. Everything under /api/admin/* is a
+// super_admin reading or writing data that spans offices (cross-tenant
+// access), so log every request that reaches this surface. Mounted via
+// `app.use("/api/admin", requireAdmin, auditSuperAdminAccess)` below, which
+// runs BEFORE Express resolves the specific route's params (e.g. `:id` on
+// `/offices/:id/status` isn't on req.params yet at this point) — so the
+// target office id is parsed straight out of req.path (shared with the
+// portal super-admin audit logger — see buildAdminAuditLogArgs) instead of
+// trusting req.params here. Fire-and-forget with a catch: audit logging
+// must never break a legitimate admin request.
+//
+// admin_audit_logs.target_id is NOT NULL (unlike portal_audit_events.office_id,
+// which is nullable), so the platform-wide sentinel substitution below stays —
+// buildAdminAuditLogArgs itself returns targetId: null for platform-wide
+// routes, same as it always did.
+const ADMIN_AUDIT_PLATFORM_TARGET_ID = "00000000-0000-0000-0000-000000000000";
+function auditSuperAdminAccess(req: Request, res: Response, next: NextFunction) {
+  const args = buildAdminAuditLogArgs(req);
+  storage
+    .createAuditLog({
+      adminId: req.user!.id,
+      action: args.action,
+      targetType: args.targetType,
+      targetId: args.targetId ?? ADMIN_AUDIT_PLATFORM_TARGET_ID,
+      metadata: args.metadata,
+    })
+    .catch((error: any) => {
+      console.error("[admin-audit] failed to log super_admin_access:", error?.message);
     });
-  } catch (error) {
-    console.error('Failed to log PHI access:', error);
-    // Don't throw - logging failure shouldn't break the request
-  }
+  next();
 }
 
 export function registerRoutes(app: Express, existingServer?: Server): { server: Server; sessionMiddleware: any } {
@@ -78,11 +82,14 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
       }
       
       const existingJob = await storage.getJobByTrayNumber(
-        req.user.officeId, 
+        req.user.officeId,
         trayNumber,
         typeof excludeJobId === 'string' ? excludeJobId : undefined
       );
-      
+
+      // Log PHI access for checking tray number against patient records
+      await logPhiAccess(req, 'view', 'patient_list', req.user.officeId);
+
       res.json({ exists: !!existingJob, jobId: existingJob?.id });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -306,6 +313,10 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
 
     try {
       const overdueJobs = await storage.getOverdueJobs(req.user.officeId);
+
+      // Log PHI access for viewing overdue patient jobs
+      await logPhiAccess(req, 'view', 'patient_list', req.user.officeId, undefined, { jobCount: overdueJobs.length });
+
       res.json(overdueJobs);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -396,6 +407,10 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
 
     try {
       const unreadJobIds = await storage.getUnreadCommentJobIds(req.user.id, req.user.officeId);
+
+      // Log PHI access for viewing which patient jobs have unread comments
+      await logPhiAccess(req, 'view', 'patient_list', req.user.officeId, undefined, { jobCount: unreadJobIds.length });
+
       res.json(unreadJobIds);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -408,6 +423,10 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
 
     try {
       const commentCounts = await storage.getJobCommentCounts(req.user.officeId);
+
+      // Log PHI access for viewing patient job comment counts
+      await logPhiAccess(req, 'view', 'patient_list', req.user.officeId);
+
       res.json(commentCounts);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -487,6 +506,10 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
 
     try {
       const flaggedJobs = await storage.getFlaggedJobsByOffice(req.user.officeId);
+
+      // Log PHI access for viewing flagged patient jobs
+      await logPhiAccess(req, 'view', 'patient_list', req.user.officeId, undefined, { jobCount: flaggedJobs.length });
+
       res.json(flaggedJobs);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -503,6 +526,10 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
       }
 
       const flaggedBy = await storage.getJobFlaggedBy(req.params.jobId);
+
+      // Log PHI access for viewing who flagged this patient job
+      await logPhiAccess(req, 'view', 'job', req.params.jobId, job.orderId);
+
       res.json(flaggedBy);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -521,7 +548,10 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
 
       const office = await storage.getOffice(job.officeId);
       const summary = await generateJobSummary(req.params.jobId, office?.settings || {});
-      
+
+      // Log PHI access — AI summary is generated from the full job/comment PHI
+      await logPhiAccess(req, 'view', 'job', req.params.jobId, job.orderId, { reason: 'ai_summary' });
+
       res.json({ summary });
     } catch (error: any) {
       console.error("Error generating summary:", error);
@@ -561,9 +591,7 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
     }
   });
 
-  app.put("/api/offices/:id", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
-    
+  app.put("/api/offices/:id", requireOfficeMember(), async (req, res) => {
     try {
       const office = await storage.updateOffice(req.params.id, req.body);
       res.json(office);
@@ -573,20 +601,16 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
   });
 
   // Team management routes
-  app.get("/api/offices/:id/members", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
-    
+  app.get("/api/offices/:id/members", requireOfficeMember(), async (req, res) => {
     try {
       const members = await storage.getUsersInOffice(req.params.id);
-      res.json(members);
+      res.json(members.map(sanitizeUser));
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
   });
 
-  app.get("/api/offices/:id/join-requests", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
-    
+  app.get("/api/offices/:id/join-requests", requireOfficeMember(), async (req, res) => {
     try {
       const requests = await storage.getJoinRequestsByOffice(req.params.id);
       res.json(requests);
@@ -674,10 +698,11 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
   app.get("/api/invitations", async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
     if (!req.user.officeId) return res.status(400).json({ error: "No office associated" });
-    
+    if (!["owner","manager"].includes(req.user.role)) return res.status(403).json({ error: "Forbidden" });
+
     try {
       const invitations = await storage.getInvitationsByOffice(req.user.officeId);
-      res.json(invitations);
+      res.json(invitations.map(redactInvitation));
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
@@ -875,6 +900,13 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
   });
 
   // Admin routes
+  // HIPAA 164.312(b): audit every super_admin access to this cross-tenant
+  // surface. requireAdmin here blocks non-admins before the audit log
+  // insert fires; each route below also carries its own requireAdmin
+  // (harmless — requireAdmin is idempotent), left in place since removing
+  // it would widen this middleware's blast radius unnecessarily.
+  app.use("/api/admin", requireAdmin, auditSuperAdminAccess);
+
   app.get("/api/admin/stats", requireAdmin, async (req, res) => {
     try {
       const stats = await storage.getPlatformStats();
@@ -933,6 +965,10 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
     try {
       const limit = req.query.limit ? parseInt(req.query.limit as string) : 50;
       const activity = await storage.getAdminActivity(limit);
+
+      // Log PHI access for viewing cross-office admin activity (job/comment history)
+      await logPhiAccess(req, 'view', 'patient_list', 'list', undefined, { limit, resultCount: activity.length });
+
       res.json(activity);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -996,6 +1032,9 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
         limit,
         offset
       });
+
+      // Log PHI access for viewing notifications (may reference patient job details)
+      await logPhiAccess(req, 'view', 'patient_list', 'list', undefined, { resultCount: notifications.length });
 
       res.json(notifications);
     } catch (error: any) {
@@ -1077,42 +1116,6 @@ export function registerRoutes(app: Express, existingServer?: Server): { server:
       res.status(201).json(optIn);
     } catch (error: any) {
       res.status(400).json({ error: error.message });
-    }
-  });
-
-  app.post("/api/sms/send", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ error: "Not authenticated" });
-    
-    try {
-      const { phone, message, jobId } = req.body;
-      
-      // Check if patient has opted in
-      const optIn = await storage.getSmsOptIn(phone, req.user.officeId!);
-      if (!optIn) {
-        return res.status(400).json({ error: "Patient has not opted in to SMS notifications" });
-      }
-      
-      // Send SMS
-      const result = await sendSMS(phone, message);
-      
-      // Log the attempt
-      await storage.logSms({
-        jobId: jobId || null,
-        phone,
-        message,
-        status: result.success ? 'sent' : 'failed',
-        messageSid: result.messageSid,
-        errorCode: result.errorCode,
-        errorMessage: result.error
-      });
-      
-      if (result.success) {
-        res.json({ success: true, messageSid: result.messageSid });
-      } else {
-        res.status(400).json({ error: result.error });
-      }
-    } catch (error: any) {
-      res.status(500).json({ error: error.message });
     }
   });
 

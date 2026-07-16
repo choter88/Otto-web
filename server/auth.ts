@@ -1,12 +1,13 @@
 import passport from "passport";
 import { Strategy as LocalStrategy } from "passport-local";
-import { Express } from "express";
+import { Express, Request, Response, NextFunction } from "express";
 import session from "express-session";
-import { scrypt, randomBytes, timingSafeEqual } from "crypto";
-import { promisify } from "util";
 import { storage } from "./storage";
 import { User as SelectUser } from "@shared/schema";
 import { sanitizeUser } from "./sanitize-user";
+import { sessionCookieOpts } from "./session-config";
+import { hashSecret, verifySecret } from "./secret-hash";
+import { checkRateLimit, hashIpForRateLimit } from "./rate-limit";
 
 declare global {
   namespace Express {
@@ -14,60 +15,50 @@ declare global {
   }
 }
 
-const scryptAsync = promisify(scrypt);
+// HIPAA-compliant password complexity requirements — moved to
+// server/password-policy.ts so it can be shared without importing this
+// whole auth module (which wires up passport/session setup as a
+// side-effect-heavy `setupAuth` call). Re-exported here so existing v1
+// imports of `validatePasswordComplexity` from "./auth" keep working.
+import { validatePasswordComplexity } from "./password-policy";
+export { validatePasswordComplexity };
 
-// HIPAA-compliant password complexity requirements
-export function validatePasswordComplexity(password: string): { valid: boolean; errors: string[] } {
-  const errors: string[] = [];
-  
-  if (password.length < 12) {
-    errors.push("Password must be at least 12 characters long");
+/**
+ * Rate limit for POST /api/login: 10 attempts per IP per 15 minutes.
+ * Mirrors the portal's login rate limit (server/portal/auth.ts).
+ */
+async function loginRateLimit(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (await checkRateLimit(hashIpForRateLimit(req.ip), "v1-login", 10, 900)) {
+      return res.status(429).json({ error: "Too many login attempts. Please try again later." });
+    }
+  } catch (err) {
+    // Fail open: a rate-limit-store hiccup must not lock out all logins.
+    // The credential check + lockout downstream still protect this endpoint.
+    console.error("checkRateLimit failed for v1-login:", err);
   }
-  if (!/[A-Z]/.test(password)) {
-    errors.push("Password must contain at least one uppercase letter");
-  }
-  if (!/[a-z]/.test(password)) {
-    errors.push("Password must contain at least one lowercase letter");
-  }
-  if (!/[0-9]/.test(password)) {
-    errors.push("Password must contain at least one number");
-  }
-  if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password)) {
-    errors.push("Password must contain at least one special character (!@#$%^&*()_+-=[]{}|;':\",./<>?)");
-  }
-  
-  return { valid: errors.length === 0, errors };
+  next();
 }
 
 async function hashPassword(password: string) {
-  const salt = randomBytes(16).toString("hex");
-  const buf = (await scryptAsync(password, salt, 64)) as Buffer;
-  return `${buf.toString("hex")}.${salt}`;
+  return hashSecret(password);
 }
 
 async function comparePasswords(supplied: string, stored: string) {
-  const [hashed, salt] = stored.split(".");
-  const hashedBuf = Buffer.from(hashed, "hex");
-  const suppliedBuf = (await scryptAsync(supplied, salt, 64)) as Buffer;
-  return timingSafeEqual(hashedBuf, suppliedBuf);
+  return verifySecret(supplied, stored);
 }
 
 export function setupAuth(app: Express) {
   // HIPAA-compliant session timeout: 15 minutes of inactivity
   const SESSION_TIMEOUT_MS = 1000 * 60 * 15; // 15 minutes
-  
+
   const sessionSettings: session.SessionOptions = {
     secret: process.env.SESSION_SECRET!,
-    resave: true, // Required for rolling sessions
+    resave: false, // Rolling sessions handle expiry extension
     saveUninitialized: false,
     store: storage.sessionStore,
     rolling: true, // Reset session expiry on every request (activity extends session)
-    cookie: {
-      httpOnly: true,
-      maxAge: SESSION_TIMEOUT_MS,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-    },
+    cookie: sessionCookieOpts(SESSION_TIMEOUT_MS),
   };
 
   const sessionMiddleware = session(sessionSettings);
@@ -82,9 +73,18 @@ export function setupAuth(app: Express) {
       const user = await storage.getUserByEmail(email);
       if (!user || !(await comparePasswords(password, user.password))) {
         return done(null, false);
-      } else {
-        return done(null, user);
       }
+
+      if (!user.password.startsWith("v2:")) {
+        try {
+          const upgraded = await hashSecret(password);
+          await storage.updateUser(user.id, { password: upgraded });
+        } catch (err) {
+          console.error(`Failed to upgrade password hash for user ${user.id}:`, err);
+        }
+      }
+
+      return done(null, user);
     }),
   );
 
@@ -104,8 +104,18 @@ export function setupAuth(app: Express) {
   });
 
   app.post("/api/register", async (req, res, next) => {
+    // Rate limit: 5 registration attempts per IP per hour.
+    try {
+      if (await checkRateLimit(hashIpForRateLimit(req.ip), "v1-register", 5, 3600)) {
+        return res.status(429).json({ error: "Too many registration attempts. Please try again later." });
+      }
+    } catch (err) {
+      // Fail open: a rate-limit-store hiccup must not block registration.
+      console.error("checkRateLimit failed for v1-register:", err);
+    }
+
     const { inviteToken, ...userData } = req.body;
-    
+
     // Validate password complexity
     const passwordValidation = validatePasswordComplexity(userData.password);
     if (!passwordValidation.valid) {
@@ -166,7 +176,7 @@ export function setupAuth(app: Express) {
     });
   });
 
-  app.post("/api/login", passport.authenticate("local"), (req, res) => {
+  app.post("/api/login", loginRateLimit, passport.authenticate("local"), (req, res) => {
     res.status(200).json(sanitizeUser(req.user!));
   });
 

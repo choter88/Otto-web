@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { CheckCircle, XCircle, Loader2, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { getCsrfHeader } from "@/lib/queryClient";
 
 type Status = "verifying" | "success" | "already_verified" | "error";
 
@@ -24,7 +25,7 @@ export default function PortalVerifyEmail() {
     fetch("/portal/api/auth/verify-email", {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...getCsrfHeader(document.cookie) },
       body: JSON.stringify({ token }),
     })
       .then((r) => r.json())
@@ -98,6 +99,7 @@ export default function PortalVerifyEmail() {
                     fetch("/portal/api/auth/resend-verification", {
                       method: "POST",
                       credentials: "include",
+                      headers: getCsrfHeader(document.cookie),
                     }).catch(() => {});
                     setLocation("/dashboard");
                   }}

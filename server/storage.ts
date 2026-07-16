@@ -337,6 +337,9 @@ export class DatabaseStorage implements IStorage {
           .returning();
         
         // Log initial status
+        if (!job.createdBy) {
+          throw new Error('Job must have a createdBy user to log status history');
+        }
         await db.insert(jobStatusHistory).values({
           jobId: job.id,
           oldStatus: null,

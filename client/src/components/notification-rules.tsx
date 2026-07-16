@@ -14,7 +14,7 @@ import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Plus, Trash2, Save, AlertTriangle, MessageSquare, Bell } from "lucide-react";
-import type { NotificationRule } from "@shared/schema";
+import type { NotificationRule, Office } from "@shared/schema";
 
 const notificationRuleSchema = z.object({
   status: z.string({
@@ -36,12 +36,12 @@ export default function NotificationRules() {
   const [editingRule, setEditingRule] = useState<NotificationRule | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
 
-  const { data: notificationRules = [], isLoading } = useQuery({
+  const { data: notificationRules = [], isLoading } = useQuery<NotificationRule[]>({
     queryKey: ["/api/notification-rules"],
     enabled: !!user?.officeId,
   });
 
-  const { data: office } = useQuery({
+  const { data: office } = useQuery<Office>({
     queryKey: ["/api/offices", user?.officeId],
     enabled: !!user?.officeId,
   });
@@ -214,7 +214,9 @@ export default function NotificationRules() {
     form.reset();
   };
 
-  const customStatuses = office?.settings?.customStatuses || [];
+  // `settings` is an untyped jsonb column (see shared/schema.ts); cast is the
+  // established pattern for reading it (see job-dialog.tsx, overdue-jobs.tsx, past-jobs.tsx).
+  const customStatuses = (office?.settings as any)?.customStatuses || [];
 
   const getStatusLabel = (status: string) => {
     const customStatus = customStatuses.find((s: any) => s.id === status);

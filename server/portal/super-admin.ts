@@ -13,6 +13,7 @@ import {
 } from "@shared/schema";
 import { and, count, desc, asc, eq, gte, lte, like, isNull, isNotNull, sql } from "drizzle-orm";
 import { requireSuperAdmin } from "./auth";
+import { buildSuperAdminAuditEvent } from "./super-admin-audit";
 
 // Analytics dashboard is keyed off Pacific Time so that "today" in the UI
 // matches the operator's wall clock (Otto HQ + most customers are PST/PDT)
@@ -86,6 +87,27 @@ function pacificOffsetMinutes(at: Date): number {
 export function createSuperAdminRouter(): Router {
   const router = Router();
   router.use(requireSuperAdmin);
+
+  // HIPAA 164.312(b) — audit controls. Everything past requireSuperAdmin is
+  // a super_admin reading or writing another office's data, so log every
+  // request that reaches here. Fire-and-forget with a catch: audit logging
+  // must never break super-admin functionality, so a DB hiccup here is
+  // logged to the console and swallowed rather than surfaced to the client.
+  //
+  // portal_audit_events.office_id is nullable specifically for this case:
+  // some super-admin routes are platform-wide with no target office (e.g.
+  // GET /overview), and buildSuperAdminAuditEvent already models that as
+  // officeId: null, so the built event is inserted as-is — no sentinel
+  // office id needed to satisfy a NOT NULL constraint.
+  router.use((req, res, next) => {
+    const event = buildSuperAdminAuditEvent(req);
+    db.insert(portalAuditEvents)
+      .values(event)
+      .catch((error: any) => {
+        console.error("[super-admin] failed to log super_admin_access audit event:", error?.message);
+      });
+    next();
+  });
 
   // GET /portal/api/super-admin/overview
   // SaaS metrics dashboard — no PHI
@@ -420,6 +442,12 @@ export function createSuperAdminRouter(): Router {
     }
   });
 
+  // DEPLOY ORDER: the office_deleted enum value + the portal_audit_events.office_id FK drop +
+  // `ALTER TABLE portal_audit_events ALTER COLUMN office_id DROP NOT NULL;` must all be applied to
+  // the prod DB (ALTER TYPE ... ADD VALUE; ALTER TABLE ... DROP CONSTRAINT; the ALTER COLUMN above)
+  // BEFORE this code deploys — else this insert throws / the cascade still fires / platform-wide
+  // super_admin_access audit inserts violate the (old) NOT NULL constraint. Apply via explicit
+  // ALTER, NOT drizzle-kit push.
   // DELETE /portal/api/super-admin/offices/:officeId
   // Permanently delete an office and all related data
   router.delete("/offices/:officeId", async (req, res) => {
@@ -436,8 +464,15 @@ export function createSuperAdminRouter(): Router {
         return res.status(404).json({ error: "Office not found" });
       }
 
-      // Delete in order: audit events, hosts, admins, then office
-      await db.delete(portalAuditEvents).where(eq(portalAuditEvents.officeId, officeId));
+      // Audit trail is retained (HIPAA 164.316) — record the deletion before removing the office,
+      // then delete in order: hosts, admins, then office. portal_audit_events.office_id has no FK,
+      // so those rows are NOT touched here and survive the office's deletion.
+      await db.insert(portalAuditEvents).values({
+        officeId,
+        eventType: "office_deleted",
+        actorUserId: req.session?.portalUserId ?? null,
+        metadata: { officeName: office.name },
+      });
       await db.delete(portalHosts).where(eq(portalHosts.officeId, officeId));
       await db.delete(portalOfficeAdmins).where(eq(portalOfficeAdmins.officeId, officeId));
       await db.delete(portalOffices).where(eq(portalOffices.id, officeId));

@@ -1,5 +1,5 @@
 {
-  "name": "rest-express",
+  "name": "otto-web",
   "version": "1.0.0",
   "type": "module",
   "license": "MIT",
@@ -11,9 +11,24 @@
     "db:push": "drizzle-kit push",
     "test:desktop-claims": "DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:5432/postgres} tsx --test server/portal/desktop-claims.integration.test.ts",
     "test:db-source": "tsx --test server/db-source.test.ts",
+    "test:db-ssl": "tsx --test server/db-ssl.test.ts",
     "test:marketing-claims": "tsx --test server/marketing-claims.test.ts",
     "test:sanitize-user": "tsx --test server/sanitize-user.test.ts",
-    "test": "tsx --test server/db-source.test.ts server/sanitize-user.test.ts server/marketing-claims.test.ts"
+    "test:require-office-member": "tsx --test server/require-office-member.test.ts",
+    "test:redact-invitation": "tsx --test server/redact-invitation.test.ts",
+    "test:super-admin-audit": "tsx --test server/super-admin-audit.test.ts",
+    "test:super-admin-audit-events": "tsx --test server/portal/super-admin-audit.test.ts",
+    "test:phi-read-audit": "tsx --test server/phi-read-audit.test.ts",
+    "test:csrf": "tsx --test server/csrf.test.ts",
+    "test:session-config": "tsx --test server/session-config.test.ts",
+    "test:secret-hash": "tsx --test server/secret-hash.test.ts",
+    "test:password-policy": "tsx --test server/password-policy.test.ts",
+    "test:mfa": "tsx --test server/portal/mfa.test.ts",
+    "test:require-super-admin-mfa": "DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:5432/postgres} tsx --test server/portal/require-super-admin-mfa.test.ts",
+    "test:no-sms-relay": "tsx --test server/no-sms-relay.test.ts",
+    "test:track-payload": "DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:5432/postgres} tsx --test server/track-payload.test.ts",
+    "test:scan-secrets": "tsx --test server/scan-secrets.test.ts",
+    "test": "DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:5432/postgres} tsx --test server/db-source.test.ts server/db-ssl.test.ts server/sanitize-user.test.ts server/marketing-claims.test.ts server/require-office-member.test.ts server/redact-invitation.test.ts server/super-admin-audit.test.ts server/portal/super-admin-audit.test.ts server/csrf.test.ts server/session-config.test.ts server/secret-hash.test.ts server/password-policy.test.ts server/phi-read-audit.test.ts server/portal/mfa.test.ts server/portal/require-super-admin-mfa.test.ts server/no-sms-relay.test.ts server/track-payload.test.ts server/scan-secrets.test.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -97,7 +112,6 @@
   "devDependencies": {
     "@replit/vite-plugin-cartographer": "^0.5.5",
     "@replit/vite-plugin-dev-banner": "^0.1.1",
-    "@replit/vite-plugin-runtime-error-modal": "^0.0.3",
     "@tailwindcss/typography": "^0.5.15",
     "@tailwindcss/vite": "^4.1.3",
     "@types/connect-pg-simple": "^7.0.3",
