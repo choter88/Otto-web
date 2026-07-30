@@ -11,6 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useLocation, Link } from "wouter";
 import { Shield } from "lucide-react";
 import PortalHeader from "../components/portal-header";
+import { mfaChallengeBody } from "../lib/mfa-code";
 
 const US_STATES = [
   "AL","AK","AZ","AR","CA","CO","CT","DE","FL","GA",
@@ -47,6 +48,9 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
   const [phone, setPhone] = useState("");
   const [postAuthDestination, setPostAuthDestination] = useState("/dashboard");
   const [loading, setLoading] = useState(false);
+  // Second-factor step: the password checked out but no session exists yet (A6).
+  const [mfaChallenge, setMfaChallenge] = useState(false);
+  const [mfaCode, setMfaCode] = useState("");
   const { login, user } = usePortalAuth();
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -77,7 +81,17 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
     try {
       if (mode === "login") {
         setPostAuthDestination("/dashboard");
-        await login(email, password);
+        const result = await login(
+          email,
+          password,
+          mfaChallenge ? mfaChallengeBody(mfaCode) : undefined,
+        );
+        // No session yet — collect the code and re-submit the same credentials.
+        if (result?.mfaRequired) {
+          setMfaChallenge(true);
+          setMfaCode("");
+          return;
+        }
       } else {
         const res = await fetch("/portal/api/auth/signup-and-checkout", {
           method: "POST",
@@ -119,6 +133,62 @@ export default function PortalAuth({ mode }: { mode: "login" | "signup" }) {
     /^\d{5}(-\d{4})?$/.test(zip.trim()) &&
     phone.replace(/\D/g, "").length === 10
   );
+
+  if (mfaChallenge) {
+    return (
+      <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
+        <PortalHeader />
+        <div className="flex items-center justify-center px-4 py-16">
+          <Card className="w-full max-w-md bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
+            <CardHeader className="text-center">
+              <div className="flex items-center justify-center gap-2 mb-2">
+                <Shield className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
+                <CardTitle className="text-2xl font-bold text-gray-900 dark:text-white" data-testid="portal-mfa-title">
+                  Two-Factor Verification
+                </CardTitle>
+              </div>
+              <CardDescription className="text-gray-600 dark:text-gray-400">
+                Enter the 6-digit code from your authenticator app, or one of your recovery codes.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <Input
+                  autoFocus
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="123456"
+                  value={mfaCode}
+                  onChange={(e) => setMfaCode(e.target.value)}
+                  required
+                  className="bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-600 text-center tracking-widest"
+                  data-testid="input-mfa-code"
+                />
+                <Button
+                  type="submit"
+                  className="w-full bg-indigo-600 hover:bg-indigo-700 text-white"
+                  disabled={loading || !mfaCode.trim()}
+                  data-testid="button-mfa-verify"
+                >
+                  {loading ? "Verifying..." : "Verify"}
+                </Button>
+              </form>
+              <div className="mt-4 text-center text-sm">
+                <button
+                  type="button"
+                  onClick={() => { setMfaChallenge(false); setMfaCode(""); setPassword(""); }}
+                  className="text-gray-600 dark:text-gray-400 hover:underline"
+                  data-testid="button-mfa-back"
+                >
+                  Back to sign in
+                </button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">

@@ -14,6 +14,7 @@ import DesktopUpdateRecoverPage from "./pages/desktop-update-recover";
 import PortalBilling from "./pages/portal-billing";
 import PortalVerifyEmail from "./pages/portal-verify-email";
 import PortalSuperAdmin from "./pages/portal-super-admin";
+import PortalSecurity from "./pages/portal-security";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = usePortalAuth();
@@ -103,6 +104,39 @@ function EmailVerificationBanner() {
 }
 
 /**
+ * super_admins are 403'd from privileged routes until MFA is enrolled
+ * (A6, 164.312(d)) — point them at /security rather than letting them
+ * discover it as a wall of failed requests.
+ */
+function MfaEnrollmentBanner() {
+  const { user } = usePortalAuth();
+  if (!user?.isSuperAdmin || user.mfaEnabled) return null;
+
+  return (
+    <div
+      className="bg-red-50 dark:bg-red-950 border-b border-red-200 dark:border-red-800 px-4 py-3"
+      data-testid="banner-mfa-enrollment"
+    >
+      <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <AlertTriangle className="h-4 w-4 text-red-600 dark:text-red-400 shrink-0" />
+          <p className="text-sm text-red-800 dark:text-red-200 truncate">
+            Two-factor authentication is required for admin accounts. Admin tools stay locked until you set it up.
+          </p>
+        </div>
+        <Link
+          href="/security"
+          className="text-sm font-medium text-red-700 dark:text-red-300 hover:underline shrink-0"
+          data-testid="link-setup-mfa"
+        >
+          Set up now
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+/**
  * Wraps a protected route and blocks access when the office license is DISABLED.
  * The /billing route is excluded so users can always reach billing to fix the issue.
  */
@@ -155,6 +189,7 @@ export default function PortalApp() {
   return (
     <PortalAuthProvider>
       <Router base="/portal">
+        <MfaEnrollmentBanner />
         <EmailVerificationBanner />
         <Switch>
           <Route path="/" component={PortalLanding} />
@@ -172,6 +207,9 @@ export default function PortalApp() {
           </Route>
           <Route path="/super-admin">
             <ProtectedRoute><PortalSuperAdmin /></ProtectedRoute>
+          </Route>
+          <Route path="/security">
+            <ProtectedRoute><PortalSecurity /></ProtectedRoute>
           </Route>
           <Route path="/dashboard">
             <ProtectedRoute><LicenseGate><PortalDashboard /></LicenseGate></ProtectedRoute>
