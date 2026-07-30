@@ -372,6 +372,9 @@ export function createPortalAuthRouter(): Router {
       canApproveAccess,
       emailVerified: !!user.emailVerifiedAt,
       isSuperAdmin: isSuperAdmin(user.email),
+      // Drives the /security screen and the super_admin enrollment nudge (A6,
+      // 164.312(d)). Never expose mfaSecret or the recovery hashes.
+      mfaEnabled: !!user.mfaEnabledAt,
     });
   });
 

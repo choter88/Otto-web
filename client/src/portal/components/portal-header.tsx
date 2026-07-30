@@ -44,6 +44,9 @@ export default function PortalHeader() {
               <Button variant="ghost" size="sm" asChild data-testid="link-header-billing">
                 <Link href="/billing">Billing</Link>
               </Button>
+              <Button variant="ghost" size="sm" asChild data-testid="link-header-security">
+                <Link href="/security">Security</Link>
+              </Button>
               {user.isSuperAdmin && (
                 <Button
                   variant="ghost"

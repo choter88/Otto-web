@@ -21,7 +21,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Copy, CreditCard, Download, LogOut, Plus, Building2, Power, Monitor, Clock, CheckCircle2, AlertTriangle, UserPlus, Trash2, Users, Shield, History, ChevronDown, ChevronUp } from "lucide-react";
+import { Copy, CreditCard, Download, LogOut, Plus, Building2, Power, Monitor, Clock, CheckCircle2, AlertTriangle, UserPlus, Trash2, Users, Shield, Lock, History, ChevronDown, ChevronUp } from "lucide-react";
 import { BillingBanner } from "./portal-billing";
 
 type PortalOffice = {
@@ -1129,6 +1129,15 @@ export default function PortalDashboard() {
             >
               <CreditCard className="h-4 w-4 mr-1" />
               Billing
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setLocation("/security")}
+              data-testid="button-header-security"
+            >
+              <Lock className="h-4 w-4 mr-1" />
+              Security
             </Button>
             {user?.isSuperAdmin && (
               <Button

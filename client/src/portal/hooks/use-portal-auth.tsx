@@ -2,15 +2,18 @@ import { createContext, useContext, ReactNode } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, getCsrfHeader } from "@/lib/queryClient";
 
-type PortalUser = { id: string; email: string; canApproveAccess: boolean; emailVerified: boolean; isSuperAdmin?: boolean } | null;
-type PortalAuthResult = { pendingApproval?: boolean; message?: string };
+type PortalUser = { id: string; email: string; canApproveAccess: boolean; emailVerified: boolean; isSuperAdmin?: boolean; mfaEnabled?: boolean } | null;
+// mfaRequired: the password was correct but a second factor is still owed —
+// no session is established until it clears (A6, 164.312(d)).
+type PortalAuthResult = { pendingApproval?: boolean; message?: string; mfaRequired?: boolean; mfaEnrollmentRequired?: boolean };
+type SecondFactor = { token?: string; recoveryCode?: string };
 
 type PortalAuthError = Error & { code?: string };
 
 type PortalAuthContextType = {
   user: PortalUser;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<PortalAuthResult>;
+  login: (email: string, password: string, secondFactor?: SecondFactor) => Promise<PortalAuthResult>;
   signup: (email: string, password: string) => Promise<PortalAuthResult>;
   logout: () => Promise<void>;
 };
@@ -46,10 +49,10 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
   });
 
   const loginMutation = useMutation({
-    mutationFn: async ({ email, password }: { email: string; password: string }) => {
+    mutationFn: async ({ email, password, secondFactor }: { email: string; password: string; secondFactor?: SecondFactor }) => {
       const res = await portalFetch("/portal/api/auth/login", {
         method: "POST",
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, ...secondFactor }),
       });
       if (!res.ok) {
         const data = await res.json();
@@ -96,8 +99,8 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
   const value: PortalAuthContextType = {
     user: sessionQuery.data ?? null,
     isLoading: sessionQuery.isLoading,
-    login: async (email, password) => {
-      return loginMutation.mutateAsync({ email, password });
+    login: async (email, password, secondFactor) => {
+      return loginMutation.mutateAsync({ email, password, secondFactor });
     },
     signup: async (email, password) => {
       return signupMutation.mutateAsync({ email, password });
